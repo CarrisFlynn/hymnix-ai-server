@@ -24,6 +24,7 @@ import { automationRunDecision, automationRunLabel, recentRuns } from "./lib/aut
 import { buildWire, compactConversation } from "./lib/compaction.js";
 import { CONTEXT_BUDGET_TOKENS, contextBudgetFor } from "./lib/context-window.js";
 import { sessionToMarkdown } from "./lib/session-export.js";
+import { approvalPreview, previewText } from "./lib/diff.js";
 import { activeJobCount, filterJobs, findJob, formatElapsed, jobElapsed, jobForModel, jobStatusLabel, mergeJob, sortJobs, summarizeJob, tailOutput } from "./lib/jobs.js";
 import { buildSchedulePatch, isEmptyPatch, scheduleForModel, summarizeTask } from "./lib/schedule-view.js";
 import { allSkipped, buildAnswers, normalizeQuestions, type AskQuestion } from "./lib/ask.js";
@@ -4402,7 +4403,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
                   <button type="button" className="link-button" onClick={() => setApprovalsExpanded(approvalsExpanded === row.id ? null : row.id)} aria-expanded={approvalsExpanded === row.id}>{t("Arguments")}</button>
                   {approvalsExpanded === row.id && <>
                     {row.argsMeta?.truncated && <p className="approval-truncated">{tf("Showing the first 512 characters of {total}", { total: String(row.argsMeta.totalChars) })}</p>}
-                    <pre className="approval-args">{JSON.stringify(row.argsRedacted || {}, null, 2)}</pre>
+                    <pre className="approval-args" data-no-translate>{(() => { const preview = approvalPreview(row.tool, row.argsRedacted); return preview ? previewText(preview) : JSON.stringify(row.argsRedacted || {}, null, 2); })()}</pre>
                   </>}
                   <div className="approval-row-actions">
                     <button type="button" className="btn primary" onClick={() => void decideApproval(row.id, "approve")} disabled={approvalsBusy || answering.includes(row.id)}>{t("Allow once")}</button>
@@ -4428,7 +4429,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
                   <small className="mono">{relativeTime(new Date(row.decidedAt).toISOString())}</small>
                 </div>
                 {row.reasons.length > 0 && <p className="approval-reasons">{row.reasons.join(" · ")}</p>}
-                <pre className="approval-args">{JSON.stringify(row.argsRedacted || {}, null, 2)}</pre>
+                <pre className="approval-args" data-no-translate>{(() => { const preview = approvalPreview(row.tool, row.argsRedacted); return preview ? previewText(preview) : JSON.stringify(row.argsRedacted || {}, null, 2); })()}</pre>
               </li>)}
             </ul>)}
         <footer className="drawer-foot">{t("A request expires after 60 seconds; stale rows disappear on the next refresh.")}</footer>
