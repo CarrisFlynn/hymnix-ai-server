@@ -46,7 +46,7 @@
 - [ ] 代码库索引：跨文件符号搜索更快（现在 repo.search 是全文扫）
 - [ ] 批量编辑的原子性再验证（patch.apply 已有事务语义，补边界测试）
 - [ ] LSP 能力扩展：定义跳转之外，补引用查找/重命名
-- [x] 测试运行器：`test.run` 跑项目自己的 `scripts.test`（没有就报 `no_test_script`），返回失败用例名、断言行、pass/fail 计数、退出码与日志尾巴；执行项目代码所以和 `shell.run` 一样走审批（网关策略也认这个名字）
+- [x] 测试运行器：`test.run` 跑项目自己的 `scripts.test`（没有就报 `no_test_script`），返回失败用例名、断言行、pass/fail 计数、退出码与日志尾巴；执行项目代码所以和 `shell.run` 一样走审批（网关策略也认这个名字）。现已支持只跑相关测试：按改动文件的词干匹配测试文件，仅对能接路径的 runner（node --test / vitest / jest / pytest）收窄命令，其余跑全套并说明原因
 
 ### P3 · 产品能力（对标 WorkBuddy）
 - [x] 任务/日程与自动化打通：定时任务能在应用内看到执行历史（每个任务保留最近 12 次：已发送（含模型名）/ 无模型 / 失败（含报错），页面显示最近 3 条）
@@ -68,3 +68,4 @@
 | 6 | 2026-11-29 01:15 | `e184f07` | 折叠预算改为按模型真实窗口：主进程 `models:context` 查 Ollama `/api/show` 的 `model_info.*.context_length`（5 秒超时、按模型缓存 10 分钟），渲染层取窗口的 60%（下限 4000、上限 60000），Context 标签显示当前预算。顺带修掉探针发现的真实数据缺失：渲染层没选模型时，350ms 的会话保存会把 record.model 覆盖成空串，重开对话就忘了是哪个模型答的（现在 `model \|\| previous.model`） | 只覆盖 Ollama 原生 API：OpenAI 兼容 / Anthropic / OpenClaw 没有统一的窗口查询，仍回落 8000 默认；没有处理 Ollama 运行时的 `num_ctx` 覆盖；模型窗口在应用运行期间变化不会被重新询问（缓存 10 分钟）；本机没有真 Ollama，端到端是用 stub `/api/show` 验的 |
 | 7 | 2026-11-29 01:23 | `06d056d` | P3 导出为 Markdown：`sessionToMarkdown` 生成整份文档（标题、模型、条数、开始/更新/导出时间、逐条 You/回复；折叠卡标出条数、报错写进正文），主进程 `session:export` 写到 `<userData>/exports/`，临时文件 + rename 原子落盘、8 MB 上限、标题去分隔符、只留一个 `.md`；替换掉原来的浏览器下载 .txt。探针抓出并修掉两个自造问题：渲染层预先加日期导致文件名两个日期、导出用了渲染层的空 model 而非会话记录里的模型（文档缺 Model 行） | 分享卡片未做（另起一行）；导出位置固定在 userData/exports，没有「另存为」对话框；只有当前会话能导出，历史列表还没有逐个导出入口 |
 | 8 | 2026-11-29 01:43 | `3b4fa3b` | P2 测试运行器 + 一个探针挖出的更大问题：① 新增 `test.run`（检测 `scripts.test`/`test:unit`，5-300 秒超时杀进程树，解析 node:test / TAP / jest / pytest 形状，返回失败名、断言行、计数、退出码、尾巴），并接进本地审批与网关策略；② 发现 `loadTools()` 从来没被调用——渲染层的工具表一直是空的，本地工具（fs.*、shell.run、term.*、repo.*、web.fetch 以及新的 test.run）从未下发给任何模型，等于编码轮次用不了应用自己的工具；现在启动时拉一次，下发数从 34 变 54。6 项测试 + 真机探针（下发 54 含 test.run、审批抽屉弹出、Allow once 后返回失败用例名与断言、exitCode 1、passed 1/failed 1） | 只解析常见 runner 的形状，自定义格式可能只出退出码；`test.run` 固定跑整个套件，还没有「只跑相关测试」的启发式；子进程 `node --test` 继承 `NODE_TEST_CONTEXT` 会跳过所有文件（已剥掉，但同类变量若再出现需再查）；网关只是认识了名字，它自己并不执行这个工具 |
+| 9 | 2026-11-29 01:46 | `f31d2eb` | `test.run` 加「只跑相关测试」：改动文件优先取 `changed` 参数，否则读 `git status --porcelain`；按文件名词干匹配测试文件，只对能接路径的 runner（node --test / vitest / jest / pytest）追加路径，其他 runner 跑全套并回 `runner_not_narrowable`；结果带 `selected`（跑了哪些测试文件）与 `selection`（原因），收窄与全跑不会混淆。10 项测试（新增：命令拼装、无匹配回落、真 git 仓库与普通目录、工具端到端里无关测试的 marker 不出现）+ 真机探针（全跑报出失败名 → 收窄后只选中 math.test.mjs，无关 lexer 测试的 marker 未出现） | 「匹配」是词干启发式，改了公共模块但没有同名测试时会漏跑；jest 的项目配置可能不认识直接给的路径；仍缺一条门禁来防 `loadTools` 那种工具不下发的回归（现在只有手动探针能发现） |
