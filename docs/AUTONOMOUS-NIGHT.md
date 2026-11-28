@@ -40,7 +40,7 @@
 - [ ] 终端里支持斜杠命令补全（输入 `/` 弹出候选）
 - [x] 终端会话可重连：关掉面板再打开，会话还在（会话留在主进程，离开页面/切 COMMAND 只卸载面板不杀进程；回来重放最近 200 KB 输出并接回同一个 PTY；STOP 才结束；应用重启后旧 id 不假装接回）
 - [ ] 终端历史可搜索
-- [ ] 命令执行结果的 diff 预览（改动前先看差异）
+- [x] 命令执行结果的 diff 预览：审批抽屉里 `fs.edit` / `patch.apply` 显示「文件 · -N +M」与逐行 -/+ 对照（可读的改动前预览），其余工具与参数不足时仍显示 JSON
 
 ### P2 · 工程能力（对标 Codex / DSH）
 - [ ] 代码库索引：跨文件符号搜索更快（现在 repo.search 是全文扫）
@@ -70,3 +70,4 @@
 | 8 | 2026-11-29 01:43 | `3b4fa3b` | P2 测试运行器 + 一个探针挖出的更大问题：① 新增 `test.run`（检测 `scripts.test`/`test:unit`，5-300 秒超时杀进程树，解析 node:test / TAP / jest / pytest 形状，返回失败名、断言行、计数、退出码、尾巴），并接进本地审批与网关策略；② 发现 `loadTools()` 从来没被调用——渲染层的工具表一直是空的，本地工具（fs.*、shell.run、term.*、repo.*、web.fetch 以及新的 test.run）从未下发给任何模型，等于编码轮次用不了应用自己的工具；现在启动时拉一次，下发数从 34 变 54。6 项测试 + 真机探针（下发 54 含 test.run、审批抽屉弹出、Allow once 后返回失败用例名与断言、exitCode 1、passed 1/failed 1） | 只解析常见 runner 的形状，自定义格式可能只出退出码；`test.run` 固定跑整个套件，还没有「只跑相关测试」的启发式；子进程 `node --test` 继承 `NODE_TEST_CONTEXT` 会跳过所有文件（已剥掉，但同类变量若再出现需再查）；网关只是认识了名字，它自己并不执行这个工具 |
 | 9 | 2026-11-29 01:46 | `f31d2eb` | `test.run` 加「只跑相关测试」：改动文件优先取 `changed` 参数，否则读 `git status --porcelain`；按文件名词干匹配测试文件，只对能接路径的 runner（node --test / vitest / jest / pytest）追加路径，其他 runner 跑全套并回 `runner_not_narrowable`；结果带 `selected`（跑了哪些测试文件）与 `selection`（原因），收窄与全跑不会混淆。10 项测试（新增：命令拼装、无匹配回落、真 git 仓库与普通目录、工具端到端里无关测试的 marker 不出现）+ 真机探针（全跑报出失败名 → 收窄后只选中 math.test.mjs，无关 lexer 测试的 marker 未出现） | 「匹配」是词干启发式，改了公共模块但没有同名测试时会漏跑；jest 的项目配置可能不认识直接给的路径；仍缺一条门禁来防 `loadTools` 那种工具不下发的回归（现在只有手动探针能发现） |
 | 10 | 2026-11-29 01:51 | `77d4a76` | 把「本地工具必须下发」做成门禁：新增 `scripts/check-tools.mjs`——在 dev 构建上真启动应用，读渲染层真正交给模型的工具名，要求 fs.read/write/edit、patch.apply、shell.run、term.start、repo.search、repo.tree、web.fetch、test.run 全在；接进 `pnpm check`（build:dev 之后、生产构建之前，最后 dist 仍是生产版）。反向对照不是自述：临时删掉 `loadTools` 那行 useEffect，门禁 exit 1 并列出全部 10 个缺失工具（下发数 54→34）；还原后 54 个全在、整套门禁绿 | 门禁多跑一次 dev 构建，gate 约多 40 秒；只断言必须存在的集合，不校验描述与参数 schema；如果将来网关反过来覆盖或裁剪工具列表，这一条看不到 |
+| 11 | 2026-11-29 02:02 | `9a98275` | P1 命令/编辑结果的 diff 预览：审批抽屉里 `fs.edit`/`patch.apply` 不再显示裸 JSON，而是「文件 · -N +M」加逐行 -/+ 前后对照（公共前缀/后缀裁剪、每侧 1 行上下文、每段可截断、patch 最多显示 6 个编辑并标出剩下几个），其它工具或参数不说明改动时仍走原 JSON。6 项测试（其中「内容没变时不该出现上下文行」是测试抓出的真 bug）+ 真机探针（fs.edit 触发审批 → 抽屉里显示 `.hx-diff-fixture.txt -1 +1`、`-const counter = 0;`、`+const counter = 1;` → Allow once 后 replaced=1 且磁盘真的变了） | 预览只来自调用参数、不读磁盘，所以整文件写入（fs.write）没有 diff；不是 Myers 最小 diff（前缀/后缀裁剪对一处替换足够）；超过 6 个编辑的 patch 只显示前 6 个 |
