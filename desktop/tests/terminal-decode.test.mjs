@@ -51,6 +51,22 @@ test("what a program prints comes back in the console's own encoding", async () 
   }
 });
 
+test("Chinese typed into the console comes back as Chinese", async () => {
+  configure();
+  const started = await callLocalTool("term.start", {});
+  assert.equal(started.ok, true, JSON.stringify(started));
+  const id = started.result.id;
+  try {
+    const wrote = await callLocalTool("term.write", { id, input: "echo typed-中文测试" });
+    assert.equal(wrote.ok, true, JSON.stringify(wrote));
+    const text = await readUntil(id, "typed-");
+    assert.ok(text.includes("typed-中文测试"), "the shell echoed the Chinese we typed: " + JSON.stringify(text.slice(-200)));
+    assert.ok(!text.includes("\uFFFD"), "no replacement characters");
+  } finally {
+    await callLocalTool("term.stop", { id });
+  }
+});
+
 test("two sessions decode their own stream", async () => {
   configure();
   writeFileSync(join(root, "one.txt"), Buffer.concat([Buffer.from("one "), GBK_ZHONGWEN, Buffer.from("\r\n")]));

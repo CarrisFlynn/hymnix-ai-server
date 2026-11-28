@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createConsoleDecoder, decodeConsole, killTree } from "../src/main/agent-shell.ts";
+import { encodeConsoleText } from "../src/main/gbk.ts";
 
 /** "中文" in GBK: the console on a Chinese Windows writes these bytes, not UTF-8. */
 const GBK_ZHONGWEN = Buffer.from([0xd6, 0xd0, 0xce, 0xc4]);
@@ -49,4 +50,19 @@ test("flush returns what a half character left behind and does not throw twice",
   decoder.push(GBK_ZHONGWEN.subarray(0, 1));
   assert.equal(typeof decoder.flush(), "string");
   assert.equal(decoder.flush(), "", "a second flush has nothing left");
+});
+
+test("the encoder writes the very bytes the console reads", () => {
+  const { bytes, unmapped } = encodeConsoleText("echo 中文");
+  assert.equal(bytes.toString("hex"), Buffer.concat([Buffer.from("echo "), GBK_ZHONGWEN]).toString("hex"));
+  assert.deepEqual(unmapped, []);
+
+  const ascii = encodeConsoleText("plain ascii");
+  assert.equal(ascii.bytes.toString("utf8"), "plain ascii");
+
+  // A character GBK has no code for keeps its UTF-8 bytes and is reported instead of
+  // being dropped silently.
+  const emoji = encodeConsoleText("🙂");
+  assert.equal(emoji.unmapped.length, 1);
+  assert.deepEqual([...emoji.bytes], [...Buffer.from("🙂", "utf8")]);
 });

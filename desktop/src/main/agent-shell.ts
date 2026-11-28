@@ -12,6 +12,7 @@ import { existsSync, statSync } from "node:fs";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import { fail, registerTool, relPath, safePath, toolRoot } from "./agent-tools.ts";
+import { encodeConsoleText } from "./gbk.ts";
 
 /* ------------------------------------------------------------------ decoding */
 
@@ -34,7 +35,7 @@ export function decodeConsole(bytes: Buffer): string {
  * garbage. This keeps a stateful TextDecoder and decides the encoding once, from the
  * first chunk that actually contains non-ASCII bytes.
  */
-export function createConsoleDecoder(): { push: (chunk: Buffer) => string; flush: () => string } {
+export function createConsoleDecoder(): { push: (chunk: Buffer) => string; flush: () => string; encoding: () => "utf-8" | "gbk" | null } {
   let decoder: TextDecoder | null = null;
   const pick = (chunk: Buffer): TextDecoder => {
     // Valid UTF-8 — unless the last one or two bytes are the start of a character the
@@ -67,7 +68,17 @@ export function createConsoleDecoder(): { push: (chunk: Buffer) => string; flush
       decoder = null;
       return tail;
     },
+    encoding(): "utf-8" | "gbk" | null {
+      if (!decoder) return null;
+      return decoder.encoding === "gbk" ? "gbk" : "utf-8";
+    },
   };
+}
+
+/** A Chinese Windows console is GBK unless something said otherwise. */
+function likelyGbkConsole(): boolean {
+  if (process.platform !== "win32") return false;
+  try { return /^zh/i.test(Intl.DateTimeFormat().resolvedOptions().locale); } catch { return false; }
 }
 
 /* ------------------------------------------------------------------ shell.run */
@@ -137,7 +148,7 @@ registerTool({
 
 /* ------------------------------------------------------------------ terminals */
 
-type LiveTerm = { id: string; child: ReturnType<typeof spawn>; buffer: string; cursor: number; startedAt: number };
+type LiveTerm = { id: string; child: ReturnType<typeof spawn>; buffer: string; cursor: number; startedAt: number; decoder: ReturnType<typeof createConsoleDecoder> };
 
 const TERMS = new Map<string, LiveTerm>();
 const TERM_MAX = 4;
@@ -161,10 +172,10 @@ registerTool({
     const shell = String(args.shell ?? "").trim() || (process.platform === "win32" ? "cmd.exe" : "/bin/sh");
     const child = spawn(shell, [], { cwd, windowsHide: true, env: { ...process.env } });
     const id = Math.random().toString(36).slice(2, 10);
-    const session: LiveTerm = { id, child, buffer: "", cursor: 0, startedAt: Date.now() };
+    const decoder = createConsoleDecoder();
+    const session: LiveTerm = { id, child, buffer: "", cursor: 0, startedAt: Date.now(), decoder };
     // One decoder per session, so a character split across two chunks still reads as
     // one character when term.read returns it.
-    const decoder = createConsoleDecoder();
     const push = (chunk: Buffer) => {
       session.buffer = (session.buffer + decoder.push(chunk)).slice(-TERM_BUFFER);
       if (session.cursor > session.buffer.length) session.cursor = session.buffer.length;
@@ -184,9 +195,18 @@ registerTool({
   danger: true,
   handler: (args) => {
     const session = termOf(args.id);
-    const text = String(args.input ?? "");
-    session.child.stdin?.write(args.enter === false ? text : text + "\r\n");
-    return { ok: true, id: session.id, bytes: text.length };
+    const input = String(args.input ?? "");
+    const line = args.enter === false ? input : input + "\r\n";
+    // The console reads the code page it writes: a Chinese Windows console decodes
+    // GBK, so UTF-8 bytes for Chinese would echo as garbage.
+    const encoding = session.decoder.encoding() || (likelyGbkConsole() ? "gbk" : "utf-8");
+    if (encoding === "gbk" && /[^\x00-\x7f]/.test(line)) {
+      const encoded = encodeConsoleText(line);
+      session.child.stdin?.write(encoded.bytes);
+      return { ok: true, id: session.id, bytes: encoded.bytes.length, encoding, ...(encoded.unmapped.length ? { unmapped: encoded.unmapped.slice(0, 20) } : {}) };
+    }
+    session.child.stdin?.write(line);
+    return { ok: true, id: session.id, bytes: line.length, encoding };
   },
 });
 
