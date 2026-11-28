@@ -162,8 +162,11 @@ registerTool({
     const child = spawn(shell, [], { cwd, windowsHide: true, env: { ...process.env } });
     const id = Math.random().toString(36).slice(2, 10);
     const session: LiveTerm = { id, child, buffer: "", cursor: 0, startedAt: Date.now() };
+    // One decoder per session, so a character split across two chunks still reads as
+    // one character when term.read returns it.
+    const decoder = createConsoleDecoder();
     const push = (chunk: Buffer) => {
-      session.buffer = (session.buffer + decodeConsole(chunk)).slice(-TERM_BUFFER);
+      session.buffer = (session.buffer + decoder.push(chunk)).slice(-TERM_BUFFER);
       if (session.cursor > session.buffer.length) session.cursor = session.buffer.length;
     };
     child.stdout?.on("data", push);
