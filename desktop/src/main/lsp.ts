@@ -10,7 +10,7 @@
  * Nothing here ships a server: the binary is discovered, never bundled.
  */
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
 
 export type LspQuery = {
@@ -22,6 +22,51 @@ export type LspQuery = {
   line?: number;
   character?: number;
 };
+
+/**
+ * The identifier at one position, so a rename can look for the files that mention it.
+ * LSP positions are 0-based; the caller's are 1-based.
+ */
+export function identifierAt(source: string, line: number, character: number): string {
+  const rows = String(source || "").split("\n");
+  const text = rows[Math.max(0, line)] ?? "";
+  const isPart = (char: string) => /[A-Za-z0-9_$]/.test(char);
+  let start = Math.max(0, Math.min(text.length, character));
+  while (start > 0 && isPart(text[start - 1])) start -= 1;
+  let end = Math.max(0, Math.min(text.length, character));
+  while (end < text.length && isPart(text[end])) end += 1;
+  return text.slice(start, end).slice(0, 120);
+}
+
+/** Source files under the root that mention this identifier, bounded so a rename stays quick. */
+export function filesMentioning(root: string, identifier: string, limit = 24): string[] {
+  const name = String(identifier || "").trim();
+  if (name.length < 2) return [];
+  const pattern = new RegExp("(^|[^A-Za-z0-9_$])" + name.replace(/[.*+?^${}()|[\]\\]/g, "\\export type LspAnswer = {") + "([^A-Za-z0-9_$]|$)");
+  const skip = new Set([".git", "node_modules", "dist", "build", "release", "out", "coverage", ".next", "target"]);
+  const found: string[] = [];
+  let visited = 0;
+  const walk = (dir: string, depth: number) => {
+    if (found.length >= limit || depth > 6 || visited > 4000) return;
+    let entries: Array<{ name: string; isDirectory: () => boolean; isFile: () => boolean }>;
+    try { entries = readdirSync(dir, { withFileTypes: true }) as never; } catch { return; }
+    for (const entry of entries) {
+      if (found.length >= limit || visited > 4000) return;
+      if (entry.isDirectory()) {
+        if (skip.has(entry.name)) continue;
+        walk(join(dir, entry.name), depth + 1);
+        continue;
+      }
+      if (!entry.isFile() || !/\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/i.test(entry.name)) continue;
+      visited += 1;
+      try {
+        if (pattern.test(readFileSync(join(dir, entry.name), "utf8"))) found.push(join(dir, entry.name));
+      } catch { /* unreadable file */ }
+    }
+  };
+  walk(root, 0);
+  return found;
+}
 
 export type LspAnswer = {
   ok: boolean;
@@ -241,6 +286,21 @@ export function runLspQuery(query: LspQuery, timeoutMs = DEFAULT_TIMEOUT): Promi
         if (query.operation === "symbols") {
           send({ jsonrpc: "2.0", id: requestedId, method: "textDocument/documentSymbol", params: { textDocument: { uri: pathToUri(file) } } });
         } else if (query.operation === "rename") {
+          // A server only computes edits for files it knows; open the ones that
+          // mention this symbol (the target is already open) before asking.
+          const source = readFileSync(file, "utf8");
+          const identifier = identifierAt(source, position.line, position.character);
+          for (const other of filesMentioning(query.root, identifier)) {
+            if (realpathSync(other) === realpathSync(file)) continue;
+            let text = "";
+            try { text = readFileSync(other, "utf8").slice(0, 400_000); } catch { continue; }
+            send({ jsonrpc: "2.0", method: "textDocument/didOpen", params: { textDocument: {
+              uri: pathToUri(other),
+              languageId: other.endsWith(".tsx") ? "typescriptreact" : other.endsWith(".ts") ? "typescript" : "javascript",
+              version: 1,
+              text,
+            } } });
+          }
           send({ jsonrpc: "2.0", id: requestedId, method: "textDocument/rename", params: { textDocument: { uri: pathToUri(file) }, position, newName: String(query.newName || "") } });
         } else {
           send({ jsonrpc: "2.0", id: requestedId, method: "textDocument/" + query.operation, params: { textDocument: { uri: pathToUri(file) }, position, context: { includeDeclaration: true } } });
