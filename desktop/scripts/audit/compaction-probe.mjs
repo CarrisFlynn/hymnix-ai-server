@@ -8,13 +8,13 @@ import { rmSync } from "node:fs";
 // touching a short conversation.
 
 const cwd = resolve(process.cwd());
-const profile = resolve(process.env.TEMP || cwd, "hymnix-compaction");
+const profile = resolve(process.env.TEMP || cwd, "hymnix-compaction" + "-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
 const env = { ...process.env };
 delete env.ELECTRON_RUN_AS_NODE;
 const SESSION_KEY = "hymnix.chat.sessions.v2";
 const BUDGET = 8000;
 
-rmSync(profile, { recursive: true, force: true });
+try { rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); } catch { /* still held */ }
 const app = await electron.launch({ args: ["--user-data-dir=" + profile, "."], cwd, env });
 const win = await app.firstWindow();
 await win.waitForFunction(() => Boolean(window.__hymnixDev), null, { timeout: 120000 });

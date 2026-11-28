@@ -7,10 +7,10 @@ import { rmSync } from "node:fs";
 // price implies, and clearing the price removes it again.
 
 const cwd = resolve(process.cwd());
-const profile = resolve(process.env.TEMP || cwd, "hymnix-cost");
+const profile = resolve(process.env.TEMP || cwd, "hymnix-cost" + "-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
 const env = { ...process.env };
 delete env.ELECTRON_RUN_AS_NODE;
-rmSync(profile, { recursive: true, force: true });
+try { rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); } catch { /* still held */ }
 
 async function boot(price) {
   const app = await electron.launch({ args: ["--user-data-dir=" + profile, "."], cwd, env });

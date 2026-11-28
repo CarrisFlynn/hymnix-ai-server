@@ -6,10 +6,10 @@ import { rmSync } from "node:fs";
 // seeded conversations of known size must report their own estimate and add up.
 
 const cwd = resolve(process.cwd());
-const profile = resolve(process.env.TEMP || cwd, "hymnix-usage");
+const profile = resolve(process.env.TEMP || cwd, "hymnix-usage" + "-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
 const env = { ...process.env };
 delete env.ELECTRON_RUN_AS_NODE;
-rmSync(profile, { recursive: true, force: true });
+try { rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); } catch { /* still held */ }
 
 const app = await electron.launch({ args: ["--user-data-dir=" + profile, "."], cwd, env });
 const win = await app.firstWindow();

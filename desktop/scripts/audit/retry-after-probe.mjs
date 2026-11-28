@@ -8,7 +8,7 @@ import { createServer } from "node:http";
 // second, not the local 400 ms default.
 
 const cwd = resolve(process.cwd());
-const profile = resolve(process.env.TEMP || cwd, "hymnix-retry-after");
+const profile = resolve(process.env.TEMP || cwd, "hymnix-retry-after" + "-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
 const env = { ...process.env };
 delete env.ELECTRON_RUN_AS_NODE;
 
@@ -33,7 +33,7 @@ const stub = createServer((request, response) => {
 await new Promise((done) => stub.listen(0, "127.0.0.1", done));
 const stubUrl = "http://127.0.0.1:" + stub.address().port;
 
-rmSync(profile, { recursive: true, force: true });
+try { rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); } catch { /* still held */ }
 const app = await electron.launch({ args: ["--user-data-dir=" + profile, "."], cwd, env });
 const win = await app.firstWindow();
 await win.waitForFunction(() => Boolean(window.__hymnixDev), null, { timeout: 120000 });

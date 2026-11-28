@@ -9,11 +9,11 @@ import { existsSync, readFileSync, rmSync } from "node:fs";
 // the file the main process writes.
 
 const cwd = resolve(process.cwd());
-const profile = resolve(process.env.TEMP || cwd, "hymnix-auto-history");
+const profile = resolve(process.env.TEMP || cwd, "hymnix-auto-history" + "-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
 const env = { ...process.env };
 delete env.ELECTRON_RUN_AS_NODE;
 
-rmSync(profile, { recursive: true, force: true });
+try { rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); } catch { /* still held */ }
 const app = await electron.launch({ args: ["--user-data-dir=" + profile, "."], cwd, env });
 const win = await app.firstWindow();
 await win.waitForFunction(() => Boolean(window.__hymnixDev), null, { timeout: 120000 });

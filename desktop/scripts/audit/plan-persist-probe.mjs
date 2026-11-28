@@ -8,7 +8,7 @@ import { rmSync } from "node:fs";
 // back. Everything is read from the rendered DOM, not from source text.
 
 const cwd = resolve(process.cwd());
-const profile = resolve(process.env.TEMP || cwd, "hymnix-plan-persist");
+const profile = resolve(process.env.TEMP || cwd, "hymnix-plan-persist" + "-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
 const env = { ...process.env };
 delete env.ELECTRON_RUN_AS_NODE;
 
@@ -37,7 +37,7 @@ const readPlan = (win) => win.evaluate(() => ({
   })(),
 }));
 
-rmSync(profile, { recursive: true, force: true });
+try { rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); } catch { /* still held */ }
 
 // ---- run 1: one saved conversation, a plan published through the tool loop -----
 {

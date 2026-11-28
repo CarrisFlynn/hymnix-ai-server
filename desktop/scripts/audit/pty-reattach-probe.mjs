@@ -9,7 +9,7 @@ import { rmSync } from "node:fs";
 // dropped instead of promising a process that no longer exists.
 
 const cwd = resolve(process.cwd());
-const profile = resolve(process.env.TEMP || cwd, "hymnix-pty-reattach");
+const profile = resolve(process.env.TEMP || cwd, "hymnix-pty-reattach" + "-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
 const env = { ...process.env };
 delete env.ELECTRON_RUN_AS_NODE;
 const SESSION_KEY = "hymnix.pty.session.v1";
@@ -56,7 +56,7 @@ async function typeLine(win, text) {
   await win.keyboard.press("Enter");
 }
 
-rmSync(profile, { recursive: true, force: true });
+try { rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); } catch { /* still held */ }
 
 // ---- run 1: start a shell, write, leave while it is still printing ------------
 let sessionId = "";

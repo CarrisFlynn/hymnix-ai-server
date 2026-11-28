@@ -8,7 +8,7 @@ import { createServer } from "node:http";
 // left alone under the wide one and folded under the narrow one.
 
 const cwd = resolve(process.cwd());
-const profile = resolve(process.env.TEMP || cwd, "hymnix-context-window");
+const profile = resolve(process.env.TEMP || cwd, "hymnix-context-window" + "-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
 const SESSION_KEY = "hymnix.chat.sessions.v2";
 const WINDOWS = { "ctx-big": 32768, "ctx-small": 8192 };
 const asked = [];
@@ -35,7 +35,7 @@ const stub = createServer((request, response) => {
 await new Promise((done) => stub.listen(0, "127.0.0.1", done));
 const stubPort = stub.address().port;
 
-rmSync(profile, { recursive: true, force: true });
+try { rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); } catch { /* still held */ }
 const env = { ...process.env, OLLAMA_HOST: "127.0.0.1:" + stubPort };
 delete env.ELECTRON_RUN_AS_NODE;
 const app = await electron.launch({ args: ["--user-data-dir=" + profile, "."], cwd, env });

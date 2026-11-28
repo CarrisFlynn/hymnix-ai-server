@@ -7,12 +7,12 @@ import { resolve } from "node:path";
 // still perform the edit.
 
 const cwd = resolve(process.cwd());
-const profile = resolve(process.env.TEMP || cwd, "hymnix-diff-preview");
+const profile = resolve(process.env.TEMP || cwd, "hymnix-diff-preview" + "-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
 const env = { ...process.env };
 delete env.ELECTRON_RUN_AS_NODE;
 const fixture = resolve(cwd, ".hx-diff-fixture.txt");
 writeFileSync(fixture, "alpha\nconst counter = 0;\nomega\n", "utf8");
-rmSync(profile, { recursive: true, force: true });
+try { rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); } catch { /* still held */ }
 
 const app = await electron.launch({ args: ["--user-data-dir=" + profile, "."], cwd, env });
 const win = await app.firstWindow();
