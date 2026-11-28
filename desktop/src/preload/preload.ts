@@ -151,6 +151,9 @@ const api: DesktopApi & { adminHistory: (adminKey: string, query?: AdminHistoryQ
       return () => { ipcRenderer.removeListener("pty:exit", handler); };
     },
   },
+  sessionExport: {
+    write: (input: { name?: string; markdown: string }) => ipcRenderer.invoke("session:export", input),
+  },
   lsp: {    query: (input: { operation: "definition" | "references" | "symbols"; file: string; line?: number; character?: number }) => ipcRenderer.invoke("lsp:query", input),
   },
   code: {

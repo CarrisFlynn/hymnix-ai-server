@@ -17,6 +17,7 @@ import {spawn,execFile,ChildProcess} from "node:child_process";
 import os from "node:os";
 import {readPullStream} from "./pull-stream";
 import {ContextCache,fetchContextLength} from "./model-context.ts";
+import {writeSessionExport} from "./session-export.ts";
 import {listProviderModels,normalizeKind,probeProvider,streamProvider,type ProviderKind} from "./providers";
 import {TerminalBridge} from "./terminal-bridge";
 import {JobCenter} from "./job-center";
@@ -916,6 +917,15 @@ async function ensureAgentBridge(): Promise<{ port: number; token: string }> {
   });
 }
 
+function registerSessionExportIpc(): void {
+  // One conversation as Markdown, written beside the app's other exports.
+  ipcMain.handle("session:export", (event, raw: unknown) => {
+    assertSender(event);
+    const v = raw && typeof raw === "object" ? raw as Record<string, unknown> : {};
+    return writeSessionExport(join(app.getPath("userData"), "exports"), v.name, v.markdown);
+  });
+}
+
 function registerPtyIpc(): void {
   ipcMain.handle("pty:profiles", (event) => { assertSender(event); return { ok: true, profiles: detectProfiles(), cwd: defaultCwd(selectedFilesRoot) }; });
 
@@ -1745,6 +1755,7 @@ registerCompleteCancelIpc();
 registerWebIpc();
 registerWorktreeIpc();
 registerPtyIpc();
+registerSessionExportIpc();
 void ensureAgentBridge();
 registerRunCodeIpc();
 registerPluginsIpc();

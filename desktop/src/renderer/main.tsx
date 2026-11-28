@@ -23,6 +23,7 @@ import { PLAN_STORE_KEY, clearPlans, forgetPlan, loadPlan, savePlan } from "./li
 import { automationRunDecision, automationRunLabel, recentRuns } from "./lib/automation-run.js";
 import { buildWire, compactConversation } from "./lib/compaction.js";
 import { CONTEXT_BUDGET_TOKENS, contextBudgetFor } from "./lib/context-window.js";
+import { sessionToMarkdown } from "./lib/session-export.js";
 import { activeJobCount, filterJobs, findJob, formatElapsed, jobElapsed, jobForModel, jobStatusLabel, mergeJob, sortJobs, summarizeJob, tailOutput } from "./lib/jobs.js";
 import { buildSchedulePatch, isEmptyPatch, scheduleForModel, summarizeTask } from "./lib/schedule-view.js";
 import { allSkipped, buildAnswers, normalizeQuestions, type AskQuestion } from "./lib/ask.js";
@@ -1997,7 +1998,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
       if (pressed("jobs.open", event)) { event.preventDefault(); setActive("Jobs"); return; }
       if (pressed("plan.tab", event)) { event.preventDefault(); setChatTab("plan"); setActive("Chat"); return; }
       if (pressed("chat.copy", event)) { event.preventDefault(); void copyLastReply(); return; }
-      if (pressed("chat.export", event)) { event.preventDefault(); exportChat(); return; }
+      if (pressed("chat.export", event)) { event.preventDefault(); void exportChat(); return; }
       const pageIds = ["page.1", "page.2", "page.3", "page.4", "page.5"];
       const pageNames = ["Chat", "Models", "Gateway", "Terminal", "Jobs"];
       const pageIndex = pageIds.findIndex((id) => pressed(id, event));
@@ -2396,7 +2397,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
       return true;
     }
     if (command === "clear") { clearCurrentConversation(); return true; }
-    if (command === "export") { exportChat(); return true; }
+    if (command === "export") { void exportChat(); return true; }
     if (command === "system") {
       setSystemPrompt(argument);
       setToast({ message: argument ? t("System prompt set") : t("System prompt cleared") });
@@ -2864,13 +2865,18 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     window.setTimeout(() => setToast((current) => current?.message === t("All conversations cleared") ? null : current), 10000);
     if (previous.some((item) => item.id === currentSessionId)) startFreshSession();
   }
-  function exportChat() {
-    const text = messages.map((item) => (item.role === "user" ? "You" : "Hymnix Orbit") + " [" + (item.at || "") + "]\n" + item.content).join("\n\n");
-    const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url; link.download = "hymnix-chat.txt"; link.click();
-    URL.revokeObjectURL(url);
+  // A conversation leaves as one Markdown document with its title, model and times,
+  // written by the main process so it does not depend on a browser download.
+  async function exportChat(): Promise<void> {
+    if (!messages.length) { setToast({ message: t("Nothing to export yet.") }); window.setTimeout(() => setToast(null), 3000); return; }
+    const record = savedSessions.find((item) => item.id === currentSessionId);
+    const markdown = sessionToMarkdown({ name: sessionName, model: model || record?.model || "", createdAt: record?.createdAt, updatedAt: new Date().toISOString(), messages }, {
+      labels: { user: t("You"), assistant: t("Hymnix Orbit"), folded: t("Folded context"), exported: t("Exported"), model: t("Model"), messages: t("Messages"), created: t("Started"), updated: t("Updated"), error: t("Error") },
+    });
+    // The main process owns the file name too: one namer, one date suffix.
+    const result = await window.hymnix.sessionExport.write({ name: sessionName, markdown }).catch((reason: unknown) => ({ ok: false, path: "", error: String(reason) }));
+    setToast({ message: result.ok ? tf("Saved to {path}", { path: String(result.path || "") }) : t("Could not export this conversation.") });
+    window.setTimeout(() => setToast(null), 5000);
   }
   function StarBanner() {
     return <button className="star-banner" onClick={() => void window.hymnix.system.openExternal("https://github.com/CarrisFlynn/hymnix-ai-server")} type="button">

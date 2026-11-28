@@ -509,6 +509,11 @@ export type ModelsApi = {
   context: (model: string) => Promise<{ ok: boolean; model?: string; contextLength?: number; error?: string; message?: string }>;
 };
 
+export type SessionExportApi = {
+  /** Write one conversation as Markdown; the main process owns the file system. */
+  write: (input: { name?: string; markdown: string }) => Promise<{ ok: boolean; path?: string; error?: string }>;
+};
+
 export type SystemStats = { gpu: number | null; vramUsed: number | null; vramTotal: number | null; ramUsed: number; ramTotal: number; ai: number | null };
 
 export type WindowApi = {
@@ -762,6 +767,7 @@ export type DesktopApi = {
     reply: (input: { id: number; result?: unknown; error?: string }) => void;
   };
   pty: PtyApi;
+  sessionExport: SessionExportApi;
   lsp: {
     query: (input: { operation: "definition" | "references" | "symbols"; file: string; line?: number; character?: number }) => Promise<{ ok: boolean; operation?: string; server?: string; results?: Array<{ file: string; line: number; character: number }>; error?: string; hint?: string }>;
   };
