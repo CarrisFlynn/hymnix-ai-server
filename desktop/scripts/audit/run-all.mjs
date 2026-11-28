@@ -1,0 +1,102 @@
+import { spawn } from "node:child_process";
+import { readdirSync } from "node:fs";
+import { join, resolve } from "node:path";
+
+/**
+ * Run the behaviour probes in order and report one line each.
+ *
+ * These are the scripts that answer "does this still work in the real app", as opposed
+ * to the gate's unit tests. Some need a display and the packaged app (they are marked
+ * electron), some are plain node; the list below is the asserting set — the screenshot
+ * and debug helpers are deliberately left out.
+ *
+ * Usage: node scripts/audit/run-all.mjs [--only name,name] [--all]
+ */
+
+const HERE = resolve(process.cwd(), "scripts/audit");
+const ASSERTING = [
+  "local-tools-probe.mjs",
+  "panel-cancel-probe.mjs",
+  "panel-output-probe.mjs",
+  "panel-fold-probe.mjs",
+  "panel-memory-probe.mjs",
+  "plan-persist-probe.mjs",
+  "pty-reattach-probe.mjs",
+  "automation-history-probe.mjs",
+  "compaction-probe.mjs",
+  "context-window-probe.mjs",
+  "cost-probe.mjs",
+  "diff-preview-probe.mjs",
+  "export-probe.mjs",
+  "row-export-probe.mjs",
+  "session-resume-probe.mjs",
+  "usage-probe.mjs",
+  "fanout-probe.mjs",
+  "chat-retry-probe.mjs",
+  "retry-probe.mjs",
+  "retry-after-probe.mjs",
+  "test-run-probe.mjs",
+  "jobs-decode-probe.mjs",
+  "job-tail-probe.mjs",
+  "ansi-tail-probe.mjs",
+  "rename-tool-probe.mjs",
+  "lsp-rename-probe.mjs",
+  "lsp-rename-apply-probe.mjs",
+  "rename-conflict-probe.mjs",
+  "rename-strict-probe.mjs",
+];
+
+const args = process.argv.slice(2);
+const onlyIndex = args.indexOf("--only");
+const only = onlyIndex >= 0 && args[onlyIndex + 1] ? args[onlyIndex + 1].split(",").map((name) => name.trim()).filter(Boolean) : null;
+const all = args.includes("--all");
+const available = new Set(readdirSync(HERE).filter((name) => name.endsWith(".mjs")));
+const plan = (all ? [...available].filter((name) => /probe/.test(name)).sort() : ASSERTING)
+  .filter((name) => available.has(name))
+  .filter((name) => !only || only.some((needle) => name.includes(needle)));
+
+/** The last line that looks like a result (a CAPS marker or JSON), for the summary. */
+function resultLine(stdout, stderr) {
+  const text = (stdout || "") + "\n" + (stderr || "");
+  const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  const marked = [...lines].reverse().find((line) => /^[A-Z][A-Z0-9_]{2,}\s+\{/.test(line));
+  return (marked || lines[lines.length - 1] || "").slice(0, 150);
+}
+
+function runOne(name, timeoutMs) {
+  return new Promise((settle) => {
+    const child = spawn(process.execPath, [join(HERE, name)], { cwd: process.cwd(), env: { ...process.env }, windowsHide: true });
+    let stdout = "";
+    let stderr = "";
+    let done = false;
+    const timer = setTimeout(() => {
+      if (done) return;
+      done = true;
+      try { child.kill(); } catch { /* already gone */ }
+      settle({ name, ok: false, code: "timeout", line: "no result within " + Math.round(timeoutMs / 1000) + "s" });
+    }, timeoutMs);
+    child.stdout.on("data", (chunk) => { stdout += chunk.toString("utf8"); });
+    child.stderr.on("data", (chunk) => { stderr += chunk.toString("utf8"); });
+    child.on("close", (code) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      settle({ name, ok: code === 0, code: String(code), line: resultLine(stdout, stderr) });
+    });
+  });
+}
+
+console.log("audit: " + plan.length + " probes");
+const results = [];
+for (const name of plan) {
+  const started = Date.now();
+  const result = await runOne(name, 90_000);
+  results.push(result);
+  console.log((result.ok ? "ok   " : "FAIL ") + name.padEnd(30) + (Date.now() - started + "ms").padStart(7) + "  " + result.line);
+}
+const failed = results.filter((row) => !row.ok);
+console.log("audit: " + (results.length - failed.length) + "/" + results.length + " probes answered");
+if (failed.length) {
+  console.log("audit: failed " + failed.map((row) => row.name + "(" + row.code + ")").join(", "));
+  process.exitCode = 1;
+}
