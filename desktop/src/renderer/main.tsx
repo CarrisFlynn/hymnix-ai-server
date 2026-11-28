@@ -19,6 +19,7 @@ import { ModelCombobox, PasswordMeter, QrCode, SkeletonList, ErrorPanel, Tooltip
 import { estimateTokens, parseSlashCommand, classifyConnectError, downloadBytes } from "./lib/pure.js";
 import { DEFAULT_SHORTCUTS, bindingKeycaps, eventBinding, findConflicts, matchesBinding, resolveShortcuts, shortcutGroups, withOverride, withoutOverride, type ShortcutOverrides } from "./lib/shortcuts.js";
 import { activeStep, applyTodos, attachEvidence, createPlan, formatDuration as formatPlanDuration, markStep, planPercent, planStats, type PlanState, type PlanStep, type PlanStatus } from "./lib/plan.js";
+import { PLAN_STORE_KEY, clearPlans, forgetPlan, loadPlan, savePlan } from "./lib/plan-store.js";
 import { activeJobCount, filterJobs, findJob, formatElapsed, jobElapsed, jobForModel, jobStatusLabel, mergeJob, sortJobs, summarizeJob, tailOutput } from "./lib/jobs.js";
 import { buildSchedulePatch, isEmptyPatch, scheduleForModel, summarizeTask } from "./lib/schedule-view.js";
 import { allSkipped, buildAnswers, normalizeQuestions, type AskQuestion } from "./lib/ask.js";
@@ -501,7 +502,7 @@ function App() {
   const [productMenuOpen, setProductMenuOpen] = useState(false);
   const [chatTab, setChatTab] = useState<"chat" | "context" | "trace" | "plan">("chat");
   // ---- plan / evidence -----------------------------------------------------
-  const [plan, setPlan] = useState<PlanState | null>(null);
+  const [plan, setPlan] = useState<PlanState | null>(() => loadPlan(window.localStorage, initialSessionsRef.current?.[0]?.id || ""));
   const planRef = useRef<PlanState | null>(null);
   /** Dev hook: a probe reads the exact tool list the model is offered. */
   const toolSpecsRef = useRef<Array<{ function: { name: string } }>>([]);
@@ -1024,6 +1025,16 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     });
   }
   function updatePlan(next: PlanState | null): void { planRef.current = next; setPlan(next); }
+  // The plan belongs to the conversation and outlives the window: the Plan tab is
+  // the record of what this turn set out to do, so a restart must not wipe it. One
+  // effect owns every write, so what is on screen and what is on disk cannot drift.
+  // A plan whose taskId names another conversation is never written under this one.
+  useEffect(() => {
+    if (!currentSessionId) return;
+    if (!plan) { forgetPlan(window.localStorage, currentSessionId); return; }
+    if (plan.taskId && plan.taskId !== currentSessionId) return;
+    savePlan(window.localStorage, currentSessionId, plan);
+  }, [plan, currentSessionId]);
   /** Record one piece of work and attach it to the step that was running. */
   function recordEvidence(input: { kind: Evidence["kind"]; title: string; detail: string; status?: Evidence["status"]; durationMs?: number | null; stepId?: string | null }): Evidence {
     const row: Evidence = { id: "ev-" + crypto.randomUUID().slice(0, 8), kind: input.kind, title: input.title, detail: input.detail, at: Date.now(), durationMs: input.durationMs ?? null, status: input.status || "ok" };
@@ -2107,6 +2118,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     cancel();
     const id = newSessionId();
     setCurrentSessionId(id);
+    updatePlan(null); setOpenStepId(null);
     setSessionName(t("New chat"));
     setMessages([]); setDraft(""); setEditingMessageIndex(null); setError(""); setFollowSignal((value) => value + 1);
     setActive("Chat");
@@ -2119,6 +2131,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     const record = savedSessions.find((item) => item.id === id);
     if (!record) return;
     setCurrentSessionId(record.id); setSessionName(record.name); setMessages(record.messages); setDraft(record.draft || ""); setEditingMessageIndex(null); setModel(record.model || "");
+    updatePlan(loadPlan(window.localStorage, record.id)); setOpenStepId(null);
     setActive("Chat"); setFollowSignal((value) => value + 1);
   }
   function togglePinSession(id: string): void {
@@ -2133,13 +2146,16 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     const previousId = currentSessionId;
     const previousName = sessionName;
     const previousSessions = savedSessions;
+    const previousPlan = planRef.current;
     cancel();
     const nextId = newSessionId();
     setCurrentSessionId(nextId); setSessionName(t("New chat")); setMessages([]); setDraft(""); setEditingMessageIndex(null); setError("");
+    updatePlan(null); setOpenStepId(null);
     setSavedSessions((current) => { const next = current.filter((item) => item.id !== previousId); writeChatSessions(next); return next; });
     setFollowSignal((value) => value + 1);
     setToast({ message: t("Conversation cleared"), action: t("Undo"), undo: () => {
       setCurrentSessionId(previousId); setSessionName(previousName); setMessages(previousMessages); setDraft(previousDraft);
+      updatePlan(previousPlan);
       setSavedSessions(previousSessions); writeChatSessions(previousSessions); setFollowSignal((value) => value + 1); setToast(null);
     } });
     window.setTimeout(() => setToast((current) => current?.message === t("Conversation cleared") ? null : current), 10000);
@@ -2171,11 +2187,13 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     const removed = savedSessions.find((item) => item.id === id);
     const wasActive = id === currentSessionId;
     const snapshot = wasActive ? { name: sessionName, messages, draft } : null;
+    const removedPlan = wasActive ? planRef.current : loadPlan(window.localStorage, id);
     setSavedSessions((current) => { const next = current.filter((item) => item.id !== id); writeChatSessions(next); return next; });
+    forgetPlan(window.localStorage, id);
     setToast({ message: t("Conversation deleted"), action: t("Undo"), undo: () => {
       if (removed) setSavedSessions((current) => { const next = [removed, ...current.filter((item) => item.id !== removed.id)]; writeChatSessions(next); return next; });
       // Undo must put the conversation back, not just the list row.
-      if (wasActive && snapshot) { setCurrentSessionId(id); setSessionName(snapshot.name); setMessages(snapshot.messages); setDraft(snapshot.draft); }
+      if (wasActive && snapshot) { setCurrentSessionId(id); setSessionName(snapshot.name); setMessages(snapshot.messages); setDraft(snapshot.draft); if (removedPlan) updatePlan(removedPlan); }
       setToast(null);
     } });
     if (wasActive) startFreshSession();
@@ -2337,6 +2355,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     const next = [record, ...savedSessions].slice(0, 200);
     setSavedSessions(next); writeChatSessions(next);
     setCurrentSessionId(record.id); setSessionName(record.name); setMessages(branch); setDraft(""); setActive("Chat");
+    updatePlan(null); setOpenStepId(null);
     setFollowSignal((value) => value + 1);
     setToast({ message: t("Branched into a new conversation") });
     window.setTimeout(() => setToast(null), 2400);
@@ -2758,8 +2777,10 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
   function clearAllSessions(): void {
     setClearAllConfirm(false);
     const previous = savedSessions;
+    const previousPlans = window.localStorage.getItem(PLAN_STORE_KEY);
     setSavedSessions([]); writeChatSessions([]);
-    setToast({ message: t("All conversations cleared"), action: t("Undo"), undo: () => { setSavedSessions(previous); writeChatSessions(previous); setToast(null); } });
+    clearPlans(window.localStorage);
+    setToast({ message: t("All conversations cleared"), action: t("Undo"), undo: () => { setSavedSessions(previous); writeChatSessions(previous); try { if (previousPlans) window.localStorage.setItem(PLAN_STORE_KEY, previousPlans); } catch { /* storage unavailable: the sessions still come back */ } setToast(null); } });
     window.setTimeout(() => setToast((current) => current?.message === t("All conversations cleared") ? null : current), 10000);
     if (previous.some((item) => item.id === currentSessionId)) startFreshSession();
   }
