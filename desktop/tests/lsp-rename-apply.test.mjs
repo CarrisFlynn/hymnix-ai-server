@@ -34,10 +34,11 @@ test("overlapping rows are skipped instead of corrupting the text", () => {
   ]);
   assert.equal(result.text, "aYf\n", "the row applied first (the right-most) survives; the overlapping one is dropped");
   assert.equal(result.applied, 1);
+  assert.deepEqual(result.skipped, [{ line: 1, character: 1, reason: "overlap" }], "the dropped row is reported, not swallowed");
 });
 
 test("nothing to do is not an error", () => {
-  assert.deepEqual(applyRangeEdits("same", []), { text: "same", applied: 0 });
+  assert.deepEqual(applyRangeEdits("same", []), { text: "same", applied: 0, skipped: [] });
   const beyond = applyRangeEdits("short", [{ line: 99, character: 1, endLine: 99, endCharacter: 2, newText: "x" }]);
-  assert.deepEqual(beyond, { text: "short", applied: 0 }, "a row past the end is skipped, not applied at line one");
+  assert.deepEqual(beyond, { text: "short", applied: 0, skipped: [{ line: 99, character: 1, reason: "out_of_range" }] }, "a row past the end is skipped and reported");
 });

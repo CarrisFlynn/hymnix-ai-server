@@ -66,11 +66,13 @@ registerTool({
       byFile.set(edit.file, list);
     }
     const prepared: Array<{ target: string; original: string; updated: string }> = [];
+    const skipped: Array<{ file: string; line: number; character: number; reason: string }> = [];
     for (const [file, rows] of byFile) {
       const target = safePath(resolve(root, file));
       if (!statSync(target).isFile()) fail("not_a_file");
       const original = readFileSync(target, "utf8");
       const result = applyRangeEdits(original, rows);
+      for (const row of result.skipped) skipped.push({ file, ...row });
       if (!result.applied) continue;
       prepared.push({ target, original, updated: result.text });
     }
@@ -86,6 +88,15 @@ registerTool({
       }
       fail("write_failed");
     }
-    return { ok: true, newName, files: prepared.length, edits: edits.length, applied: prepared.map((row) => relative(root, row.target).split("\\").join("/")) };
+    return {
+      ok: true,
+      newName,
+      files: prepared.length,
+      edits: edits.length,
+      applied: prepared.map((row) => relative(root, row.target).split("\\").join("/")),
+      // An edit the server asked for but we could not place: the caller has to know the
+      // file is not fully renamed instead of assuming the plan was complete.
+      ...(skipped.length ? { partial: true, skipped } : {}),
+    };
   },
 });

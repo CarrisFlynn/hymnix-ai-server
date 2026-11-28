@@ -325,7 +325,7 @@ export function runLspQuery(query: LspQuery, timeoutMs = DEFAULT_TIMEOUT): Promi
  * keeps every earlier offset valid. The file's own line endings are kept because the
  * rows are turned into offsets in the original text rather than rebuilt lines.
  */
-export function applyRangeEdits(source: string, edits: Array<{ line: number; character: number; endLine: number; endCharacter: number; newText: string }>): { text: string; applied: number } {
+export function applyRangeEdits(source: string, edits: Array<{ line: number; character: number; endLine: number; endCharacter: number; newText: string }>): { text: string; applied: number; skipped: Array<{ line: number; character: number; reason: string }> } {
   const raw = String(source || "");
   const lineStarts: number[] = [0];
   for (let index = 0; index < raw.length; index += 1) {
@@ -337,25 +337,32 @@ export function applyRangeEdits(source: string, edits: Array<{ line: number; cha
     if (!Number.isFinite(row) || row < 0 || row >= lineStarts.length) return null;
     return Math.min(raw.length, lineStarts[row] + Math.max(0, Math.floor(character) - 1));
   };
-  const resolved = edits.map((row) => {
+  const editsWithIndex = edits.map((row) => {
     const from = offsetOf(row.line, row.character);
     const to = offsetOf(row.endLine, row.endCharacter);
-    return from === null || to === null || to < from ? null : { from, to, newText: String(row.newText ?? "") };
-  }).filter((row): row is { from: number; to: number; newText: string } => row !== null)
-    .sort((left, right) => right.from - left.from);
+    const usable = from !== null && to !== null && to >= from;
+    return {
+      line: row.line,
+      character: row.character,
+      edit: usable ? { from: from as number, to: to as number, newText: String(row.newText ?? "") } : null,
+    };
+  }).sort((left, right) => (right.edit?.from ?? -1) - (left.edit?.from ?? -1));
 
   let text = raw;
   let applied = 0;
+  const skipped: Array<{ line: number; character: number; reason: string }> = [];
   // Applied from the end so earlier offsets stay valid; a row that would overlap one
-  // already applied is dropped instead of producing a corrupted file.
+  // already applied is dropped instead of producing a corrupted file — and reported,
+  // because a silently dropped edit is a wrong file that looks edited.
   let lastFrom = Number.POSITIVE_INFINITY;
-  for (const row of resolved) {
-    if (row.to > lastFrom) continue;
-    text = text.slice(0, row.from) + row.newText + text.slice(row.to);
-    lastFrom = row.from;
+  for (const row of editsWithIndex) {
+    if (row.edit === null) { skipped.push({ line: row.line, character: row.character, reason: "out_of_range" }); continue; }
+    if (row.edit.to > lastFrom) { skipped.push({ line: row.line, character: row.character, reason: "overlap" }); continue; }
+    text = text.slice(0, row.edit.from) + row.edit.newText + text.slice(row.edit.to);
+    lastFrom = row.edit.from;
     applied += 1;
   }
-  return { text, applied };
+  return { text, applied, skipped };
 }
 
 export function flattenWorkspaceEdit(result: unknown, root: string): Array<{ file: string; line: number; character: number; endLine: number; endCharacter: number; oldText: string; newText: string }> {
