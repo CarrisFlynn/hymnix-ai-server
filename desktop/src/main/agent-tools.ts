@@ -134,6 +134,17 @@ function writeExact(path: string, text: string): void {
   }
 }
 
+/**
+ * Line numbers for a reader that cites them: right-aligned so the colon lines up,
+ * one row per source line, and the file's own ending is not turned into a row.
+ */
+export function numberLines(text: string): string {
+  const rows = String(text || "").split(/\r?\n/);
+  if (rows.length && rows[rows.length - 1] === "") rows.pop();
+  const width = String(rows.length).length;
+  return rows.map((row, index) => String(index + 1).padStart(width, " ") + "\t" + row).join("\n");
+}
+
 export function registerTool(def: ToolDef): void { REGISTRY.set(def.name, def); }
 
 registerTool({
@@ -201,15 +212,19 @@ registerTool({
 
 registerTool({
   name: "fs.read",
-  description: "Read a UTF-8 text file. Reports truncated and the real byte size instead of trimming silently.",
-  schema: { type: "object", properties: { path: { type: "string" } }, required: ["path"] },
+  description: "Read a UTF-8 text file. Reports truncated and the real byte size instead of trimming silently. Ask for numbers when you need to cite or edit exact lines.",
+  schema: { type: "object", properties: { path: { type: "string" }, numbered: { type: "boolean", description: "Prefix every line with its 1-based number" } }, required: ["path"] },
   danger: false,
   handler: (args) => {
     const target = safePath(args.path);
     if (!statSync(target).isFile()) fail("not_a_file");
     const size = statSync(target).size;
     const text = readFileSync(target).subarray(0, READ_LIMIT).toString("utf8");
-    return { path: relPath(target), text, truncated: size > READ_LIMIT, bytes: size };
+    // Numbers are opt-in: callers that paste the body into a prompt keep the exact
+    // bytes they always got, and callers that cite lines get the numbers they need.
+    const numbered = args.numbered === true;
+    const body = numbered ? numberLines(text) : text;
+    return { path: relPath(target), text: body, truncated: size > READ_LIMIT, bytes: size, ...(numbered ? { numbered: true, lines: text.split(/\r?\n/).length } : {}) };
   },
 });
 
