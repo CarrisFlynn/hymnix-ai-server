@@ -27,7 +27,7 @@ import { sessionToMarkdown } from "./lib/session-export.js";
 import { approvalPreview, previewText } from "./lib/diff.js";
 import { lastSessionId, rememberSession, recoverInterrupted } from "./lib/session-resume.js";
 import { formatTokenCount, sessionUsage, usageTotals } from "./lib/usage.js";
-import { retryPlan, wait } from "./lib/retry.js";
+import { retryPlan, shouldRetryStream, wait } from "./lib/retry.js";
 import { activeJobCount, filterJobs, findJob, formatElapsed, jobElapsed, jobForModel, jobStatusLabel, mergeJob, sortJobs, summarizeJob, tailOutput } from "./lib/jobs.js";
 import { buildSchedulePatch, isEmptyPatch, scheduleForModel, summarizeTask } from "./lib/schedule-view.js";
 import { allSkipped, buildAnswers, normalizeQuestions, type AskQuestion } from "./lib/ask.js";
@@ -1106,6 +1106,12 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     const chatModel = cloudMode ? (cloudModel.trim() || model) : model;
     const collector = createToolCallCollector();
     let text = "";
+    // One turn is retried only if it failed before showing anything: a stream that
+    // already painted half an answer cannot be replayed without duplicating it.
+    let produced = false;
+    for (let attempt = 0; ; attempt += 1) {
+      produced = false;
+      try {
     await window.hymnix.gateway.streamChat({
       requestId, baseUrl: chatBase, apiKey: chatKey, model: chatModel, reasoningEffort: effort,
       kind: cloudMode ? providerKind : "openai", agentId: cloudMode ? agentId.trim() : "",
@@ -1120,6 +1126,9 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
         collector.push(delta.tool_calls);
         const content = delta.content || "";
         const thinking = delta.reasoning_content || delta.reasoning || "";
+        // A frame that only names the role is not an answer: it must not stop a retry,
+        // or a 429 before the first token would still kill the turn.
+        if (content || thinking || (Array.isArray(delta.tool_calls) && delta.tool_calls.length)) produced = true;
         if (!content && !thinking) return;
         text += content;
         if (thinking && transport.current.reasoningStartedAt == null) transport.current.reasoningStartedAt = performance.now();
@@ -1128,6 +1137,14 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
       },
     });
     return { text, calls: collector.calls(() => "call_" + crypto.randomUUID().slice(0, 8)) };
+      } catch (reason) {
+        const plan = shouldRetryStream({ error: reason instanceof Error ? reason.message : String(reason), attempt, produced });
+        // Half an answer on screen must not be replayed, and a rejected request must
+        // not be repeated: only a clean, transient failure is worth another try.
+        if (!plan.retry) throw reason;
+        await wait(plan.delayMs);
+      }
+    }
   }
   /** Execute one tool call: the plan channel locally, everything else through the gateway. */
   /**

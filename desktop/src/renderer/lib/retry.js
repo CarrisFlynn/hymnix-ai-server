@@ -37,6 +37,15 @@ export function retryPlan(input = {}) {
   return { retry: true, delayMs, reason: "transient" };
 }
 
+/**
+ * A streaming turn may only be retried while nothing has been shown: replaying a
+ * stream that already painted half an answer would duplicate it on screen.
+ */
+export function shouldRetryStream(input = {}) {
+  if (input.produced) return { retry: false, delayMs: 0, reason: "already_streaming" };
+  return retryPlan(input);
+}
+
 /** Sleep helper, kept here so callers share the same shape. */
 export function wait(ms) {
   return new Promise((resolve) => setTimeout(resolve, Math.max(0, Math.floor(Number(ms) || 0))));

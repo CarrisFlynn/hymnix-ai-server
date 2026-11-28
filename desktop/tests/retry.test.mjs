@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { RETRY_BASE_MS, RETRY_MAX, retryPlan, wait } from "../src/renderer/lib/retry.js";
+import { RETRY_BASE_MS, RETRY_MAX, retryPlan, shouldRetryStream, wait } from "../src/renderer/lib/retry.js";
 
 test("a rate-limited call is tried again, with a longer pause each time", () => {
   const first = retryPlan({ error: '{"code":"provider_http_429","message":"too many requests"}', attempt: 0 });
@@ -46,4 +46,11 @@ test("the wait actually waits, and a nonsense delay does not throw", async () =>
   assert.ok(Date.now() - started >= 25);
   await wait(-5);
   await wait("nonsense");
+});
+
+test("a stream that already painted something is never replayed", () => {
+  assert.deepEqual(shouldRetryStream({ error: "HTTP 429", attempt: 0, produced: true }), { retry: false, delayMs: 0, reason: "already_streaming" });
+  assert.equal(shouldRetryStream({ error: "HTTP 429", attempt: 0, produced: false }).retry, true, "nothing shown yet: worth another try");
+  assert.equal(shouldRetryStream({ error: "HTTP 429", attempt: 5, produced: false }).reason, "attempts_exhausted");
+  assert.equal(shouldRetryStream({ error: "HTTP 401", attempt: 0 }).retry, false);
 });
