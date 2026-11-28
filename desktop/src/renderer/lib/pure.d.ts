@@ -27,3 +27,4 @@ export declare function passwordStrength(password: string): {
   score: PasswordScore;
   label: "empty" | "weak" | "fair" | "good" | "strong";
 };
+export declare function stripControl(text: unknown): string;

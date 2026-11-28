@@ -94,3 +94,15 @@ export function passwordStrength(password) {
   if (value.length >= 11) return { score: 3, label: "good" };
   return { score: 2, label: "fair" };
 }
+
+/**
+ * Text without terminal colour codes, cursor moves or control characters.
+ * A job's newest line ends up in a one-line row, where an escape sequence is noise
+ * (and can even be read as text). Tabs are kept: they are indentation, not control.
+ */
+export function stripControl(text) {
+  return String(text || "")
+    .replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, "")
+    .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, "")
+    .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, "");
+}

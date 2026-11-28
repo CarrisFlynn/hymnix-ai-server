@@ -16,7 +16,7 @@ import { ModelCatalog } from "./ModelCatalog";
 import { DEFAULT_CATALOG_FILTERS, type CatalogFilters } from "./model-catalog";
 import { MODEL_CATALOG } from "./model-catalog-data";
 import { ModelCombobox, PasswordMeter, QrCode, SkeletonList, ErrorPanel, TooltipLayer, passwordStrength } from "./components";
-import { estimateTokens, parseSlashCommand, classifyConnectError, downloadBytes } from "./lib/pure.js";
+import { estimateTokens, parseSlashCommand, classifyConnectError, downloadBytes, stripControl } from "./lib/pure.js";
 import { DEFAULT_SHORTCUTS, bindingKeycaps, eventBinding, findConflicts, matchesBinding, resolveShortcuts, shortcutGroups, withOverride, withoutOverride, type ShortcutOverrides } from "./lib/shortcuts.js";
 import { activeStep, applyTodos, attachEvidence, createPlan, formatDuration as formatPlanDuration, markStep, planPercent, planStats, type PlanState, type PlanStep, type PlanStatus } from "./lib/plan.js";
 import { PLAN_STORE_KEY, clearPlans, forgetPlan, loadPlan, savePlan } from "./lib/plan-store.js";
@@ -3308,7 +3308,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
 
   /** The newest non-empty line a job printed, trimmed for a one-line row. */
   function lastOutputLine(output?: string): string {
-    const rows = String(output || "").split(/\r?\n/).map((row) => row.trim()).filter(Boolean);
+    const rows = String(output || "").split(/\r?\n/).map((row) => stripControl(row).trim()).filter(Boolean);
     return rows.length ? rows[rows.length - 1].slice(0, 120) : "";
   }
 
