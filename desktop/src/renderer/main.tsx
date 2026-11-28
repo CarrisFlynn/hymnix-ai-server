@@ -3306,6 +3306,12 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     </div>;
   }
 
+  /** The newest non-empty line a job printed, trimmed for a one-line row. */
+  function lastOutputLine(output?: string): string {
+    const rows = String(output || "").split(/\r?\n/).map((row) => row.trim()).filter(Boolean);
+    return rows.length ? rows[rows.length - 1].slice(0, 120) : "";
+  }
+
   function renderJobsSection() {
     const active = sortJobs(jobs).slice(0, 4);
     return <section className="session-section">
@@ -3317,7 +3323,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
             <i className="subagent-dot" data-state={job.status === "running" ? "running" : job.status === "failed" ? "failed" : "idle"} aria-hidden="true" />
             <div className="subagent-main">
               <strong>{job.title || job.command || job.id}</strong>
-              <small>{t(jobStatusLabel(job.status))} · {formatDuration(Math.max(0, ((job.finishedAt || Date.now()) - job.startedAt) / 1000))}</small>
+              <small>{t(jobStatusLabel(job.status))} · {formatDuration(Math.max(0, ((job.finishedAt || Date.now()) - job.startedAt) / 1000))}{job.status === "running" && lastOutputLine(job.output) ? " · " + lastOutputLine(job.output).slice(0, 60) : ""}</small>
               {job.error && <p className="subagent-error">{job.error}</p>}
             </div>
             {job.status === "running" && <button type="button" className="link-button" onClick={() => void stopJob(job.id)}>{t("Cancel")}</button>}
