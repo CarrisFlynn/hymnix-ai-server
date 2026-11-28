@@ -283,12 +283,35 @@ registerTool({
     const replace = String(args.replace ?? "");
     if (!find) fail("find_required");
     const original = readExact(target);
-    const count = original.split(find).length - 1;
+    // A model that saw the file on screen cannot see its line endings, so a body that
+    // is otherwise identical can miss because the file is CRLF and the model wrote LF.
+    // The match is retried with the file's own endings (and without a trailing newline
+    // the file does not have), and the answer says which form matched.
+    const attempts: Array<{ text: string; matched: string }> = [{ text: find, matched: "exact" }];
+    const eol = original.includes("\r\n") ? "\r\n" : "\n";
+    const withEol = find.replace(/\r?\n/g, eol);
+    if (withEol !== find) attempts.push({ text: withEol, matched: "line_endings" });
+    const trimmed = withEol.replace(/\n+$/, "");
+    if (trimmed && trimmed !== withEol) attempts.push({ text: trimmed, matched: "trailing_newline" });
+    let needle = find;
+    let matched = "";
+    let count = 0;
+    for (const attempt of attempts) {
+      const hits = original.split(attempt.text).length - 1;
+      if (!hits) continue;
+      needle = attempt.text;
+      matched = attempt.matched;
+      count = hits;
+      break;
+    }
     if (count === 0) fail("find_not_present");
     if (count > 1 && !args.all) fail("find_not_unique");
-    const updated = args.all ? original.split(find).join(replace) : original.replace(find, replace);
+    let body = replace;
+    if (matched !== "exact" && matched !== "trailing_newline") body = replace.replace(/\r?\n/g, eol);
+    if (matched === "trailing_newline") body = replace;
+    const updated = args.all ? original.split(needle).join(body) : original.replace(needle, body);
     writeExact(target, updated);
-    return { path: relPath(target), replaced: args.all ? count : 1, before: Buffer.byteLength(original), after: Buffer.byteLength(updated) };
+    return { path: relPath(target), replaced: args.all ? count : 1, before: Buffer.byteLength(original), after: Buffer.byteLength(updated), ...(matched === "exact" ? {} : { matched }) };
   },
 });
 
