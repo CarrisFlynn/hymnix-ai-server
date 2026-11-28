@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { readdirSync } from "node:fs";
+import { readdirSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 /**
@@ -46,12 +46,18 @@ const ASSERTING = [
   "rename-strict-probe.mjs",
 ];
 
+/** Probes that run under plain node and finish in about a second: cheap enough for the gate. */
+const FAST = ["lsp-rename-probe.mjs", "lsp-rename-apply-probe.mjs", "rename-conflict-probe.mjs", "rename-strict-probe.mjs"];
+
 const args = process.argv.slice(2);
 const onlyIndex = args.indexOf("--only");
 const only = onlyIndex >= 0 && args[onlyIndex + 1] ? args[onlyIndex + 1].split(",").map((name) => name.trim()).filter(Boolean) : null;
+const groupIndex = args.indexOf("--group");
+const group = groupIndex >= 0 ? String(args[groupIndex + 1] || "") : "";
 const all = args.includes("--all");
 const available = new Set(readdirSync(HERE).filter((name) => name.endsWith(".mjs")));
-const plan = (all ? [...available].filter((name) => /probe/.test(name)).sort() : ASSERTING)
+const chosen = group === "fast" ? FAST : group === "slow" ? ASSERTING.filter((name) => !FAST.includes(name)) : all ? [...available].filter((name) => /probe/.test(name)).sort() : ASSERTING;
+const plan = chosen
   .filter((name) => available.has(name))
   .filter((name) => !only || only.some((needle) => name.includes(needle)));
 
@@ -86,7 +92,7 @@ function runOne(name, timeoutMs) {
   });
 }
 
-console.log("audit: " + plan.length + " probes");
+console.log("audit: " + plan.length + " probes" + (group ? " (" + group + ")" : ""));
 const results = [];
 for (const name of plan) {
   const started = Date.now();
@@ -95,6 +101,18 @@ for (const name of plan) {
   console.log((result.ok ? "ok   " : "FAIL ") + name.padEnd(30) + (Date.now() - started + "ms").padStart(7) + "  " + result.line);
 }
 const failed = results.filter((row) => !row.ok);
+// A probe that dies can leave its fixture behind (a language server may still hold a
+// handle), and a leftover .hx-* directory would show up in search and in git status.
+function cleanupFixtures() {
+  let removed = 0;
+  for (const name of readdirSync(process.cwd())) {
+    if (!name.startsWith(".hx-")) continue;
+    try { rmSync(join(process.cwd(), name), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); removed += 1; } catch { /* still held */ }
+  }
+  return removed;
+}
+const swept = cleanupFixtures();
+if (swept) console.log("audit: removed " + swept + " leftover fixture(s)");
 console.log("audit: " + (results.length - failed.length) + "/" + results.length + " probes answered");
 if (failed.length) {
   console.log("audit: failed " + failed.map((row) => row.name + "(" + row.code + ")").join(", "));
