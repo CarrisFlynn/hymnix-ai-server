@@ -21,6 +21,7 @@ import { DEFAULT_SHORTCUTS, bindingKeycaps, eventBinding, findConflicts, matches
 import { activeStep, applyTodos, attachEvidence, createPlan, formatDuration as formatPlanDuration, markStep, planPercent, planStats, type PlanState, type PlanStep, type PlanStatus } from "./lib/plan.js";
 import { PLAN_STORE_KEY, clearPlans, forgetPlan, loadPlan, savePlan } from "./lib/plan-store.js";
 import { automationRunDecision, automationRunLabel, recentRuns } from "./lib/automation-run.js";
+import { buildWire, compactConversation } from "./lib/compaction.js";
 import { activeJobCount, filterJobs, findJob, formatElapsed, jobElapsed, jobForModel, jobStatusLabel, mergeJob, sortJobs, summarizeJob, tailOutput } from "./lib/jobs.js";
 import { buildSchedulePatch, isEmptyPatch, scheduleForModel, summarizeTask } from "./lib/schedule-view.js";
 import { allSkipped, buildAnswers, normalizeQuestions, type AskQuestion } from "./lib/ask.js";
@@ -2061,6 +2062,27 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     }, 350);
     return () => window.clearTimeout(timer);
   }, [messages, draft, model, currentSessionId, sessionName, savedSessions.length]);
+  // A conversation that outgrows the model window is folded, not truncated: the
+  // older turns become one summary card so the thread survives. The fold is
+  // idempotent, so this may run on every change; it never touches a conversation
+  // mid-answer, and never while a message is being edited (indices would shift).
+  useEffect(() => {
+    if (chatBusy || requestRef.current || editingMessageIndex != null) return;
+    const trimmed = compactConversation(messages, {
+      format: (info) => {
+        const lines = [t("Earlier context (folded to stay inside the model window)")];
+        if (info.previous) lines.push("", info.previous);
+        if (info.requests.length) {
+          lines.push("", t("What you asked for:"));
+          for (const [index, request] of info.requests.entries()) lines.push(index + 1 + ". " + request);
+        }
+        lines.push("", tf("{count} earlier assistant replies were dropped; the newest {kept} messages are unchanged.", { count: String(info.assistants), kept: String(info.keptRecent) }));
+        return lines.join("\n");
+      },
+    });
+    if (!trimmed.folded) return;
+    setMessages(trimmed.messages);
+  }, [messages, chatBusy, editingMessageIndex]);
   // No DOM rewriting: every string goes through t()/tf(), which keeps React and
   // the language switch in agreement (the old MutationObserver could not undo).
 
@@ -2242,10 +2264,9 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     const requestId = crypto.randomUUID(); requestRef.current = requestId; setChatBusy(true);
     transport.current = { startedAt: performance.now(), chars: 0, reasoningStartedAt: null, reasoningMs: 0 };
     const prompt = [systemPrompt.trim(), composerMode === "code" ? t(CODE_MODE_PROMPT) : ""].filter(Boolean).join("\n\n");
-    const wire: WireMessage[] = [
-      ...(prompt ? [{ role: "system" as const, content: prompt }] : []),
-      ...next.slice(0, -1).map((item) => ({ role: item.role as "user" | "assistant", content: item.content })),
-    ];
+    // One builder for what the model receives, so a folded summary is on the wire
+    // exactly where it sits on screen.
+    const wire: WireMessage[] = buildWire(next.slice(0, -1), prompt) as WireMessage[];
     // Tools belong to Orbit: a plain chat turn stays a plain chat turn, and a
     // model that does not speak tool calls still answers normally.
     let specs = composerMode === "code" ? toolSpecs : undefined;

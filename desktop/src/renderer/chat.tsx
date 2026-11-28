@@ -13,6 +13,10 @@ export type ChatMessage = {
   error?: string;
   /** Set when the user stopped the stream; the bubble keeps what arrived. */
   stopped?: boolean;
+  /** This message is a summary of older turns, not something anyone said. */
+  folded?: boolean;
+  /** How many turns the summary stands in for. */
+  foldedCount?: number;
   tokensPerSecond?: number;
 };
 
@@ -110,6 +114,16 @@ export function Bubble({ message, turnIndex, messageIndex, busy = false, generat
   onEdit?: (index: number) => void; onRegenerate?: (index: number) => void; onDelete?: (index: number) => void;
   onBranch?: (index: number) => void; onRetry?: (index: number) => void;
 }) {
+  // A folded card is a record, not a reply: no copy/regenerate/branch actions,
+  // and it says how much context it replaced.
+  if (message.folded) {
+    return <article className="bubble assistant folded" data-chat-turn={turnIndex}>
+      <div className="bubble-card">
+        <div className="bubble-meta"><span>{tf("{count} earlier messages folded into this summary", { count: String(message.foldedCount || 0) })}</span></div>
+        <div className="bubble-body"><Markdown text={message.content} /></div>
+      </div>
+    </article>;
+  }
   const user = message.role === "user";
   const [copied, setCopied] = useState(false);
   async function copyMessage() {
