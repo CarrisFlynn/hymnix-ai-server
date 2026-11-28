@@ -26,6 +26,7 @@ import { CONTEXT_BUDGET_TOKENS, contextBudgetFor } from "./lib/context-window.js
 import { sessionToMarkdown } from "./lib/session-export.js";
 import { approvalPreview, previewText } from "./lib/diff.js";
 import { lastSessionId, rememberSession, recoverInterrupted } from "./lib/session-resume.js";
+import { formatTokenCount, sessionUsage, usageTotals } from "./lib/usage.js";
 import { activeJobCount, filterJobs, findJob, formatElapsed, jobElapsed, jobForModel, jobStatusLabel, mergeJob, sortJobs, summarizeJob, tailOutput } from "./lib/jobs.js";
 import { buildSchedulePatch, isEmptyPatch, scheduleForModel, summarizeTask } from "./lib/schedule-view.js";
 import { allSkipped, buildAnswers, normalizeQuestions, type AskQuestion } from "./lib/ask.js";
@@ -3654,13 +3655,13 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     });
     return <section className="view-page">
       <div className="page-head"><div><label>{t("CONVERSATIONS")}</label><h2>{t("History")}</h2><p>{t("Saved conversations on this machine.")}</p></div><button className="btn danger" onClick={() => setClearAllConfirm(true)} disabled={!sessions.length}>{t("Clear all")}</button></div>
-      <div className="history-toolbar"><input type="search" value={historyQuery} onChange={(event) => setHistoryQuery(event.target.value)} placeholder={t("Search conversations...")} aria-label={t("Search conversations")} /><span className="hint">{filtered.length} {t("conversations")}</span></div>
+      <div className="history-toolbar"><input type="search" value={historyQuery} onChange={(event) => setHistoryQuery(event.target.value)} placeholder={t("Search conversations...")} aria-label={t("Search conversations")} /><span className="hint">{filtered.length} {t("conversations")} · ~{formatTokenCount(usageTotals(filtered.map((item) => savedSessions.find((session) => session.id === item.id) || { messages: [] })).tokens)} {t("tokens")}</span></div>
       {filtered.length === 0 ? <div className="card empty-state"><div className="empty-orbit" aria-hidden="true">✦</div><strong>{sessions.length ? t("No conversations match your search") : t("Your conversations will appear here")}</strong><span>{sessions.length ? t("Try another search term.") : t("Messages are saved automatically on this device.")}</span><button className="btn primary" onClick={createSession}>{t("Start chatting")}</button></div> : <div className="list conversation-list">{filtered.map((item) => {
         const record = savedSessions.find((session) => session.id === item.id);
         const snippet = record?.messages.find((message) => message.role === "user")?.content || t("No message preview");
         return <div className="list-row conversation-row" key={item.id}>
           <span className="conversation-mark">✦</span>
-          <button className="conversation-open" onClick={() => openSession(item.id)}><strong>{item.name}</strong><small>{snippet}</small><span className="conversation-meta"><span className="model-chip">{item.model || t("No model")}</span><span>{item.at ? new Date(item.at).toLocaleString(lang === "zh" ? "zh-CN" : "en-US") : ""}</span></span></button>
+          <button className="conversation-open" onClick={() => openSession(item.id)}><strong>{item.name}</strong><small>{snippet}</small><span className="conversation-meta"><span className="model-chip">{item.model || t("No model")}</span><span className="chip" title={t("Estimated tokens")}>~{formatTokenCount(record ? sessionUsage(record.messages).tokens : 0)}</span><span>{item.at ? new Date(item.at).toLocaleString(lang === "zh" ? "zh-CN" : "en-US") : ""}</span></span></button>
           <span className="conversation-actions"><button className="icon-action" title={item.pinned ? t("Unpin") : t("Pin")} aria-label={item.pinned ? t("Unpin conversation") : t("Pin conversation")} onClick={() => togglePinSession(item.id)}>{item.pinned ? "★" : "☆"}</button><button className="icon-action danger-text" title={t("Delete")} aria-label={t("Delete conversation")} onClick={() => deleteSession(item.id)}>×</button></span>
         </div>;
       })}</div>}
