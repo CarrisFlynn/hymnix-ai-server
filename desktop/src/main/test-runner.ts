@@ -161,6 +161,7 @@ registerTool({
       path: { type: "string", description: "Project folder inside the workspace; defaults to the workspace root" },
       command: { type: "string", description: "Override the command; only when the project has no test script" },
       timeout_s: { type: "number", description: "5-300 seconds, default 180" },
+      changed: { type: "array", items: { type: "string" }, description: "Files to cover; defaults to what git reports as changed" },
     },
     additionalProperties: false,
   },
@@ -175,7 +176,94 @@ registerTool({
     if (!command) fail("no_test_script");
     if (command.length > 4000) fail("command_too_long");
     const seconds = Math.min(Math.max(Number(args.timeout_s) || 180, 5), 300);
-    const result = await runTestCommand({ root, command, timeoutMs: seconds * 1000 });
-    return { ...result, source: override ? "command" : detected?.source || "command" };
+    const changed = Array.isArray(args.changed) ? (args.changed as unknown[]).map((row) => String(row)).slice(0, 200) : undefined;
+    const plan = planRelevantRun({ command, root, changed });
+    const result = await runTestCommand({ root, command: plan.command, timeoutMs: seconds * 1000 });
+    return { ...result, source: override ? "command" : detected?.source || "command", selected: plan.files, selection: plan.reason, fullCommand: command };
   },
 });
+
+/* ------------------------------------------------------ running only what changed */
+
+import { readdirSync, statSync as statOf } from "node:fs";
+import { spawnSync as spawnSyncOf } from "node:child_process";
+import { relative as relativeOf } from "node:path";
+
+const TEST_FILE = /(^|[\\/])(?:test_[^/\\]+\.py|[^/\\]+\.(?:test|spec)\.[cm]?[jt]sx?)$/i;
+const SKIP_DIRS = new Set([".git", "node_modules", "dist", "build", "release", "coverage", ".next", "out", "target"]);
+
+/** Test files under this project, as relative paths, found without unbounded walking. */
+export function testFiles(root: string, limit = 500): string[] {
+  const found: string[] = [];
+  const walk = (dir: string, depth: number) => {
+    if (found.length >= limit || depth > 5) return;
+    let entries: Array<{ name: string; isDirectory: () => boolean; isFile: () => boolean }>;
+    try { entries = readdirSync(dir, { withFileTypes: true }) as never; } catch { return; }
+    for (const entry of entries) {
+      if (found.length >= limit) return;
+      const full = dir + "/" + entry.name;
+      if (entry.isDirectory()) {
+        if (SKIP_DIRS.has(entry.name)) continue;
+        walk(full, depth + 1);
+      } else if (entry.isFile() && TEST_FILE.test("/" + entry.name)) {
+        found.push(relativeOf(root, full).split("\\").join("/"));
+      }
+    }
+  };
+  walk(root, 0);
+  return found;
+}
+
+/** Paths git reports as modified, added or deleted, relative to the project root. */
+export function changedFiles(root: string): string[] {
+  const run = spawnSyncOf("git", ["-C", root, "status", "--porcelain"], { encoding: "utf8", timeout: 10_000, windowsHide: true });
+  if (run.status !== 0 || !run.stdout) return [];
+  return String(run.stdout).split(/\r?\n/).flatMap((line) => {
+    const value = line.slice(3).trim();
+    if (!value) return [];
+    const arrow = value.indexOf(" -> ");
+    return [arrow >= 0 ? value.slice(arrow + 4) : value];
+  });
+}
+
+/** The test files that plausibly cover these changed paths (same stem anywhere in the tree). */
+export function mapChangedToTests(changed: string[], candidates: string[]): string[] {
+  const picked = new Set<string>();
+  for (const file of changed) {
+    const base = String(file).split("/").pop() || "";
+    if (TEST_FILE.test("/" + base)) { if (candidates.includes(file)) picked.add(file); continue; }
+    const stem = base.replace(/\.[^.]+$/, "");
+    if (stem.length < 3) continue;
+    for (const candidate of candidates) {
+      const name = candidate.split("/").pop() || "";
+      if (name.toLowerCase().includes(stem.toLowerCase())) picked.add(candidate);
+    }
+  }
+  return [...picked];
+}
+
+export type RelevantPlan = { command: string; files: string[]; reason: string };
+
+/**
+ * Narrow a run to the tests that look related. The declared command is kept and
+ * the files are appended only for runners that accept paths; an unrecognised
+ * runner runs everything rather than guessing wrong.
+ */
+export function planRelevantRun(input: { command: string; root: string; changed?: string[] }): RelevantPlan {
+  const command = String(input.command || "");
+  const changed = Array.isArray(input.changed) ? input.changed.filter((row) => typeof row === "string" && row.trim()) : changedFiles(input.root);
+  if (!changed.length) return { command, files: [], reason: "no_changes" };
+  const files = mapChangedToTests(changed, testFiles(input.root));
+  if (!files.length) return { command, files: [], reason: "no_matching_tests" };
+  const base = command.trim();
+  let narrowed = "";
+  if (/\bnode\s+--test\b/.test(base)) narrowed = base + " " + files.map(quote).join(" ");
+  else if (/\b(vitest|jest)\b/.test(base)) narrowed = base + " " + files.map(quote).join(" ");
+  else if (/\bpytest\b/.test(base)) narrowed = base + " " + files.map(quote).join(" ");
+  if (!narrowed) return { command, files, reason: "runner_not_narrowable" };
+  return { command: narrowed, files, reason: "changed_files" };
+}
+
+function quote(path: string): string {
+  return /\s/.test(path) ? '"' + path.replace(/"/g, '\\"') + '"' : path;
+}

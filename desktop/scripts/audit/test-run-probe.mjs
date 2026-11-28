@@ -19,7 +19,12 @@ await win.reload();
 await win.waitForFunction(() => Boolean(window.__hymnixDev), null, { timeout: 120000 });
 await win.evaluate(() => window.__hymnixDev.dismissOverlays());
 
-const names = await win.evaluate(() => window.__hymnixDev.toolNames());
+// The list is fetched from the main process after mount; give it a moment.
+let names = await win.evaluate(() => window.__hymnixDev.toolNames());
+for (let attempt = 0; attempt < 20 && !names.includes("test.run"); attempt += 1) {
+  await win.waitForTimeout(300);
+  names = await win.evaluate(() => window.__hymnixDev.toolNames());
+}
 console.log("ADVERTISED " + JSON.stringify({ count: names.length, hasTestRun: names.includes("test.run") }));
 
 // Fire the call without awaiting: the approval drawer must open first.
@@ -51,6 +56,26 @@ console.log("RESULT " + JSON.stringify({
   failed: result.failed,
   namedFailingTest: (result.failures || []).some((line) => String(line).includes("the parser keeps the last line")),
   quotedAssertion: (result.detail || []).some((line) => /actual|expected|assert/i.test(String(line))),
+}));
+
+// A second run narrowed to the changed source file: only its test may run.
+await win.evaluate(() => { window.__testRun2 = window.__hymnixDev.runTool("test.run", { path: ".hx-test-fixture", changed: ["src/math.mjs"], timeout_s: 90 }); });
+await win.waitForTimeout(900);
+await win.evaluate(() => {
+  const button = [...document.querySelectorAll(".approvals-drawer button")].find((el) => /^allow once$/i.test((el.textContent || "").trim()));
+  button?.click();
+});
+const narrowCall = await win.evaluate(async () => {
+  const value = await window.__testRun2;
+  try { return JSON.parse(value); } catch { return { raw: String(value).slice(0, 200) }; }
+});
+const narrow = narrowCall && narrowCall.result ? narrowCall.result : narrowCall;
+console.log("NARROWED " + JSON.stringify({
+  selected: narrow.selected,
+  selection: narrow.selection,
+  failures: narrow.failures,
+  ranUnrelated: String(narrow.tail || "").includes("RAN-THE-LEXER"),
+  exitCode: narrow.exitCode,
 }));
 
 await app.close();

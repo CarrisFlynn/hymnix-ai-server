@@ -1,15 +1,21 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { callLocalTool, configureTools } from "../src/main/agent-tools.ts";
-import { detectTestCommand, runTestCommand, summarizeTests } from "../src/main/test-runner.ts";
+import { changedFiles, detectTestCommand, mapChangedToTests, planRelevantRun, runTestCommand, summarizeTests, testFiles } from "../src/main/test-runner.ts";
 
 function project(name, scripts, files = {}) {
   const dir = mkdtempSync(join(tmpdir(), "hx-tests-" + name + "-"));
   writeFileSync(join(dir, "package.json"), JSON.stringify({ name, scripts }), "utf8");
-  for (const [file, body] of Object.entries(files)) writeFileSync(join(dir, file), body, "utf8");
+  for (const [file, body] of Object.entries(files)) {
+    const target = join(dir, file);
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, body, "utf8");
+  }
   return dir;
 }
 
@@ -90,4 +96,57 @@ test("log shapes other than node:test are read too, and nothing is duplicated", 
   assert.deepEqual(repeated.failures, ["one"]);
   const empty = summarizeTests("", "");
   assert.deepEqual(empty, { failures: [], detail: [], passed: null, failed: null });
+});
+
+test("only the tests that look related are chosen, and the runner keeps its own syntax", () => {
+  const dir = project("narrow", { test: "node --test" }, {
+    "math.test.mjs": PASSING,
+    "lexer.test.mjs": PASSING,
+    "src/math.mjs": "export const one = 1;\n",
+  });
+  assert.deepEqual(testFiles(dir).sort(), ["lexer.test.mjs", "math.test.mjs"]);
+  const plan = planRelevantRun({ command: "node --test", root: dir, changed: ["src/math.mjs"] });
+  assert.deepEqual(plan.files, ["math.test.mjs"]);
+  assert.equal(plan.command, "node --test math.test.mjs");
+  assert.equal(plan.reason, "changed_files");
+});
+
+test("an unmapped change runs the whole suite instead of guessing", () => {
+  const dir = project("wide", { test: "node --test" }, { "math.test.mjs": PASSING });
+  const none = planRelevantRun({ command: "node --test", root: dir, changed: ["docs/readme.md"] });
+  assert.deepEqual(none.files, []);
+  assert.equal(none.reason, "no_matching_tests");
+  assert.equal(none.command, "node --test");
+  const other = planRelevantRun({ command: "make test", root: dir, changed: ["math.mjs"] });
+  assert.deepEqual(other.files, ["math.test.mjs"]);
+  assert.equal(other.reason, "runner_not_narrowable", "a runner that does not take paths is left alone");
+  assert.equal(other.command, "make test");
+  assert.deepEqual(mapChangedToTests(["math.test.mjs"], ["math.test.mjs", "a.test.mjs"]), ["math.test.mjs"]);
+});
+
+test("git is asked which files changed, and a non-repository answers nothing", () => {
+  const dir = project("repo", { test: "node --test" });
+  const init = spawnSync("git", ["init", "-q"], { cwd: dir, encoding: "utf8" });
+  assert.equal(init.status, 0, "git must be available for this test");
+  writeFileSync(join(dir, "parser.mjs"), "export const x = 1;\n", "utf8");
+  const changed = changedFiles(dir);
+  assert.ok(changed.some((row) => row.includes("parser.mjs")), "an untracked file is a change: " + JSON.stringify(changed));
+  const plain = project("norepo", { test: "node --test" });
+  assert.deepEqual(changedFiles(plain), []);
+});
+
+test("the tool narrows the run and reports what it chose", async () => {
+  const dir = project("narrow-run", { test: "node --test" }, {
+    "math.test.mjs": FAILING,
+    "lexer.test.mjs": 'import { test } from "node:test";\ntest("lexer marker", () => { console.log("RAN-THE-LEXER"); });\n',
+    "src/math.mjs": "export const one = 1;\n",
+  });
+  configureTools(dir);
+  const result = await callLocalTool("test.run", { changed: ["src/math.mjs"] });
+  assert.equal(result.ok, true);
+  const payload = result.result;
+  assert.deepEqual(payload.selected, ["math.test.mjs"]);
+  assert.equal(payload.selection, "changed_files");
+  assert.ok(payload.failures.some((line) => line.includes("the parser keeps the last line")));
+  assert.ok(!payload.tail.includes("RAN-THE-LEXER"), "the unrelated test file was not run");
 });
