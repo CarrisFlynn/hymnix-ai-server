@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { FANOUT_LIMIT, normalizeFanout, summarizeFanout } from "../src/renderer/lib/agents.js";
+import { FANOUT_LIMIT, FANOUT_PARALLEL, mapWithLimit, normalizeFanout, summarizeFanout } from "../src/renderer/lib/agents.js";
 
 test("a fan-out list is trimmed, named and bounded", () => {
   const planned = normalizeFanout([
@@ -46,4 +46,43 @@ test("one slow agent makes the whole call report what is still running", () => {
   assert.equal(summary.total, 2);
   assert.equal(summary.results[1].error, "wait_timeout");
   assert.equal(summarizeFanout([]).ok, false, "an empty fan-out did not succeed");
+});
+
+test("the fan-out window is capped, and says so", async () => {
+  const planned = normalizeFanout([{ task: "a" }, { task: "b" }, { task: "c" }, { task: "d" }]);
+  assert.equal(planned.maxParallel, FANOUT_PARALLEL, "a burst of eight at one model is not parallelism");
+  assert.equal(normalizeFanout([{ task: "a" }], { maxParallel: 99 }).maxParallel, FANOUT_LIMIT);
+  assert.equal(normalizeFanout([{ task: "a" }], { maxParallel: 1 }).maxParallel, 1);
+  assert.equal(normalizeFanout([{ task: "a" }], { maxParallel: 0 }).maxParallel, FANOUT_PARALLEL, "zero means the default, not zero concurrency");
+});
+
+test("a bounded map keeps the caller's order while running only so many at once", async () => {
+  const items = ["a", "b", "c", "d", "e"];
+  let inFlight = 0;
+  let peak = 0;
+  const seen = [];
+  const results = await mapWithLimit(items, 2, async (item) => {
+    inFlight += 1;
+    peak = Math.max(peak, inFlight);
+    seen.push(item);
+    await new Promise((done) => setTimeout(done, 20));
+    inFlight -= 1;
+    return item.toUpperCase();
+  });
+  assert.deepEqual(results, ["A", "B", "C", "D", "E"], "answers stay attached to their task");
+  assert.equal(peak, 2, "never more than the window in flight");
+  assert.deepEqual(seen.slice().sort(), items.slice().sort(), "every task ran exactly once");
+});
+
+test("a window wider than the work does not invent concurrency", async () => {
+  let peak = 0;
+  let inFlight = 0;
+  await mapWithLimit(["only"], 8, async () => {
+    inFlight += 1;
+    peak = Math.max(peak, inFlight);
+    inFlight -= 1;
+    return 1;
+  });
+  assert.equal(peak, 1);
+  assert.deepEqual(await mapWithLimit([], 3, async () => 1), []);
 });

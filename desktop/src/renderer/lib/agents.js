@@ -6,7 +6,8 @@
  * testable without a model.
  */
 
-const MAX_AGENTS = 6;
+/** Enough for one full fan-out (8) plus what a conversation already delegated. */
+const MAX_AGENTS = 12;
 const MAX_MESSAGES = 40;
 const MAX_TEXT = 8000;
 
@@ -110,8 +111,10 @@ export function agentPath(agents, name) {
  * caller gets one result object instead of a fan of separate waits.
  */
 export const FANOUT_LIMIT = 8;
+/** How many runs may be in flight at once unless the caller says otherwise. */
+export const FANOUT_PARALLEL = 3;
 
-export function normalizeFanout(raw) {
+export function normalizeFanout(raw, options = {}) {
   const rows = Array.isArray(raw) ? raw : [];
   const seen = new Set();
   const tasks = [];
@@ -125,7 +128,10 @@ export function normalizeFanout(raw) {
   }
   if (!tasks.length) return { error: "tasks_required" };
   if (tasks.length > FANOUT_LIMIT) return { error: "too_many_tasks", limit: FANOUT_LIMIT };
-  return { tasks };
+  // Eight requests at one local model is a stampede, not parallelism: the window is
+  // capped unless the caller asks for more.
+  const maxParallel = Math.min(Math.max(Math.floor(Number(options && options.maxParallel) || FANOUT_PARALLEL), 1), FANOUT_LIMIT);
+  return { tasks, maxParallel };
 }
 
 /** One result object: how many answered, and each answer in one line of detail. */
@@ -143,4 +149,27 @@ export function summarizeFanout(results) {
       ...(row && row.error ? { error: String(row.error) } : {}),
     })),
   };
+}
+
+/**
+ * Run an async worker over items with a bounded number in flight.
+ *
+ * Order is the caller's order, not the finishing order, because the answers belong to
+ * the tasks. This exists so a fan-out cannot turn into a burst against one model.
+ */
+export async function mapWithLimit(items, limit, worker) {
+  const rows = Array.isArray(items) ? items : [];
+  const width = Math.min(Math.max(1, Math.floor(Number(limit) || 1)), Math.max(1, rows.length));
+  const results = new Array(rows.length);
+  let next = 0;
+  const pump = async () => {
+    while (true) {
+      const index = next;
+      next += 1;
+      if (index >= rows.length) return;
+      results[index] = await worker(rows[index], index);
+    }
+  };
+  await Promise.all(Array.from({ length: width }, () => pump()));
+  return results;
 }

@@ -85,5 +85,28 @@ console.log("FANOUT " + JSON.stringify({
 }));
 console.log("STUB " + JSON.stringify({ requests: requests.length, peakInFlight, models: [...new Set(requests.map((row) => row.model))] }));
 
+// A second fan-out with a window of two: six tasks must go out two at a time.
+for (const name of ["alpha", "beta", "gamma"]) await win.evaluate((who) => window.__hymnixDev.runTool("agent.close", { name: who }), name);
+requests.length = 0;
+peakInFlight = 0;
+const before = requests.length;
+const raw2 = await win.evaluate(() => window.__hymnixDev.runTool("agent.fanout", {
+  tasks: Array.from({ length: 6 }, (_, index) => ({ name: "w" + index, task: "window-" + index })),
+  maxParallel: 2,
+  waitSeconds: 60,
+}));
+let windowed;
+try { windowed = JSON.parse(raw2); } catch { windowed = { raw: String(raw2).slice(0, 200) }; }
+console.log("WINDOW " + JSON.stringify({
+  ok: windowed.ok,
+  answered: windowed.answered,
+  total: windowed.total,
+  maxParallel: windowed.maxParallel,
+  elapsedMs: windowed.elapsedMs,
+  peakInFlight,
+  requests: requests.length - before,
+  distinct: new Set((windowed.results || []).map((row) => row.text)).size,
+}));
+
 await app.close();
 stub.close();

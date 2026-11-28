@@ -6,7 +6,7 @@ test("agents are named, unique and capped", () => {
   let { agents } = spawnAgent(emptyAgents(), "reviewer", "You review code.");
   assert.equal(spawnAgent(agents, "reviewer").error, "already_exists");
   assert.equal(spawnAgent(agents, "  ").error, "name_required");
-  for (let i = 0; i < 5; i += 1) agents = spawnAgent(agents, "a" + i).agents;
+  for (let i = 0; i < 11; i += 1) agents = spawnAgent(agents, "a" + i).agents;
   assert.equal(spawnAgent(agents, "overflow").error, "too_many_agents");
 });
 

@@ -10,5 +10,7 @@ export declare function treeRows(agents: AgentMap): (AgentRecord & { depth: numb
 export declare function agentPath(agents: AgentMap, name: string): string;
 
 export declare const FANOUT_LIMIT: number;
-export declare function normalizeFanout(raw: unknown): { tasks?: Array<{ name: string; task: string }>; error?: string; name?: string; limit?: number };
+export declare const FANOUT_PARALLEL: number;
+export declare function mapWithLimit<T, R>(items: readonly T[] | null | undefined, limit: number, worker: (item: T, index: number) => Promise<R>): Promise<R[]>;
+export declare function normalizeFanout(raw: unknown, options?: { maxParallel?: number }): { tasks?: Array<{ name: string; task: string }>; maxParallel?: number; error?: string; name?: string; limit?: number };
 export declare function summarizeFanout(results: unknown): { ok: boolean; answered: number; total: number; results: Array<{ name: string; status: string; text: string; error?: string }> };
