@@ -1,6 +1,6 @@
-# HANDOFF — Hymnix Orbit 1.4.2 → 下一任 Agent
+# HANDOFF — Hymnix Orbit 1.5.0 → 下一任 Agent
 
-> 写于 2026-11-27。这份文件是给接手者的唯一入口：先读「一、红线」，再读「二、现状」，剩下的按需查。
+> 写于 2026-11-27，2026-11-29 夜间轮次刷新了「当前状态」一节。这份文件是给接手者的唯一入口：先读「一、红线」，再读「二、现状」，剩下的按需查。
 > 旧版的 HANDOFF（1.4.0 阶段）已被本文取代；历史细节可查 `CHANGELOG.zh-CN.md` 与 `docs/audit-1.4.0/`。
 
 ---
@@ -26,30 +26,25 @@
 
 ## 二、当前状态（准确数字）
 
-| 项目 | 值 |
-|---|---|
-| 版本 | `VERSION` = 1.4.2，`desktop/package.json` = 1.4.2（**未发布新版本**） |
-| 本地分支 | `main`，远端 `origin` = CarrisFlynn/hymnix-ai-server |
-| 本地领先远端 | **9 个提交**（见下），**未推送** |
-| 已发布到 GitHub 的版本 | v1.4.0、v1.4.1、v1.4.2（三个 Release 都有 4 个附件） |
-| 未发布的新能力 | shell.run、fs.edit、patch.apply、term.*、subagent.run、agent.*（含 wait/interrupt）、goal.*、skill.*、code.*、job.*、schedule.*、web.search、ask_user_question、present、session_search、list_session、worktree.*、read_image（多模态）、lsp（真语言服务器）、run_code（PTC）、会话面板 |
-| 测试 | `pnpm check` = **85 项全过**，typecheck 过，设计令牌过，对比度 279/279 |
-| 本地产物 | `release/` 下 1.3.3 / 1.4.0 / 1.4.1 / 1.4.2 四套 Setup+Portable |
-| gh CLI | `C:\Program Files\GitHub CLI\gh.exe`，已登录 `CarrisFlynn`（scope: repo） |
+> 本节数字更新于夜间自主轮次第 38 轮（提交 `c1e083a`），**每一项都来自当场跑过的命令**；没跑过的不写。
 
-未推送的 9 个提交（从旧到新）：
+| 项目 | 值 | 怎么核对的 |
+|---|---|---|
+| 版本 | `VERSION` = 1.5.0，`desktop/package.json` = 1.5.0（与已发布的 v1.5.0 一致；**之后没有再发布**） | `Get-Content VERSION` |
+| 本地分支 | `main`，远端 `origin` = CarrisFlynn/hymnix-ai-server | `git rev-parse` |
+| 本地领先远端 | 核对时 **78 个提交**（本表更新后还在涨），**未推送** | `git rev-list --count origin/main..HEAD` |
+| 已发布到 GitHub 的版本 | v1.3.3、v1.4.0、v1.4.1、v1.4.2、v1.4.3、v1.5.0（1.5.0 是 Latest） | `gh release list --repo CarrisFlynn/hymnix-ai-server --limit 6` |
+| 测试 | `pnpm check` = **284 项 JS 全过 + 14 项 Python**，typecheck 过，设计令牌过，对比度 279/279，工具下发检查 55 个，页面冒烟 9 页 | 本轮 `pnpm check` 原始输出 |
+| 本地产物 | `release/` 下 1.3.3 / 1.4.0 / 1.4.1 / 1.4.2 / 1.4.3 / 1.5.0 六套 Setup.exe | `Get-ChildItem release -Filter *Setup.exe` |
+| gh CLI | `C:\Program Files\GitHub CLI\gh.exe`，已登录 `CarrisFlynn`（`gh release list` 直接返回） | 上面的 release 列表就是它在跑 |
 
-1. `cd141d4` shell.run + fs.edit（审批门控）
-2. `2d4516f` subagent.run + goal.* + skill.*
-3. `ff72501` term.* 持久终端
-4. `466b2d2` 命名代理 agent.* + code.* 符号导航
-5. `dda3493` patch.apply + 代理/代码页（页面后来被推翻）
-6. `af03d36` 子智能体改为会话内分区（按 DSH）
-7. `51480de` 会话面板浮层（按 DSH `ui-session-panel`）
-8. `ce210f2` 分区排序 + 行详情 + 树 + 任务分区
-9. `fa991be` 子代理可继续 + 键盘排序 + 焦点陷阱
+**未发布的新能力（1.5.0 之后，夜间轮次逐条验证过）**：`test.run`（含「只跑相关测试」）、`agent.fanout`（有界并发）、上下文折叠（按模型真实窗口）、计划持久化、定时任务执行历史、终端会话重连、编辑审批的 diff 预览、Markdown 导出（含历史逐行导出）、用量/成本估算、LSP 重命名计划、`repo.search` 的上下文与合并块、`fs.read` 行号与按行区间、`fs.edit` 行尾容忍、面板折叠与记忆、任务尾行与取色码清洗。
 
-> 注：`4c7b1a3`（本文）之后又加了仓库卫生与 `job.*`/`schedule.*` 两个本地提交，领先数会随提交增长——**以 `git rev-list --count origin/main..HEAD` 为准，不要抄这个数字**。
+**现在的门禁**是 `pnpm check` = typecheck + JS 测试 + Python 测试 + 设计令牌 + **工具下发检查** + 生产构建 + **9 页界面冒烟**。最后两项是夜间轮次补的：它们分别抓过「模型拿不到本地工具」和「整页不渲染」两类回归。
+
+未推送的提交：早期九个（shell.run、subagent.run、term.*、agent.*、patch.apply、会话内子智能体分区、会话面板浮层、分区排序、子代理可继续）之后，又加了 `job.*`/`schedule.*`、`run_code`、`lsp`、`worktree.*`、`read_image`、`ask_user_question`、`present`、`session_search`，以及夜间 38 轮的改动。
+
+> 注：领先数会随提交增长——**以 `git rev-list --count origin/main..HEAD` 为准，不要抄具体数字**。夜间每轮做了什么的完整清单在 `docs/AUTONOMOUS-NIGHT.md` 的《轮次日志》表里，一行一轮、带提交 hash 与未完成项。
 
 ---
 
