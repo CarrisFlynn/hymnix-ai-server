@@ -27,6 +27,7 @@ import { sessionToMarkdown } from "./lib/session-export.js";
 import { approvalPreview, previewText } from "./lib/diff.js";
 import { lastSessionId, rememberSession, recoverInterrupted } from "./lib/session-resume.js";
 import { formatTokenCount, sessionUsage, usageTotals } from "./lib/usage.js";
+import { costOf, formatCost, readPricePerMillion, writePricePerMillion } from "./lib/cost.js";
 import { retryPlan, shouldRetryStream, wait } from "./lib/retry.js";
 import { activeJobCount, filterJobs, findJob, formatElapsed, jobElapsed, jobForModel, jobStatusLabel, mergeJob, sortJobs, summarizeJob, tailOutput } from "./lib/jobs.js";
 import { buildSchedulePatch, isEmptyPatch, scheduleForModel, summarizeTask } from "./lib/schedule-view.js";
@@ -694,6 +695,8 @@ function App() {
 
   const [models, setModels] = useState<ModelInfo[]>([]);
   const [model, setModel] = useState(() => bootSessionRef.current?.session?.model || "");
+  // A price is a decision only a person can make; until it is set, no cost shows.
+  const [pricePerMillion, setPricePerMillion] = useState(() => readPricePerMillion(window.localStorage));
   const selectedLocalModel = models.find((item) => item.name === model);
   const [modelBusy, setModelBusy] = useState("");
   const [download, setDownload] = useState<ModelDownload | null>(null);
@@ -1996,6 +1999,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     return () => window.clearTimeout(timer);
   }, [chatBusy, messages, error]);
   useEffect(() => { rememberSession(window.localStorage, currentSessionId); }, [currentSessionId]);
+  useEffect(() => { writePricePerMillion(window.localStorage, pricePerMillion); }, [pricePerMillion]);
   // A reply that was still empty when the app went away was not an answer; say so
   // with the stopped banner that already exists, instead of showing a blank bubble.
   useEffect(() => {
@@ -3725,13 +3729,14 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     });
     return <section className="view-page">
       <div className="page-head"><div><label>{t("CONVERSATIONS")}</label><h2>{t("History")}</h2><p>{t("Saved conversations on this machine.")}</p></div><button className="btn danger" onClick={() => setClearAllConfirm(true)} disabled={!sessions.length}>{t("Clear all")}</button></div>
-      <div className="history-toolbar"><input type="search" value={historyQuery} onChange={(event) => setHistoryQuery(event.target.value)} placeholder={t("Search conversations...")} aria-label={t("Search conversations")} /><span className="hint">{filtered.length} {t("conversations")} · ~{formatTokenCount(usageTotals(filtered.map((item) => savedSessions.find((session) => session.id === item.id) || { messages: [] })).tokens)} {t("tokens")}</span></div>
+      <div className="history-toolbar"><input type="search" value={historyQuery} onChange={(event) => setHistoryQuery(event.target.value)} placeholder={t("Search conversations...")} aria-label={t("Search conversations")} /><span className="hint">{filtered.length} {t("conversations")} · ~{formatTokenCount(usageTotals(filtered.map((item) => savedSessions.find((session) => session.id === item.id) || { messages: [] })).tokens)} {t("tokens")}{pricePerMillion > 0 ? " · ~" + formatCost(costOf(usageTotals(filtered.map((item) => savedSessions.find((session) => session.id === item.id) || { messages: [] })).tokens, pricePerMillion)) : ""}</span></div>
       {filtered.length === 0 ? <div className="card empty-state"><div className="empty-orbit" aria-hidden="true">✦</div><strong>{sessions.length ? t("No conversations match your search") : t("Your conversations will appear here")}</strong><span>{sessions.length ? t("Try another search term.") : t("Messages are saved automatically on this device.")}</span><button className="btn primary" onClick={createSession}>{t("Start chatting")}</button></div> : <div className="list conversation-list">{filtered.map((item) => {
         const record = savedSessions.find((session) => session.id === item.id);
         const snippet = record?.messages.find((message) => message.role === "user")?.content || t("No message preview");
         return <div className="list-row conversation-row" key={item.id}>
           <span className="conversation-mark">✦</span>
-          <button className="conversation-open" onClick={() => openSession(item.id)}><strong>{item.name}</strong><small>{snippet}</small><span className="conversation-meta"><span className="model-chip">{item.model || t("No model")}</span><span className="chip" title={t("Estimated tokens")}>~{formatTokenCount(record ? sessionUsage(record.messages).tokens : 0)}</span><span>{item.at ? new Date(item.at).toLocaleString(lang === "zh" ? "zh-CN" : "en-US") : ""}</span></span></button>
+          <button className="conversation-open" onClick={() => openSession(item.id)}><strong>{item.name}</strong><small>{snippet}</small><span className="conversation-meta"><span className="model-chip">{item.model || t("No model")}</span><span className="chip" title={t("Estimated tokens")}>~{formatTokenCount(record ? sessionUsage(record.messages).tokens : 0)}</span>
+{pricePerMillion > 0 && record ? <span className="chip" title={t("Estimated cost")}>{formatCost(costOf(sessionUsage(record.messages).tokens, pricePerMillion))}</span> : null}<span>{item.at ? new Date(item.at).toLocaleString(lang === "zh" ? "zh-CN" : "en-US") : ""}</span></span></button>
           <span className="conversation-actions"><button className="icon-action" title={item.pinned ? t("Unpin") : t("Pin")} aria-label={item.pinned ? t("Unpin conversation") : t("Pin conversation")} onClick={() => togglePinSession(item.id)}>{item.pinned ? "★" : "☆"}</button><button className="icon-action danger-text" title={t("Delete")} aria-label={t("Delete conversation")} onClick={() => deleteSession(item.id)}>×</button></span>
         </div>;
       })}</div>}
@@ -4208,6 +4213,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
       <div className="settings-layout"><nav className="settings-nav" aria-label={t("Settings sections")}>{sections.map((section) => <button className={settingsSection === section ? "active" : ""} key={section} onClick={() => setSettingsSection(section)}>{t(section)}</button>)}</nav><div className="settings-content">
         {restartKeys.length > 0 && <div className="restart-bar" role="status"><span>{tf("{count} changes need a restart", { count: String(restartKeys.length) })}</span><button type="button" className="btn primary" onClick={() => void window.hymnix.window.control("restart")}>{t("Restart now")}</button><button type="button" className="btn ghost" onClick={() => setRestartKeys([])}>{t("Later")}</button></div>}
         {settingsSection === "General" && <div className="card">{head("General", "General")}
+          <div className="setting-row"><label>{t("Cost per 1M tokens")}<span className="hint">{t("Used only to estimate the cost of a conversation. Leave empty to hide costs.")}</span></label><div className="controls"><input type="number" min={0} step={0.01} value={pricePerMillion || ""} onChange={(event) => setPricePerMillion(Number(event.target.value) || 0)} placeholder={t("Not set")} aria-label={t("Cost per 1M tokens")} /></div></div>
           <div className="setting-row"><label>{t("Language")}<span className="hint">English / 中文</span></label><div className="controls segmented"><button className={lang === "en" ? "active" : ""} onClick={() => changeLang("en")}>English</button><button className={lang === "zh" ? "active" : ""} onClick={() => changeLang("zh")}>中文</button></div></div>
           <div className="setting-row"><label>{t("Workspace")}</label><div className="controls"><input value={workspace} onChange={(event) => setWorkspace(event.target.value)} aria-label={t("Workspace name")} /></div></div>
         </div>}
