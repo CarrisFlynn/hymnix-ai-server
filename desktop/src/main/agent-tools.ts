@@ -368,14 +368,15 @@ registerTool({
 
 registerTool({
   name: "repo.search",
-  description: "Find a literal string in the workspace and return file, line and the matching text.",
-  schema: { type: "object", properties: { q: { type: "string" }, limit: { type: "number" } }, required: ["q"] },
+  description: "Find a literal string in the workspace and return file, line and the matching text. Ask for context lines around each hit when the surrounding code matters.",
+  schema: { type: "object", properties: { q: { type: "string" }, limit: { type: "number" }, context: { type: "number", description: "Lines to include before and after each hit, 0-3, default 0" } }, required: ["q"] },
   danger: false,
   handler: (args) => {
     const needle = String(args.q || "");
     if (!needle) fail("query_required");
     const limit = Math.min(Math.max(Number(args.limit) || 50, 1), 500);
-    const results: Array<{ rel: string; line: number; text: string }> = [];
+    const context = Math.min(Math.max(Number(args.context) || 0, 0), 3);
+    const results: Array<{ rel: string; line: number; text: string; before?: string[]; after?: string[] }> = [];
     const files: string[] = [];
     walk(resolve(toolRoot()), 8, files, 4000);
     for (const rel of files) {
@@ -385,11 +386,21 @@ registerTool({
       let text: string;
       try { if (statSync(full).size > 1_000_000) continue; text = readFileSync(full, "utf8"); } catch { continue; }
       if (!text.includes(needle)) continue;
-      text.split(/\r?\n/).forEach((row, index) => {
-        if (results.length < limit && row.includes(needle)) results.push({ rel, line: index + 1, text: row.trim().slice(0, 300) });
+      const rows = text.split(/\r?\n/);
+      rows.forEach((row, index) => {
+        if (results.length >= limit || !row.includes(needle)) return;
+        const hit: { rel: string; line: number; text: string; before?: string[]; after?: string[] } = { rel, line: index + 1, text: row.trim().slice(0, 300) };
+        // The line alone is often not enough to decide whether it matters; a couple of
+        // neighbours are what makes a search result usable without opening the file.
+        if (context > 0) {
+          const slice = (from: number, to: number) => rows.slice(from, to).map((line) => line.trim().slice(0, 160));
+          hit.before = slice(Math.max(0, index - context), index);
+          hit.after = slice(index + 1, Math.min(rows.length, index + 1 + context));
+        }
+        results.push(hit);
       });
     }
-    return { results, count: results.length };
+    return { results, count: results.length, context };
   },
 });
 
