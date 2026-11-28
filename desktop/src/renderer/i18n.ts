@@ -83,6 +83,7 @@ export const zh: Record<string, string> = {
   "Not set": "未设置",
   "Cancelled": "已取消",
   "View output": "查看输出",
+  "Export as Markdown": "导出为 Markdown",
   "Estimated cost": "估算成本",
   "{count} earlier assistant replies were dropped; the newest {kept} messages are unchanged.": "{count} 条较早的助手回复已省略；最新的 {kept} 条消息保持不变。",
   "{count} earlier messages folded into this summary": "{count} 条较早消息已折叠为此摘要",

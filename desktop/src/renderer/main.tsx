@@ -2966,18 +2966,23 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     window.setTimeout(() => setToast((current) => current?.message === t("All conversations cleared") ? null : current), 10000);
     if (previous.some((item) => item.id === currentSessionId)) startFreshSession();
   }
-  // A conversation leaves as one Markdown document with its title, model and times,
-  // written by the main process so it does not depend on a browser download.
-  async function exportChat(): Promise<void> {
-    if (!messages.length) { setToast({ message: t("Nothing to export yet.") }); window.setTimeout(() => setToast(null), 3000); return; }
-    const record = savedSessions.find((item) => item.id === currentSessionId);
-    const markdown = sessionToMarkdown({ name: sessionName, model: model || record?.model || "", createdAt: record?.createdAt, updatedAt: new Date().toISOString(), messages }, {
+  /** Write one conversation as Markdown; the same routine for the tab and for a row. */
+  async function exportConversation(record: { name: string; model?: string; createdAt?: string; updatedAt?: string; messages: Message[] }): Promise<void> {
+    if (!record.messages.length) { setToast({ message: t("Nothing to export yet.") }); window.setTimeout(() => setToast(null), 3000); return; }
+    const markdown = sessionToMarkdown({ name: record.name, model: record.model || "", createdAt: record.createdAt, updatedAt: record.updatedAt || new Date().toISOString(), messages: record.messages }, {
       labels: { user: t("You"), assistant: t("Hymnix Orbit"), folded: t("Folded context"), exported: t("Exported"), model: t("Model"), messages: t("Messages"), created: t("Started"), updated: t("Updated"), error: t("Error") },
     });
     // The main process owns the file name too: one namer, one date suffix.
-    const result = await window.hymnix.sessionExport.write({ name: sessionName, markdown }).catch((reason: unknown) => ({ ok: false, path: "", error: String(reason) }));
+    const result = await window.hymnix.sessionExport.write({ name: record.name, markdown }).catch((reason: unknown) => ({ ok: false, path: "", error: String(reason) }));
     setToast({ message: result.ok ? tf("Saved to {path}", { path: String(result.path || "") }) : t("Could not export this conversation.") });
     window.setTimeout(() => setToast(null), 5000);
+  }
+
+  // A conversation leaves as one Markdown document with its title, model and times,
+  // written by the main process so it does not depend on a browser download.
+  async function exportChat(): Promise<void> {
+    const record = savedSessions.find((item) => item.id === currentSessionId);
+    await exportConversation({ name: sessionName, model: model || record?.model || "", createdAt: record?.createdAt, messages });
   }
   function StarBanner() {
     return <button className="star-banner" onClick={() => void window.hymnix.system.openExternal("https://github.com/CarrisFlynn/hymnix-ai-server")} type="button">
@@ -3739,7 +3744,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
           <span className="conversation-mark">✦</span>
           <button className="conversation-open" onClick={() => openSession(item.id)}><strong>{item.name}</strong><small>{snippet}</small><span className="conversation-meta"><span className="model-chip">{item.model || t("No model")}</span><span className="chip" title={t("Estimated tokens")}>~{formatTokenCount(record ? sessionUsage(record.messages).tokens : 0)}</span>
 {pricePerMillion > 0 && record ? <span className="chip" title={t("Estimated cost")}>{formatCost(costOf(sessionUsage(record.messages).tokens, pricePerMillion))}</span> : null}<span>{item.at ? new Date(item.at).toLocaleString(lang === "zh" ? "zh-CN" : "en-US") : ""}</span></span></button>
-          <span className="conversation-actions"><button className="icon-action" title={item.pinned ? t("Unpin") : t("Pin")} aria-label={item.pinned ? t("Unpin conversation") : t("Pin conversation")} onClick={() => togglePinSession(item.id)}>{item.pinned ? "★" : "☆"}</button><button className="icon-action danger-text" title={t("Delete")} aria-label={t("Delete conversation")} onClick={() => deleteSession(item.id)}>×</button></span>
+          <span className="conversation-actions"><button className="icon-action" title={t("Export as Markdown")} aria-label={t("Export as Markdown")} onClick={() => { const row = savedSessions.find((session) => session.id === item.id); if (row) void exportConversation({ name: row.name, model: row.model, createdAt: row.createdAt, updatedAt: row.updatedAt, messages: row.messages }); }}>⤓</button><button className="icon-action" title={item.pinned ? t("Unpin") : t("Pin")} aria-label={item.pinned ? t("Unpin conversation") : t("Pin conversation")} onClick={() => togglePinSession(item.id)}>{item.pinned ? "★" : "☆"}</button><button className="icon-action danger-text" title={t("Delete")} aria-label={t("Delete conversation")} onClick={() => deleteSession(item.id)}>×</button></span>
         </div>;
       })}</div>}
     </section>;
