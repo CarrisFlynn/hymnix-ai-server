@@ -20,6 +20,7 @@ import { estimateTokens, parseSlashCommand, classifyConnectError, downloadBytes 
 import { DEFAULT_SHORTCUTS, bindingKeycaps, eventBinding, findConflicts, matchesBinding, resolveShortcuts, shortcutGroups, withOverride, withoutOverride, type ShortcutOverrides } from "./lib/shortcuts.js";
 import { activeStep, applyTodos, attachEvidence, createPlan, formatDuration as formatPlanDuration, markStep, planPercent, planStats, type PlanState, type PlanStep, type PlanStatus } from "./lib/plan.js";
 import { PLAN_STORE_KEY, clearPlans, forgetPlan, loadPlan, savePlan } from "./lib/plan-store.js";
+import { automationRunDecision, automationRunLabel, recentRuns } from "./lib/automation-run.js";
 import { activeJobCount, filterJobs, findJob, formatElapsed, jobElapsed, jobForModel, jobStatusLabel, mergeJob, sortJobs, summarizeJob, tailOutput } from "./lib/jobs.js";
 import { buildSchedulePatch, isEmptyPatch, scheduleForModel, summarizeTask } from "./lib/schedule-view.js";
 import { allSkipped, buildAnswers, normalizeQuestions, type AskQuestion } from "./lib/ask.js";
@@ -1928,9 +1929,24 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
       setDraft(task.prompt);
       setActive("Chat");
       const startedAt = Date.now();
+      // Only this side knows whether a model was there, so it reports the outcome
+      // and the task keeps that as its execution history.
+      const report = (status: "sent" | "blocked" | "failed", detail = ""): void => {
+        void window.hymnix.automation.report(task.id, status, detail).catch(() => undefined);
+      };
       const attempt = (): void => {
-        if (modelRef.current) { void sendRef.current(task.prompt); return; }
-        if (Date.now() - startedAt > 60_000) {
+        const decision = automationRunDecision({ hasModel: Boolean(modelRef.current), model: modelRef.current, waitedMs: Date.now() - startedAt });
+        if (decision && decision.report === "sent") {
+          report("sent", decision.detail);
+          // A rejected send is the one failure the renderer can prove on its own.
+          void sendRef.current(task.prompt).catch((reason: unknown) => {
+            const failed = automationRunDecision({ error: reason instanceof Error ? reason.message : String(reason) });
+            if (failed) report("failed", failed.detail);
+          });
+          return;
+        }
+        if (decision && decision.report === "blocked") {
+          report("blocked");
           setToast({ message: tf("Automation could not run without a model: {title}", { title: task.title }) });
           window.setTimeout(() => setToast(null), 4000);
           return;
@@ -4182,7 +4198,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     </section>;
   }
   // ---- agents and code pages ------------------------------------------------
-  async       function renderAutomation() {
+  function renderAutomation() {
     const form = automationForm;
     return <section className="view-page automation-page">
       <div className="page-head"><div><label>{t("DEVELOPER")}</label><h2>{t("Automation")}</h2><p>{t("Scheduled prompts: a task opens a new conversation and sends its prompt on the schedule you pick.")}</p></div>
@@ -4195,6 +4211,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
               <strong>{task.title}</strong>
               <small>{automationText(task)} · {t("Next")} {automationNext(task)}{task.lastAt ? " · " + t("Last ran") + " " + automationStamp(task.lastAt) : ""}</small>
               <p className="automation-prompt">{task.prompt}</p>
+              {task.runs.length > 0 && <small className="automation-history">{t("Recent runs")}: {recentRuns(task.runs, 3).map((run) => automationStamp(run.at) + " " + t(automationRunLabel(run.status)) + (run.detail ? " · " + run.detail.slice(0, 60) : "")).join("  ·  ")}</small>}
             </div>
             <div className="automation-actions">
               <button type="button" className={"switch" + (task.enabled ? " on" : "")} aria-pressed={task.enabled} aria-label={t(task.enabled ? "Pause" : "Resume")} onClick={() => void toggleAutomation(task)}><span /></button>

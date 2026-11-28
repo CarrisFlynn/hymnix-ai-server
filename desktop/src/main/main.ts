@@ -802,6 +802,14 @@ function registerAutomationIpc(): void {
     if (typeof rawId !== "string" || !rawId.trim()) throw new Error(JSON.stringify({ code: "invalid_request", message: "Invalid task id" }));
     return automation.runNow(rawId);
   });
+
+  // Only the renderer knows whether a model was there when a task fired, so it
+  // reports the outcome and the center keeps it with the task.
+  ipcMain.handle("automation:report", (event, rawId: unknown, rawStatus: unknown, rawDetail: unknown) => {
+    assertSender(event);
+    if (typeof rawId !== "string" || !rawId.trim()) throw new Error(JSON.stringify({ code: "invalid_request", message: "Invalid task id" }));
+    return automation.recordRun(rawId, rawStatus, typeof rawDetail === "string" ? rawDetail : "");
+  });
 }
 
 /** Skill folders: user data first, then the checkout next to the app. */

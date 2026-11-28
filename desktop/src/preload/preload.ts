@@ -167,6 +167,7 @@ const api: DesktopApi & { adminHistory: (adminKey: string, query?: AdminHistoryQ
     update: (id, patch) => ipcRenderer.invoke("automation:update", id, patch),
     remove: (id) => ipcRenderer.invoke("automation:remove", id),
     runNow: (id) => ipcRenderer.invoke("automation:run-now", id),
+    report: (id: string, status: "sent" | "blocked" | "failed", detail?: string) => ipcRenderer.invoke("automation:report", id, status, detail),
     onFire: (listener: (task: AutomationTask) => void) => {
       const handler = (_e: Electron.IpcRendererEvent, task: AutomationTask) => listener(task);
       ipcRenderer.on("automation:fire", handler);

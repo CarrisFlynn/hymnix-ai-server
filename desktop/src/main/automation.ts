@@ -10,7 +10,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import type { AutomationTask, ScheduleRule } from "../shared/protocol";
+import type { AutomationRun, AutomationRunStatus, AutomationTask, ScheduleRule } from "../shared/protocol";
 import { advanceOccurrence, nextOccurrence, normalizeRule } from "../shared/schedule.ts";
 
 const MAX_TASKS = 50;
@@ -19,6 +19,10 @@ const MAX_TITLE = 120;
 /** A one-off more than five years out is almost certainly a mistake in the input. */
 const MAX_AHEAD_MS = 5 * 365 * 24 * 60 * 60 * 1000;
 const MAX_PROMPT = 4000;
+/** Executions kept per task: enough to see a pattern, small enough to stay cheap. */
+const MAX_RUNS = 12;
+const MAX_RUN_DETAIL = 200;
+const RUN_STATUS = new Set<AutomationRunStatus>(["sent", "blocked", "failed"]);
 
 type Deliver = (task: AutomationTask) => boolean;
 
@@ -61,11 +65,20 @@ export class AutomationCenter {
         const rule = normalized.rule;
         const enabled = value.enabled !== false;
         const nextAt = typeof value.nextAt === "number" ? value.nextAt : nextOccurrence(rule, now);
+        // A run row that no longer parses is dropped, not guessed at.
+        const runs = Array.isArray(value.runs) ? value.runs.flatMap((run): AutomationRun[] => {
+          if (!run || typeof run !== "object") return [];
+          const row = run as Record<string, unknown>;
+          const status = String(row.status ?? "") as AutomationRunStatus;
+          if (!RUN_STATUS.has(status)) return [];
+          return [{ at: Number(row.at) || now, status, detail: String(row.detail ?? "").slice(0, MAX_RUN_DETAIL) }];
+        }).slice(-MAX_RUNS) : [];
         return [{
           id, title: title.slice(0, MAX_TITLE), prompt: prompt.slice(0, MAX_PROMPT), rule, enabled,
           createdAt: Number(value.createdAt) || now,
           nextAt: enabled ? nextAt : null,
           lastAt: typeof value.lastAt === "number" ? value.lastAt : null,
+          runs,
         }];
       }).slice(0, MAX_TASKS);
     } catch { this.tasks = []; }
@@ -86,7 +99,7 @@ export class AutomationCenter {
     if (next == null) return { ok: false, error: "not_future" };
     if (rule.kind === "at" && rule.at - now > MAX_AHEAD_MS) return { ok: false, error: "too_far" };
     if (this.tasks.length >= MAX_TASKS) return { ok: false, error: "too_many_tasks" };
-    const task: AutomationTask = { id: randomUUID().slice(0, 8), title, prompt, rule, enabled: true, createdAt: now, nextAt: next, lastAt: null };
+    const task: AutomationTask = { id: randomUUID().slice(0, 8), title, prompt, rule, enabled: true, createdAt: now, nextAt: next, lastAt: null, runs: [] };
     this.tasks.push(task);
     this.save();
     this.publish(task);
@@ -148,6 +161,23 @@ export class AutomationCenter {
     const delivered = this.deliver({ ...task });
     if (delivered) { task.lastAt = this.clock(); this.save(); this.publish(task); }
     return { ok: delivered };
+  }
+
+  /**
+   * Record how one fired task ended. The renderer is the only side that knows
+   * whether a model was there and the prompt was handed over, so it reports; this
+   * keeps the row and publishes it so an open page updates without a reload.
+   */
+  recordRun(id: string, status: unknown, detail: unknown): { ok: boolean; task?: AutomationTask; error?: string } {
+    const task = this.tasks.find((item) => item.id === id);
+    if (!task) return { ok: false, error: "not_found" };
+    const value = String(status ?? "") as AutomationRunStatus;
+    if (!RUN_STATUS.has(value)) return { ok: false, error: "invalid_status" };
+    const row: AutomationRun = { at: this.clock(), status: value, detail: String(detail ?? "").trim().slice(0, MAX_RUN_DETAIL) };
+    task.runs = [...(task.runs || []), row].slice(-MAX_RUNS);
+    this.save();
+    this.publish(task);
+    return { ok: true, task: { ...task } };
   }
 
   start(): void {

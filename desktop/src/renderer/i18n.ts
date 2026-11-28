@@ -67,6 +67,8 @@ export const zh: Record<string, string> = {
   "Create the first task": "创建第一个任务",
   "Next": "下次",
   "Last ran": "上次",
+  "Recent runs": "最近执行",
+  "Sent": "已发送",
   "Pause": "暂停",
   "Resume": "继续",
   "Run now": "立即运行",

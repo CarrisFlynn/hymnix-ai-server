@@ -673,6 +673,16 @@ export type ScheduleRule =
   | { kind: "daily"; time: string }
   | { kind: "weekly"; time: string; weekdays: number[] };
 
+export type AutomationRunStatus = "sent" | "blocked" | "failed";
+
+/** One execution of a scheduled task, as the renderer saw it happen. */
+export type AutomationRun = {
+  at: number;
+  status: AutomationRunStatus;
+  /** Model name for a sent run, the error for a failed one, empty otherwise. */
+  detail: string;
+};
+
 export type AutomationTask = {
   id: string;
   title: string;
@@ -682,6 +692,8 @@ export type AutomationTask = {
   createdAt: number;
   nextAt: number | null;
   lastAt: number | null;
+  /** Newest last, capped; a task with no execution yet has an empty list. */
+  runs: AutomationRun[];
 };
 
 export type AutomationApi = {
@@ -690,6 +702,8 @@ export type AutomationApi = {
   update: (id: string, patch: Partial<Pick<AutomationTask, "title" | "prompt" | "enabled">> & { rule?: ScheduleRule }) => Promise<{ ok: boolean; task?: AutomationTask; error?: string }>;
   remove: (id: string) => Promise<{ ok: boolean }>;
   runNow: (id: string) => Promise<{ ok: boolean }>;
+  /** What happened after a task fired; only the renderer knows. */
+  report: (id: string, status: AutomationRunStatus, detail?: string) => Promise<{ ok: boolean; task?: AutomationTask; error?: string }>;
   /** A task fired: the renderer opens a conversation and runs the prompt. */
   onFire: (listener: (task: AutomationTask) => void) => () => void;
   onUpdate: (listener: (task: AutomationTask) => void) => () => void;
