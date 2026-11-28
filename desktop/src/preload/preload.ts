@@ -154,7 +154,7 @@ const api: DesktopApi & { adminHistory: (adminKey: string, query?: AdminHistoryQ
   sessionExport: {
     write: (input: { name?: string; markdown: string }) => ipcRenderer.invoke("session:export", input),
   },
-  lsp: {    query: (input: { operation: "definition" | "references" | "symbols"; file: string; line?: number; character?: number }) => ipcRenderer.invoke("lsp:query", input),
+  lsp: {    query: (input: { operation: "definition" | "references" | "symbols" | "rename"; file: string; line?: number; character?: number; newName?: string }) => ipcRenderer.invoke("lsp:query", input),
   },
   code: {
     outline: (path: string) => ipcRenderer.invoke("code:outline", { path }),

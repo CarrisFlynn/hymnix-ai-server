@@ -1128,8 +1128,8 @@ function registerCodeIpc(): void {
     assertSender(event);
     const v = raw && typeof raw === "object" ? raw as Record<string, unknown> : {};
     const operation = String(v.operation || "");
-    if (!["definition", "references", "symbols"].includes(operation)) throw new Error(JSON.stringify({ code: "invalid_request", message: "Invalid lsp operation" }));
-    return await runLspQuery({ root: codeRoot(), operation: operation as "definition" | "references" | "symbols", file: String(v.file || ""), line: Number(v.line) || 1, character: Number(v.character) || 1 });
+    if (!["definition", "references", "symbols", "rename"].includes(operation)) throw new Error(JSON.stringify({ code: "invalid_request", message: "Invalid lsp operation" }));
+    return await runLspQuery({ root: codeRoot(), operation: operation as "definition" | "references" | "symbols" | "rename", file: String(v.file || ""), line: Number(v.line) || 1, character: Number(v.character) || 1 });
   });
   ipcMain.handle("code:outline", (event, raw: unknown) => {
     assertSender(event);

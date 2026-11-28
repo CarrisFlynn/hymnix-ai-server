@@ -15,7 +15,9 @@ import { isAbsolute, join, relative, resolve } from "node:path";
 
 export type LspQuery = {
   root: string;
-  operation: "definition" | "references" | "symbols";
+  operation: "definition" | "references" | "symbols" | "rename";
+  /** For rename: the new name the language server should compute edits for. */
+  newName?: string;
   file: string;
   line?: number;
   character?: number;
@@ -26,6 +28,8 @@ export type LspAnswer = {
   operation?: string;
   server?: string;
   results?: Array<{ file: string; line: number; character: number; name?: string }>;
+  /** Dry-run rename: every place the server would rewrite, with the text it would put there. */
+  edits?: Array<{ file: string; line: number; character: number; endLine: number; endCharacter: number; oldText: string; newText: string }>;
   error?: string;
   hint?: string;
 };
@@ -182,6 +186,10 @@ export function runLspQuery(query: LspQuery, timeoutMs = DEFAULT_TIMEOUT): Promi
         if (row.id !== requestedId) continue;
         clearTimeout(timer);
         const result = row.result;
+        if (query.operation === "rename") {
+          finish({ ok: true, operation: "rename", server: binary, edits: flattenWorkspaceEdit(result, query.root).slice(0, 200) });
+          continue;
+        }
         if (query.operation === "symbols") {
           // TS answers documentSymbol with DocumentSymbol when the client advertises
           // hierarchical support, and with SymbolInformation otherwise; accept both.
@@ -216,7 +224,7 @@ export function runLspQuery(query: LspQuery, timeoutMs = DEFAULT_TIMEOUT): Promi
     send({ jsonrpc: "2.0", id: 1, method: "initialize", params: {
       processId: process.pid,
       rootUri: pathToUri(query.root),
-      capabilities: { textDocument: { definition: { linkSupport: true }, references: {}, documentSymbol: {} } },
+      capabilities: { textDocument: { definition: { linkSupport: true }, references: {}, documentSymbol: {}, rename: {} } },
       rootPath: query.root,
     } });
 
@@ -232,6 +240,8 @@ export function runLspQuery(query: LspQuery, timeoutMs = DEFAULT_TIMEOUT): Promi
         const position = { line: Math.max(0, (query.line ?? 1) - 1), character: Math.max(0, (query.character ?? 1) - 1) };
         if (query.operation === "symbols") {
           send({ jsonrpc: "2.0", id: requestedId, method: "textDocument/documentSymbol", params: { textDocument: { uri: pathToUri(file) } } });
+        } else if (query.operation === "rename") {
+          send({ jsonrpc: "2.0", id: requestedId, method: "textDocument/rename", params: { textDocument: { uri: pathToUri(file) }, position, newName: String(query.newName || "") } });
         } else {
           send({ jsonrpc: "2.0", id: requestedId, method: "textDocument/" + query.operation, params: { textDocument: { uri: pathToUri(file) }, position, context: { includeDeclaration: true } } });
         }
@@ -240,4 +250,64 @@ export function runLspQuery(query: LspQuery, timeoutMs = DEFAULT_TIMEOUT): Promi
       }
     };
   });
+}
+
+/**
+ * A WorkspaceEdit flattened into what a caller has to change: one row per edit, with
+ * the old text read from the file so the change can be shown before it is applied.
+ * The server answers either with `changes` keyed by URI or with `documentChanges`.
+ */
+export function flattenWorkspaceEdit(result: unknown, root: string): Array<{ file: string; line: number; character: number; endLine: number; endCharacter: number; oldText: string; newText: string }> {
+  const rows: Array<{ uri?: string; range?: LspRange; newText?: string }> = [];
+  const workspace = result && typeof result === "object" ? result as Record<string, unknown> : {};
+  const changes = workspace.changes && typeof workspace.changes === "object" ? workspace.changes as Record<string, Array<Record<string, unknown>>> : null;
+  if (changes) {
+    for (const [uri, edits] of Object.entries(changes)) {
+      for (const edit of Array.isArray(edits) ? edits : []) {
+        rows.push({ uri, range: edit.range as LspRange, newText: String(edit.newText ?? "") });
+      }
+    }
+  }
+  const documentChanges = Array.isArray(workspace.documentChanges) ? workspace.documentChanges as Array<Record<string, unknown>> : [];
+  for (const change of documentChanges) {
+    const document = change.textDocument && typeof change.textDocument === "object" ? change.textDocument as Record<string, unknown> : {};
+    const edits = Array.isArray(change.edits) ? change.edits as Array<Record<string, unknown>> : [];
+    for (const edit of edits) {
+      rows.push({ uri: typeof document.uri === "string" ? document.uri : "", range: edit.range as LspRange, newText: String(edit.newText ?? "") });
+    }
+  }
+
+  const out: Array<{ file: string; line: number; character: number; endLine: number; endCharacter: number; oldText: string; newText: string }> = [];
+  for (const row of rows) {
+    if (!row.uri || !row.range) continue;
+    const absolute = uriToPath(row.uri);
+    const file = relative(root, absolute).split("\\").join("/");
+    if (file.startsWith("..") || isAbsolute(file)) continue;
+    let source = "";
+    try { source = readFileSync(absolute, "utf8"); } catch { continue; }
+    const start = row.range.start || {};
+    const end = row.range.end || {};
+    out.push({
+      file,
+      line: (start.line ?? 0) + 1,
+      character: (start.character ?? 0) + 1,
+      endLine: (end.line ?? 0) + 1,
+      endCharacter: (end.character ?? 0) + 1,
+      oldText: sliceRange(source, start.line ?? 0, start.character ?? 0, end.line ?? 0, end.character ?? 0),
+      newText: row.newText || "",
+    });
+  }
+  return out;
+}
+
+type LspRange = { start?: { line?: number; character?: number }; end?: { line?: number; character?: number } };
+
+/** The text between two LSP positions (0-based lines and UTF-16 columns). */
+function sliceRange(source: string, startLine: number, startChar: number, endLine: number, endChar: number): string {
+  const lines = source.split("\n");
+  if (startLine === endLine) return (lines[startLine] || "").slice(startChar, endChar);
+  const first = (lines[startLine] || "").slice(startChar);
+  const middle = lines.slice(startLine + 1, endLine);
+  const last = (lines[endLine] || "").slice(0, endChar);
+  return [first, ...middle, last].join("\n").replace(/\r$/, "");
 }

@@ -769,7 +769,7 @@ export type DesktopApi = {
   pty: PtyApi;
   sessionExport: SessionExportApi;
   lsp: {
-    query: (input: { operation: "definition" | "references" | "symbols"; file: string; line?: number; character?: number }) => Promise<{ ok: boolean; operation?: string; server?: string; results?: Array<{ file: string; line: number; character: number }>; error?: string; hint?: string }>;
+    query: (input: { operation: "definition" | "references" | "symbols" | "rename"; file: string; line?: number; character?: number; newName?: string }) => Promise<{ ok: boolean; operation?: string; server?: string; results?: Array<{ file: string; line: number; character: number; name?: string }>; edits?: Array<{ file: string; line: number; character: number; endLine: number; endCharacter: number; oldText: string; newText: string }>; error?: string; hint?: string }>;
   };
   code: CodeNavApi;
   skills: SkillsApi;
