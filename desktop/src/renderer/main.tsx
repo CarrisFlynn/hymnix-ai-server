@@ -25,6 +25,7 @@ import { buildWire, compactConversation } from "./lib/compaction.js";
 import { CONTEXT_BUDGET_TOKENS, contextBudgetFor } from "./lib/context-window.js";
 import { sessionToMarkdown } from "./lib/session-export.js";
 import { approvalPreview, previewText } from "./lib/diff.js";
+import { lastSessionId, rememberSession, recoverInterrupted } from "./lib/session-resume.js";
 import { activeJobCount, filterJobs, findJob, formatElapsed, jobElapsed, jobForModel, jobStatusLabel, mergeJob, sortJobs, summarizeJob, tailOutput } from "./lib/jobs.js";
 import { buildSchedulePatch, isEmptyPatch, scheduleForModel, summarizeTask } from "./lib/schedule-view.js";
 import { allSkipped, buildAnswers, normalizeQuestions, type AskQuestion } from "./lib/ask.js";
@@ -438,6 +439,15 @@ function automationErrorText(code?: string): string {
 function App() {
   const initialSessionsRef = useRef<LocalChatSession[] | null>(null);
   if (initialSessionsRef.current === null) initialSessionsRef.current = readChatSessions();
+  // The conversation the app opens is decided once. Every boot state reads from this
+  // ref; letting one of them fall back to "the first session" while another opened
+  // the remembered one wrote one conversation's transcript into the other.
+  const bootSessionRef = useRef<{ id: string; session: LocalChatSession | null } | null>(null);
+  if (bootSessionRef.current === null) {
+    const sessions = initialSessionsRef.current || [];
+    const id = lastSessionId(window.localStorage, sessions) || sessions[0]?.id || newSessionId();
+    bootSessionRef.current = { id, session: sessions.find((row) => row.id === id) || null };
+  }
   const [state, setState] = useState("connecting");
   const [active, setActive] = useState("Chat");
   // Any page opened from another page needs a way back. Keep the trail in a ref
@@ -451,8 +461,8 @@ function App() {
   const [appearanceMode, setAppearanceMode] = useState<AppearanceMode>(readStoredMode);
   const [workspace, setWorkspace] = useState("Default workspace");
   const [savedSessions, setSavedSessions] = useState<LocalChatSession[]>(() => initialSessionsRef.current || []);
-  const [currentSessionId, setCurrentSessionId] = useState(() => initialSessionsRef.current?.[0]?.id || newSessionId());
-  const [sessionName, setSessionName] = useState(() => initialSessionsRef.current?.[0]?.name || "New chat");
+  const [currentSessionId, setCurrentSessionId] = useState(() => bootSessionRef.current!.id);
+  const [sessionName, setSessionName] = useState(() => bootSessionRef.current?.session?.name || "New chat");
   // Claude-style layout: the conversation owns the width, settings are a toggle.
   // The right-hand inspector is gone: model and reasoning live in the composer,
   // telemetry in the status bar and the Context tab.
@@ -507,7 +517,7 @@ function App() {
   const [productMenuOpen, setProductMenuOpen] = useState(false);
   const [chatTab, setChatTab] = useState<"chat" | "context" | "trace" | "plan">("chat");
   // ---- plan / evidence -----------------------------------------------------
-  const [plan, setPlan] = useState<PlanState | null>(() => loadPlan(window.localStorage, initialSessionsRef.current?.[0]?.id || ""));
+  const [plan, setPlan] = useState<PlanState | null>(() => loadPlan(window.localStorage, bootSessionRef.current?.id || ""));
   const planRef = useRef<PlanState | null>(null);
   /** Dev hook: a probe reads the exact tool list the model is offered. */
   const toolSpecsRef = useRef<Array<{ function: { name: string } }>>([]);
@@ -680,7 +690,7 @@ function App() {
   const [paths, setPaths] = useState<{ cache: string; cacheDefault: string; appData: string; workspace: string } | null>(null);
 
   const [models, setModels] = useState<ModelInfo[]>([]);
-  const [model, setModel] = useState("");
+  const [model, setModel] = useState(() => bootSessionRef.current?.session?.model || "");
   const selectedLocalModel = models.find((item) => item.name === model);
   const [modelBusy, setModelBusy] = useState("");
   const [download, setDownload] = useState<ModelDownload | null>(null);
@@ -692,7 +702,7 @@ function App() {
   const [modelNote, setModelNote] = useState("");
   const [catalogFilters, setCatalogFilters] = useState<CatalogFilters>(DEFAULT_CATALOG_FILTERS);
 
-  const [draft, setDraft] = useState(() => initialSessionsRef.current?.[0]?.draft || "");
+  const [draft, setDraft] = useState(() => bootSessionRef.current?.session?.draft || "");
   const [editingMessageIndex, setEditingMessageIndex] = useState<number | null>(null);
   const [messages, setMessages] = useState<Message[]>(() => {
     try {
@@ -708,7 +718,7 @@ function App() {
         ] as Message[];
       }
     } catch { /* ignore */ }
-    return initialSessionsRef.current?.[0]?.messages || [];
+    return bootSessionRef.current?.session?.messages || [];
   });
   const [error, setError] = useState("");
   const [chatBusy, setChatBusy] = useState(false);
@@ -1914,6 +1924,16 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     const timer = window.setTimeout(() => { void send(continuationPrompt(next, getLang())); }, 1200);
     return () => window.clearTimeout(timer);
   }, [chatBusy, messages, error]);
+  useEffect(() => { rememberSession(window.localStorage, currentSessionId); }, [currentSessionId]);
+  // A reply that was still empty when the app went away was not an answer; say so
+  // with the stopped banner that already exists, instead of showing a blank bubble.
+  useEffect(() => {
+    const recovered = recoverInterrupted(messages);
+    if (recovered.recovered) setMessages(recovered.messages);
+    // Once per launch: after this the transcript is what the user sees.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // The tools this app can run are registered in the main process, and the renderer
   // has to fetch them before it can offer them to a model: without this the local
   // set (files, shell, terminal, search, test.run) never reaches a coding turn.
