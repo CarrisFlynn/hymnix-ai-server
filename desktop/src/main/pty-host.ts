@@ -14,6 +14,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { appendOutput, replayOf } from "./pty-buffer.ts";
 
 /** One launchable program the terminal can host. */
 export type TerminalProfile = {
@@ -32,6 +33,8 @@ type LiveSession = {
   profile: string;
   cwd: string;
   startedAt: number;
+  /** What this session printed, newest tail only, for a pane that attaches again. */
+  output: string;
 };
 
 const sessions = new Map<string, LiveSession>();
@@ -171,7 +174,7 @@ export function openSession(input: {
       cwd: input.cwd,
       env: { ...process.env, ...(input.env || {}), TERM: "xterm-256color" } as Record<string, string>,
     });
-    sessions.set(input.id, { id: input.id, term, profile: profile.id, cwd: input.cwd, startedAt: Date.now() });
+    sessions.set(input.id, { id: input.id, term, profile: profile.id, cwd: input.cwd, startedAt: Date.now(), output: "" });
     return { ok: true, id: input.id, pid: term.pid };
   } catch (error) {
     return { ok: false, error: String(error instanceof Error ? error.message : error).slice(0, 300) + " argv=" + JSON.stringify(argv) };
@@ -180,6 +183,20 @@ export function openSession(input: {
 
 export function sessionOf(id: string): LiveSession | undefined {
   return sessions.get(id);
+}
+
+/** Record what a session printed, so a pane that attaches again can show it. */
+export function recordOutput(id: string, data: string): void {
+  const session = sessions.get(id);
+  if (!session || !data) return;
+  session.output = appendOutput(session.output, data);
+}
+
+/** The recorded tail of a live session, or null when that session is gone. */
+export function replaySession(id: string, maxChars?: number): string | null {
+  const session = sessions.get(id);
+  if (!session) return null;
+  return replayOf(session.output, maxChars);
 }
 
 export function listSessions(): Array<{ id: string; profile: string; cwd: string; startedAt: number }> {

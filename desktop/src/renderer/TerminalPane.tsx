@@ -11,6 +11,7 @@ import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import { t } from "./i18n";
+import { clearPtySession, readPtySession, reattachable, writePtySession } from "./lib/pty-session.js";
 
 declare const __DEV_BUILD__: boolean;
 
@@ -84,22 +85,62 @@ export function TerminalPane({ cwd, lang, onSessionChange }: { cwd: string; lang
     const observer = new ResizeObserver(() => sendResize());
     observer.observe(host);
 
+    // The pane unmounts whenever the user leaves the page or switches to COMMAND,
+    // but the process keeps running in the main process. Print what it wrote while
+    // nobody was watching, then carry on with the same PTY instead of a new one.
+    let disposed = false;
+    let pending = "";
+    const remembered = readPtySession(window.localStorage);
+    const expected = remembered ? remembered.id : "";
+
+    const attach = (id: string, replay: string) => {
+      sessionRef.current = id;
+      settleUntilRef.current = Date.now() + 1500;
+      term.write("\x1b[0m\x1b[2J\x1b[H");
+      if (replay) term.write(replay);
+      if (pending) { term.write(pending); pending = ""; }
+      setRunning(true);
+      setNote("");
+      onSessionChange?.(id);
+      try { window.hymnix.pty.resize(id, term.cols, term.rows); } catch { /* pane hidden */ }
+      term.focus();
+    };
+
     const offData = window.hymnix.pty.onData(({ id, data }) => {
-      if (id === sessionRef.current) term.write(data);
+      if (id === sessionRef.current) { term.write(data); return; }
+      // A chunk that lands between deciding to attach and printing the replay still
+      // belongs on the screen; it is printed right after the replay, in order.
+      if (expected && id === expected) pending = (pending + data).slice(-200_000);
     });
     const offExit = window.hymnix.pty.onExit(({ id, exitCode }) => {
-      if (id !== sessionRef.current) return;
+      if (id !== sessionRef.current && id !== expected) return;
+      clearPtySession(window.localStorage);
       sessionRef.current = "";
       setRunning(false);
       onSessionChange?.(null);
       term.write("\r\n\x1b[2m[process exited: " + exitCode + "]\x1b[0m\r\n");
     });
 
+    if (remembered) {
+      void window.hymnix.pty.list().then(async (result) => {
+        if (disposed) return;
+        const live = result.ok ? reattachable(result.sessions, remembered) : null;
+        if (!live) { clearPtySession(window.localStorage); return; }
+        const replay = await window.hymnix.pty.replay({ id: live.id, maxChars: 200_000 });
+        if (disposed) return;
+        if (live.profile) setProfile(live.profile);
+        attach(live.id, replay.ok && replay.data ? replay.data : "");
+      }).catch(() => undefined);
+    }
+
     return () => {
+      disposed = true;
       offData();
       offExit();
       observer.disconnect();
-      if (sessionRef.current) window.hymnix.pty.close(sessionRef.current);
+      // Leaving the page must not kill the process: STOP ends a session, not a tab
+      // change. The session and its output stay in the main process for the next pane.
+      sessionRef.current = "";
       term.dispose();
       termRef.current = null;
     };
@@ -121,7 +162,9 @@ export function TerminalPane({ cwd, lang, onSessionChange }: { cwd: string; lang
       setProfiles(result.profiles);
       const firstAvailable = result.profiles.find((row) => row.id === "pwsh" && row.available)
         || result.profiles.find((row) => row.available);
-      if (firstAvailable) setProfile(firstAvailable.id);
+      // Keep the program a reattached session is already running; only fall back
+      // when the selected one is not installed on this machine.
+      setProfile((current) => (result.profiles.some((row) => row.id === current && row.available) ? current : firstAvailable ? firstAvailable.id : current));
     }).catch(() => undefined);
   }, []);
 
@@ -136,6 +179,7 @@ export function TerminalPane({ cwd, lang, onSessionChange }: { cwd: string; lang
     void window.hymnix.pty.open({ id, profile, cwd, cols: term.cols, rows: term.rows , lang }).then((result) => {
       if (!result.ok) { setNote(t("Could not start this program") + ": " + (result.error || "")); return; }
       sessionRef.current = id;
+      writePtySession(window.localStorage, { id, profile });
       term.reset();
 
       setRunning(true);
@@ -148,6 +192,7 @@ export function TerminalPane({ cwd, lang, onSessionChange }: { cwd: string; lang
   function stop(): void {
     if (!sessionRef.current) return;
     window.hymnix.pty.close(sessionRef.current);
+    clearPtySession(window.localStorage);
     sessionRef.current = "";
     setRunning(false);
     onSessionChange?.(null);

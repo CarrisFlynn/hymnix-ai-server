@@ -7,7 +7,7 @@ import { callLocalTool, configureTools, hasLocalTool, isDangerousTool, listToolD
 // Registers shell.run, term.* and web.fetch alongside the file tools.
 import "./agent-shell.ts";
 import { startAgentBridge, stopAgentBridge } from "./agent-bridge.ts";
-import { closeAllSessions, closeSession, configureAgentCli, defaultCwd, detectProfiles, findNode, openSession, resizeSession, sessionOf, writeSession } from "./pty-host.ts";
+import { closeAllSessions, closeSession, configureAgentCli, defaultCwd, detectProfiles, findNode, listSessions, openSession, recordOutput, replaySession, resizeSession, sessionOf, writeSession } from "./pty-host.ts";
 import {app,BrowserWindow,Menu,Notification,Tray,WebContentsView,dialog,ipcMain,net,nativeTheme,protocol,safeStorage,screen,session,shell} from "electron";
 import {basename,extname,isAbsolute,join,relative,resolve,sep} from "node:path";
 import {pathToFileURL} from "node:url";
@@ -910,6 +910,22 @@ async function ensureAgentBridge(): Promise<{ port: number; token: string }> {
 function registerPtyIpc(): void {
   ipcMain.handle("pty:profiles", (event) => { assertSender(event); return { ok: true, profiles: detectProfiles(), cwd: defaultCwd(selectedFilesRoot) }; });
 
+  // Leaving the terminal page unmounts the pane but not the process: a pane that
+  // comes back asks which sessions are still running and reattaches to its own.
+  ipcMain.handle("pty:list", (event) => {
+    assertSender(event);
+    return { ok: true, sessions: listSessions() };
+  });
+
+  ipcMain.handle("pty:replay", (event, raw: unknown) => {
+    assertSender(event);
+    const v = raw && typeof raw === "object" ? raw as Record<string, unknown> : {};
+    const id = String(v.id || "").slice(0, 64);
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) throw new Error(JSON.stringify({ code: "invalid_request", message: "Invalid session id" }));
+    const data = replaySession(id, Number(v.maxChars) || undefined);
+    return data === null ? { ok: false, error: "unknown_session" } : { ok: true, data };
+  });
+
   ipcMain.handle("pty:open", async (event, raw: unknown) => {
     assertSender(event);
     const v = raw && typeof raw === "object" ? raw as Record<string, unknown> : {};
@@ -949,6 +965,7 @@ function registerPtyIpc(): void {
     const session = sessionOf(id);
     const sender = event.sender;
     session?.term.onData((data: string) => {
+      recordOutput(id, data);
       if (!sender.isDestroyed()) sender.send("pty:data", { id, data });
     });
     session?.term.onExit(({ exitCode }: { exitCode: number }) => {

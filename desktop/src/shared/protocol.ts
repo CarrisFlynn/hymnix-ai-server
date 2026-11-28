@@ -732,6 +732,10 @@ export type PtyApi = {
   write: (id: string, data: string) => void;
   resize: (id: string, cols: number, rows: number) => void;
   close: (id: string) => void;
+  /** Sessions still running in the main process, for a pane that attaches again. */
+  list: () => Promise<{ ok: boolean; sessions?: Array<{ id: string; profile: string; cwd: string; startedAt: number }>; error?: string }>;
+  /** What one live session printed, so a fresh pane can show the same screen. */
+  replay: (input: { id: string; maxChars?: number }) => Promise<{ ok: boolean; data?: string; error?: string }>;
   onData: (listener: (event: { id: string; data: string }) => void) => () => void;
   onExit: (listener: (event: { id: string; exitCode: number }) => void) => () => void;
 };

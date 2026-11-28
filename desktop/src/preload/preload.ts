@@ -137,6 +137,8 @@ const api: DesktopApi & { adminHistory: (adminKey: string, query?: AdminHistoryQ
     write: (id: string, data: string) => { ipcRenderer.send("pty:write", { id, data }); },
     resize: (id: string, cols: number, rows: number) => { ipcRenderer.send("pty:resize", { id, cols, rows }); },
     close: (id: string) => { ipcRenderer.send("pty:close", id); },
+    list: () => ipcRenderer.invoke("pty:list"),
+    replay: (input: { id: string; maxChars?: number }) => ipcRenderer.invoke("pty:replay", input),
     onData: (listener: (event: { id: string; data: string }) => void) => {
       const handler = (_e: Electron.IpcRendererEvent, payload: { id: string; data: string }) => listener(payload);
       ipcRenderer.on("pty:data", handler);
