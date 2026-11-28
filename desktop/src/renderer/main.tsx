@@ -8,7 +8,7 @@ import brandIcon from "./assets/hymnix-red-white-star.png";
 import { THEMES, readStoredTheme, readStoredMode, applyTheme, persistTheme, persistAppearanceMode, activeMode, selectedTheme, systemMode, type AppearanceMode } from "../theme/themeManager";
 import { t, tf, getLang, setLang, type Lang } from "./i18n";
 import { applyGoalPatch, consumeRound, continuationPrompt, createGoal, shouldContinue, type Goal } from "./lib/goals.js";
-import { agentPath, appendExchange, closeAgent, emptyAgents, listAgents, spawnAgent, treeRows, wireMessages, type AgentMap } from "./lib/agents.js";
+import { agentPath, appendExchange, closeAgent, emptyAgents, listAgents, normalizeFanout, spawnAgent, summarizeFanout, treeRows, wireMessages, type AgentMap } from "./lib/agents.js";
 import type { ChatMessage } from "./chat";
 import { ChatViewport } from "./chat-navigation";
 import { pullErrorMessage, trackDownloadProgress } from "./model-download";
@@ -95,6 +95,7 @@ const LIST_SESSION_SPEC = { type: "function", function: { name: "list_session", 
 const SESSION_SEARCH_SPEC = { type: "function", function: { name: "session_search", description: "Search the text of every saved conversation. Returns the matching conversations with a short snippet around each hit, so you can point the user back to earlier work without them re-explaining it.", parameters: { type: "object", properties: { query: { type: "string" }, perSession: { type: "number", description: "Matching messages per conversation, 1-10, default 3" }, limit: { type: "number", description: "1-50, default 10" } }, required: ["query"], additionalProperties: false } } };
 const AGENT_WAIT_SPEC = { type: "function", function: { name: "agent.wait", description: "Wait for delegated agents to finish and collect their replies. Call it after agent.send when you need the result. Returns still_running for anything that outlasted the timeout.", parameters: { type: "object", properties: { names: { type: "array", items: { type: "string" }, description: "Agent names; omit to wait for every running agent" }, timeoutSeconds: { type: "number", description: "1-600, default 120" } }, additionalProperties: false } } };
 const AGENT_INTERRUPT_SPEC = { type: "function", function: { name: "agent.interrupt", description: "Stop a running agent and discard its answer. Use it when the task changed, not to retry.", parameters: { type: "object", properties: { name: { type: "string" } }, required: ["name"], additionalProperties: false } } };
+const AGENT_FANOUT_SPEC = { type: "function", function: { name: "agent.fanout", description: "Run several named agents at the same time and collect every answer in one call. Each task gets its own agent; the call waits for all of them under one deadline and returns the answers together. Use it instead of agent.send in a loop when the tasks do not depend on each other. Max 8 tasks.", parameters: { type: "object", properties: { tasks: { type: "array", items: { type: "object", properties: { name: { type: "string" }, task: { type: "string" } }, required: ["task"] } }, system: { type: "string", description: "Shared instructions for every agent" }, waitSeconds: { type: "number", description: "1-600, default 120 for all of them together" } }, required: ["tasks"] } } };
 const ASK_USER_SPEC = { type: "function", function: { name: "ask_user_question", description: "Ask the user up to 4 questions and wait for the answer. Use it when a choice changes what you do next and you cannot decide it from the code. Each question may offer options (multi_select allows several); the user can always answer in their own words instead.", parameters: { type: "object", properties: { questions: { type: "array", items: { type: "object", properties: { id: { type: "string" }, question: { type: "string" }, header: { type: "string", description: "Short label, 1-3 words" }, options: { type: "array", items: { type: "object", properties: { label: { type: "string" }, description: { type: "string" } }, required: ["label"] } }, multi_select: { type: "boolean" } }, required: ["question"] } } }, required: ["questions"], additionalProperties: false } } };
 const PRESENT_SPEC = { type: "function", function: { name: "present", description: "Declare up to 4 files as the finished deliverables of this turn, so the user can open them. Paths may be workspace-relative or absolute and must already exist. Use it once at the end instead of listing files in prose.", parameters: { type: "object", properties: { files: { type: "array", items: { type: "object", properties: { path: { type: "string" }, description: { type: "string" } }, required: ["path"] } } }, required: ["files"], additionalProperties: false } } };
 const WEB_SEARCH_SPEC = { type: "function", function: { name: "web.search", description: "Search the web and get titles, URLs and snippets. Use it when you do not already know the address; follow up with web.fetch for a full page. Bing is tried first, Baidu second.", parameters: { type: "object", properties: { query: { type: "string" }, count: { type: "number", description: "1-20, default 8" }, provider: { type: "string", enum: ["auto", "bing", "baidu"] } }, required: ["query"], additionalProperties: false } } };
@@ -1064,7 +1065,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
   }
   const toolSpecs = useMemo(() => {
     const advertised = tools.filter((item) => ADVERTISED_TOOLS.has(item.name)).map((item) => ({ type: "function" as const, function: { name: item.name, description: item.description, parameters: item.schema } }));
-    return [TODO_TOOL_SPEC, SUBAGENT_TOOL_SPEC, AGENT_SPAWN_SPEC, AGENT_SEND_SPEC, AGENT_LIST_SPEC, AGENT_CLOSE_SPEC, CODE_OUTLINE_SPEC, CODE_DEFINITION_SPEC, CODE_REFERENCES_SPEC, GOAL_TOOL_SPEC, GOAL_READ_SPEC, SKILL_LIST_SPEC, SKILL_LOAD_SPEC, RUN_CODE_SPEC, LSP_SPEC, READ_IMAGE_SPEC, WORKTREE_LIST_SPEC, WORKTREE_CREATE_SPEC, WORKTREE_REMOVE_SPEC, LIST_SESSION_SPEC, SESSION_SEARCH_SPEC, AGENT_WAIT_SPEC, AGENT_INTERRUPT_SPEC, ASK_USER_SPEC, PRESENT_SPEC, WEB_SEARCH_SPEC, JOB_START_SPEC, JOB_LIST_SPEC, JOB_OUTPUT_SPEC, JOB_KILL_SPEC, SCHEDULE_LIST_SPEC, SCHEDULE_CREATE_SPEC, SCHEDULE_UPDATE_SPEC, SCHEDULE_REMOVE_SPEC, ...advertised];
+    return [TODO_TOOL_SPEC, SUBAGENT_TOOL_SPEC, AGENT_SPAWN_SPEC, AGENT_SEND_SPEC, AGENT_LIST_SPEC, AGENT_CLOSE_SPEC, CODE_OUTLINE_SPEC, CODE_DEFINITION_SPEC, CODE_REFERENCES_SPEC, GOAL_TOOL_SPEC, GOAL_READ_SPEC, SKILL_LIST_SPEC, SKILL_LOAD_SPEC, RUN_CODE_SPEC, LSP_SPEC, READ_IMAGE_SPEC, WORKTREE_LIST_SPEC, WORKTREE_CREATE_SPEC, WORKTREE_REMOVE_SPEC, LIST_SESSION_SPEC, SESSION_SEARCH_SPEC, AGENT_WAIT_SPEC, AGENT_INTERRUPT_SPEC, AGENT_FANOUT_SPEC, ASK_USER_SPEC, PRESENT_SPEC, WEB_SEARCH_SPEC, JOB_START_SPEC, JOB_LIST_SPEC, JOB_OUTPUT_SPEC, JOB_KILL_SPEC, SCHEDULE_LIST_SPEC, SCHEDULE_CREATE_SPEC, SCHEDULE_UPDATE_SPEC, SCHEDULE_REMOVE_SPEC, ...advertised];
   }, [tools]);
   useEffect(() => { toolSpecsRef.current = toolSpecs; }, [toolSpecs]);
   /**
@@ -1139,6 +1140,34 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     if (rows) return { ...(value as Record<string, unknown>), results: rows.slice(0, Math.max(1, Math.floor(rows.length / 2))), truncated: true };
     if (Array.isArray(value)) return { results: value.slice(0, Math.max(1, Math.floor(value.length / 2))), truncated: true };
     return { value: String(text).slice(0, budget), truncated: true };
+  }
+
+  /** Start one agent turn without waiting for it: concurrency is the point. */
+  function startAgentRun(name: string, said: string): { requestId: string; promise: Promise<{ ok: boolean; text?: string; error?: string }> } {
+    const agent = Object.prototype.hasOwnProperty.call(agentsRef.current, name) ? agentsRef.current[name] : undefined;
+    const cloudTurn = source === "cloud";
+    const base = cloudTurn ? cloudBase.trim() : (remoteActive() ? serverBase.trim() : gatewayBase);
+    const key = cloudTurn ? cloudKey.trim() : (remoteActive() ? apiKey.trim() : "");
+    const turnModel = cloudTurn ? (cloudModel.trim() || model) : model;
+    const requestId = "agent-" + crypto.randomUUID();
+    const history = agent ? wireMessages(agent).concat([{ role: "user", content: said }]) : [{ role: "user", content: said }];
+    setSubagentRunning((current) => current.includes(name) ? current : current.concat([name]));
+    const promise = window.hymnix.gateway.complete({
+      requestId, baseUrl: base, apiKey: key, model: turnModel,
+      kind: cloudTurn ? providerKind : "openai",
+      agentId: cloudTurn ? agentId.trim() : "",
+      maxTokens: cloudTurn ? providerMaxTokens : 0,
+      messages: history,
+    }).catch((reason: unknown) => ({ ok: false, error: String(reason) } as { ok: boolean; text?: string; error?: string }));
+    agentRunsRef.current.set(name, { requestId, said, run: promise });
+    void promise.then((reply) => {
+      agentRunsRef.current.delete(name);
+      setSubagentRunning((current) => current.filter((item) => item !== name));
+      const updated = appendExchange(agentsRef.current, name, said, reply);
+      if (!("error" in updated)) { agentsRef.current = updated.agents || {}; setAgents(agentsRef.current); }
+      recordEvidence({ kind: "tool", title: "agent.send " + name, detail: (reply.text || reply.error || "").slice(0, 140), status: reply.ok ? "ok" : "error", durationMs: null });
+    });
+    return { requestId, promise };
   }
 
   async function runToolCall(call: ToolCallPart, round: number): Promise<string> {
@@ -1358,32 +1387,39 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
       const agent = Object.prototype.hasOwnProperty.call(agentsRef.current, name) ? agentsRef.current[name] : undefined;
       if (!agent) return JSON.stringify({ ok: false, error: "no_agent" });
       if (agentRunsRef.current.has(name)) return JSON.stringify({ ok: false, error: "already_running", name });
-      const cloudTurn = source === "cloud";
-      const base = cloudTurn ? cloudBase.trim() : (remoteActive() ? serverBase.trim() : gatewayBase);
-      const key = cloudTurn ? cloudKey.trim() : (remoteActive() ? apiKey.trim() : "");
-      const turnModel = cloudTurn ? (cloudModel.trim() || model) : model;
       const said = String(args.message || "").slice(0, 8000);
-      const requestId = "agent-" + crypto.randomUUID();
-      const history = wireMessages(agent).concat([{ role: "user", content: said }]);
-      setSubagentRunning((current) => current.includes(name) ? current : current.concat([name]));
-      // Deliberately not awaited: the caller keeps its turn and collects the
-      // answer with agent.wait, which is what makes several agents concurrent.
-      const run = window.hymnix.gateway.complete({
-        requestId, baseUrl: base, apiKey: key, model: turnModel,
-        kind: cloudTurn ? providerKind : "openai",
-        agentId: cloudTurn ? agentId.trim() : "",
-        maxTokens: cloudTurn ? providerMaxTokens : 0,
-        messages: history,
-      }).catch((reason: unknown) => ({ ok: false, error: String(reason) } as { ok: boolean; text?: string; error?: string }));
-      agentRunsRef.current.set(name, { requestId, said, run });
-      void run.then((reply) => {
-        agentRunsRef.current.delete(name);
-        setSubagentRunning((current) => current.filter((item) => item !== name));
-        const updated = appendExchange(agentsRef.current, name, said, reply);
-        if (!("error" in updated)) { agentsRef.current = updated.agents || {}; setAgents(agentsRef.current); }
-        recordEvidence({ kind: "tool", title: "agent.send " + name, detail: (reply.text || reply.error || "").slice(0, 140), status: reply.ok ? "ok" : "error", durationMs: null });
-      });
+      const { requestId } = startAgentRun(name, said);
       return JSON.stringify({ ok: true, name, status: "running", requestId });
+    }
+    if (call.name === "agent.fanout") {
+      const planned = normalizeFanout(args.tasks);
+      if ("error" in planned) return JSON.stringify({ ok: false, error: planned.error, ...(planned.name ? { name: planned.name } : {}), ...(planned.limit ? { limit: planned.limit } : {}) });
+      const tasks = planned.tasks || [];
+      const system = String(args.system || "");
+      for (const row of tasks) {
+        if (agentRunsRef.current.has(row.name)) return JSON.stringify({ ok: false, error: "already_running", name: row.name });
+      }
+      for (const row of tasks) {
+        if (Object.prototype.hasOwnProperty.call(agentsRef.current, row.name)) continue;
+        const spawned = spawnAgent(agentsRef.current, row.name, system, "");
+        if ("error" in spawned) return JSON.stringify({ ok: false, error: spawned.error, name: row.name });
+        agentsRef.current = spawned.agents || {};
+      }
+      setAgents(agentsRef.current);
+      const seconds = Math.min(Math.max(Number(args.waitSeconds) || 120, 1), 600);
+      const deadline = Date.now() + seconds * 1000;
+      const startedAt = Date.now();
+      // Every run starts before any is awaited: that is what makes them parallel.
+      const runs = tasks.map((row) => ({ name: row.name, said: row.task, ...startAgentRun(row.name, row.task) }));
+      const outcomes = await Promise.all(runs.map(async (run) => {
+        const remaining = Math.max(0, deadline - Date.now());
+        const settled = await Promise.race([
+          run.promise.then((reply) => ({ status: reply.ok ? "done" : "failed", text: reply.text || "", error: reply.error || "" })),
+          new Promise<{ status: string; text: string; error: string }>((settle) => { const timer = window.setTimeout(() => settle({ status: "still_running", text: "", error: "wait_timeout" }), remaining); void run.promise.finally(() => window.clearTimeout(timer)); }),
+        ]);
+        return { name: run.name, ...settled };
+      }));
+      return JSON.stringify({ ...summarizeFanout(outcomes), elapsedMs: Date.now() - startedAt });
     }
     if (call.name === "agent.wait") {
       const names = Array.isArray(args.names) && args.names.length
@@ -1781,6 +1817,10 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
   // Playwright visual baselines drive pages and themes through this hook.
   // The whole hook is development-only: it can seed plans and approvals and drive
   // the tool loop with no model in front of it, so a shipped installer must not have it.
+  // The probe hook is created once; a tool call from it must still see the state of
+  // the current render (the selected provider, the remote base), not the first one.
+  const runToolRef = useRef(runToolCall);
+  runToolRef.current = runToolCall;
   useEffect(() => {
     if (!__DEV_BUILD__) return;
     (window as any).__hymnixDev = {
@@ -1795,13 +1835,13 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
       seedAsk: (questions: unknown) => { const normalized = normalizeQuestions(questions); if (normalized.length) { setAskPicked({}); setAskCustom({}); setAskOpen(normalized); } },
       closeAsk: () => finishAsk(true),
       // Probe hook: pretend a host is connected, without touching the network.
-      seedRemote: (on: boolean) => { setServerBase(on ? "http://127.0.0.1:9" : ""); setMode(on ? "remote" : "local"); },
+      seedRemote: (on: boolean, base?: string) => { setServerBase(on ? (String(base || "").trim() || "http://127.0.0.1:9") : ""); setMode(on ? "remote" : "local"); },
       surfaceNow: () => surfaceRef.current,
       seedDeliverables: (files: unknown) => setDeliverables(normalizeDeliverables(files)),
       // Run one tool exactly as the model's tool loop would, for behaviour probes.
       // Only a development build exposes this: it drives the tool loop with no
       // model in front of it, so it must not exist in a shipped installer.
-      ...(__DEV_BUILD__ ? { runTool: (name: string, args: unknown) => runToolCall({ id: "dev-" + name, name, arguments: JSON.stringify(args ?? {}) }, 0) } : {}),
+      ...(__DEV_BUILD__ ? { runTool: (name: string, args: unknown) => runToolRef.current({ id: "dev-" + name, name, arguments: JSON.stringify(args ?? {}) }, 0) } : {}),
       setChatTab: (tab: "chat" | "context" | "plan" | "trace") => { setActive("Chat"); setChatTab(tab); },
       openApprovals: () => { setApprovalsOpen(true); setApprovalsTab("pending"); },
       openShortcuts: () => setShortcutsOpen(true),

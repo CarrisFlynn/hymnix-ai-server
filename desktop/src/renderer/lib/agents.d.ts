@@ -8,3 +8,7 @@ export declare function listAgents(agents: AgentMap): { name: string; messages: 
 export declare function closeAgent(agents: AgentMap, name: string): { agents?: AgentMap; error?: string };
 export declare function treeRows(agents: AgentMap): (AgentRecord & { depth: number; children: number })[];
 export declare function agentPath(agents: AgentMap, name: string): string;
+
+export declare const FANOUT_LIMIT: number;
+export declare function normalizeFanout(raw: unknown): { tasks?: Array<{ name: string; task: string }>; error?: string; name?: string; limit?: number };
+export declare function summarizeFanout(results: unknown): { ok: boolean; answered: number; total: number; results: Array<{ name: string; status: string; text: string; error?: string }> };

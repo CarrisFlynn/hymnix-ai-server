@@ -100,3 +100,47 @@ export function agentPath(agents, name) {
   }
   return parts.join("/");
 }
+
+/**
+ * One call that runs several agents at once.
+ *
+ * Sequentially delegating to three agents costs three turns of waiting; the point of
+ * separate agents is that they do not queue behind each other. This normalises the
+ * request list (bounded, named, no duplicates) and summarises the answers so the
+ * caller gets one result object instead of a fan of separate waits.
+ */
+export const FANOUT_LIMIT = 8;
+
+export function normalizeFanout(raw) {
+  const rows = Array.isArray(raw) ? raw : [];
+  const seen = new Set();
+  const tasks = [];
+  for (const [index, row] of rows.entries()) {
+    const task = String(row && typeof row === "object" ? row.task : row || "").trim().slice(0, 8000);
+    if (!task) continue;
+    const name = String(row && typeof row === "object" ? row.name || "" : "").trim().slice(0, 40) || "agent-" + (index + 1);
+    if (seen.has(name)) return { error: "duplicate_name", name };
+    seen.add(name);
+    tasks.push({ name, task });
+  }
+  if (!tasks.length) return { error: "tasks_required" };
+  if (tasks.length > FANOUT_LIMIT) return { error: "too_many_tasks", limit: FANOUT_LIMIT };
+  return { tasks };
+}
+
+/** One result object: how many answered, and each answer in one line of detail. */
+export function summarizeFanout(results) {
+  const rows = Array.isArray(results) ? results : [];
+  const answered = rows.filter((row) => row && row.status === "done").length;
+  return {
+    ok: answered === rows.length && rows.length > 0,
+    answered,
+    total: rows.length,
+    results: rows.map((row) => ({
+      name: String(row && row.name || ""),
+      status: String(row && row.status || "unknown"),
+      text: String((row && row.text) || "").slice(0, 8000),
+      ...(row && row.error ? { error: String(row.error) } : {}),
+    })),
+  };
+}
