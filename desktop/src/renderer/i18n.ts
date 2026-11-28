@@ -82,6 +82,7 @@ export const zh: Record<string, string> = {
   "Used only to estimate the cost of a conversation. Leave empty to hide costs.": "只用来估算对话成本；留空就不显示成本。",
   "Not set": "未设置",
   "Cancelled": "已取消",
+  "View output": "查看输出",
   "Estimated cost": "估算成本",
   "{count} earlier assistant replies were dropped; the newest {kept} messages are unchanged.": "{count} 条较早的助手回复已省略；最新的 {kept} 条消息保持不变。",
   "{count} earlier messages folded into this summary": "{count} 条较早消息已折叠为此摘要",

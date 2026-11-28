@@ -3280,6 +3280,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
               {job.error && <p className="subagent-error">{job.error}</p>}
             </div>
             {job.status === "running" && <button type="button" className="link-button" onClick={() => void stopJob(job.id)}>{t("Cancel")}</button>}
+            <button type="button" className="link-button" onClick={() => { setJobSelected(job.id); setActive("Jobs"); }}>{t("View output")}</button>
           </li>)}</ul>}
     </section>;
   }
