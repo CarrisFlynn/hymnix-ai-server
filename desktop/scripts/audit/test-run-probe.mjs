@@ -1,0 +1,56 @@
+import { _electron as electron } from "@playwright/test";
+import { resolve } from "node:path";
+import { rmSync } from "node:fs";
+
+// Behaviour probe for test.run inside the real app: the tool must be advertised,
+// the approval must be required, and the summary must name the failing test.
+
+const cwd = resolve(process.cwd());
+const profile = resolve(process.env.TEMP || cwd, "hymnix-test-run");
+const env = { ...process.env };
+delete env.ELECTRON_RUN_AS_NODE;
+rmSync(profile, { recursive: true, force: true });
+
+const app = await electron.launch({ args: ["--user-data-dir=" + profile, "."], cwd, env });
+const win = await app.firstWindow();
+await win.waitForFunction(() => Boolean(window.__hymnixDev), null, { timeout: 120000 });
+await win.evaluate(() => { localStorage.setItem("hymnix.welcome", "1"); localStorage.setItem("hymnix.whatsNew", "9.9.9"); localStorage.setItem("hymnix.lang", "en"); });
+await win.reload();
+await win.waitForFunction(() => Boolean(window.__hymnixDev), null, { timeout: 120000 });
+await win.evaluate(() => window.__hymnixDev.dismissOverlays());
+
+const names = await win.evaluate(() => window.__hymnixDev.toolNames());
+console.log("ADVERTISED " + JSON.stringify({ count: names.length, hasTestRun: names.includes("test.run") }));
+
+// Fire the call without awaiting: the approval drawer must open first.
+await win.evaluate(() => { window.__testRun = window.__hymnixDev.runTool("test.run", { path: ".hx-test-fixture", timeout_s: 90 }); });
+await win.waitForTimeout(900);
+const drawer = await win.evaluate(() => ({
+  open: Boolean(document.querySelector(".approvals-drawer")),
+  buttons: [...document.querySelectorAll("button")].map((el) => (el.textContent || "").trim()).filter((text) => /approve|allow|deny/i.test(text)).slice(0, 6),
+}));
+console.log("APPROVAL " + JSON.stringify(drawer));
+
+const clicked = await win.evaluate(() => {
+  const button = [...document.querySelectorAll(".approvals-drawer button")].find((el) => /^allow once$/i.test((el.textContent || "").trim()));
+  button?.click();
+  return Boolean(button);
+});
+const call = await win.evaluate(async () => {
+  const value = await window.__testRun;
+  try { return JSON.parse(value); } catch { return { raw: String(value).slice(0, 200) }; }
+});
+const result = call && call.result ? call.result : call;
+console.log("RESULT " + JSON.stringify({
+  clicked,
+  ok: result.ok,
+  exitCode: result.exitCode,
+  source: result.source,
+  failures: result.failures,
+  passed: result.passed,
+  failed: result.failed,
+  namedFailingTest: (result.failures || []).some((line) => String(line).includes("the parser keeps the last line")),
+  quotedAssertion: (result.detail || []).some((line) => /actual|expected|assert/i.test(String(line))),
+}));
+
+await app.close();

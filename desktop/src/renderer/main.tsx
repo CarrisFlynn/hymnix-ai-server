@@ -124,9 +124,9 @@ const SHORTCUT_KEY = "hymnix.shortcuts.v1";
 
 /** Read-only tools the model is allowed to call mid-turn. */
 /** Tools the main process executes itself and that change this machine. They ask first. */
-const DANGER_LOCAL_TOOLS = new Set(["fs.write", "fs.edit", "patch.apply", "fs.mkdir", "fs.move", "fs.remove", "shell.run", "term.start", "term.write", "term.stop"]);
+const DANGER_LOCAL_TOOLS = new Set(["fs.write", "fs.edit", "patch.apply", "fs.mkdir", "fs.move", "fs.remove", "shell.run", "term.start", "term.write", "term.stop", "test.run"]);
 
-const ADVERTISED_TOOLS = new Set(["time.now", "calc", "sysinfo", "fs.list", "fs.read", "fs.stat", "fs.write", "fs.edit", "patch.apply", "shell.run", "term.start", "term.write", "term.read", "term.stop", "term.list", "repo.tree", "repo.search", "repo.read", "web.fetch"]);
+const ADVERTISED_TOOLS = new Set(["time.now", "calc", "sysinfo", "fs.list", "fs.read", "fs.stat", "fs.write", "fs.edit", "patch.apply", "shell.run", "term.start", "term.write", "term.read", "term.stop", "term.list", "repo.tree", "repo.search", "repo.read", "web.fetch", "test.run"]);
 
 /**
  * The model's own plan channel. It is handled in this process — no IPC, no
@@ -1913,6 +1913,11 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     const timer = window.setTimeout(() => { void send(continuationPrompt(next, getLang())); }, 1200);
     return () => window.clearTimeout(timer);
   }, [chatBusy, messages, error]);
+  // The tools this app can run are registered in the main process, and the renderer
+  // has to fetch them before it can offer them to a model: without this the local
+  // set (files, shell, terminal, search, test.run) never reaches a coding turn.
+  useEffect(() => { void loadTools(); }, []);
+
   // Scheduled tasks live in the main process. A fire opens a new conversation
   // with the prompt and runs it when a model is ready; otherwise the prompt is
   // left in the composer so nothing is executed silently.

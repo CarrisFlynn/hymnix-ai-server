@@ -6,6 +6,8 @@ import { extractTar } from "./tar.ts";
 import { callLocalTool, configureTools, hasLocalTool, isDangerousTool, listToolDefs } from "./agent-tools.ts";
 // Registers shell.run, term.* and web.fetch alongside the file tools.
 import "./agent-shell.ts";
+// Registers test.run.
+import "./test-runner.ts";
 import { startAgentBridge, stopAgentBridge } from "./agent-bridge.ts";
 import { closeAllSessions, closeSession, configureAgentCli, defaultCwd, detectProfiles, findNode, listSessions, openSession, recordOutput, replaySession, resizeSession, sessionOf, writeSession } from "./pty-host.ts";
 import {app,BrowserWindow,Menu,Notification,Tray,WebContentsView,dialog,ipcMain,net,nativeTheme,protocol,safeStorage,screen,session,shell} from "electron";

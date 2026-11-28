@@ -52,7 +52,7 @@ _TOOL_READ = {"time.now", "calc", "sysinfo", "fs.list", "fs.read", "fs.stat", "r
 # "write" means "changes this machine", so the workspace policy allows it and the
 # approval queue decides. shell.run belongs here: refusing it under the default
 # policy would make an agent-side command unusable without full access.
-_TOOL_WRITE = {"fs.write", "fs.edit", "patch.apply", "shell.run", "term.start", "term.write", "term.stop", "fs.mkdir", "fs.move", "fs.remove"}
+_TOOL_WRITE = {"fs.write", "fs.edit", "patch.apply", "shell.run", "term.start", "term.write", "term.stop", "fs.mkdir", "fs.move", "fs.remove", "test.run"}
 
 
 def _tool_class(name):

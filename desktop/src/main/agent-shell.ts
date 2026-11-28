@@ -16,7 +16,7 @@ import { fail, registerTool, relPath, safePath, toolRoot } from "./agent-tools.t
 /* ------------------------------------------------------------------ decoding */
 
 /** Decode bytes the way this machine's console writes them (CP936 on a Chinese Windows). */
-function decodeConsole(bytes: Buffer): string {
+export function decodeConsole(bytes: Buffer): string {
   if (!bytes.length) return "";
   try {
     return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
@@ -30,7 +30,7 @@ function decodeConsole(bytes: Buffer): string {
 const OUTPUT_LIMIT = 64 * 1024;
 
 /** Kill the whole tree: a build that spawned children must not survive the timeout. */
-function killTree(pid: number): void {
+export function killTree(pid: number): void {
   try {
     if (process.platform === "win32") spawnSync("taskkill", ["/pid", String(pid), "/t", "/f"], { windowsHide: true, timeout: 10_000 });
     else process.kill(-pid, "SIGKILL");
