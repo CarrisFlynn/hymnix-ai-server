@@ -368,39 +368,75 @@ registerTool({
 
 registerTool({
   name: "repo.search",
-  description: "Find a literal string in the workspace and return file, line and the matching text. Ask for context lines around each hit when the surrounding code matters.",
-  schema: { type: "object", properties: { q: { type: "string" }, limit: { type: "number" }, context: { type: "number", description: "Lines to include before and after each hit, 0-3, default 0" } }, required: ["q"] },
+  description: "Find a literal string in the workspace and return file, line and the matching text. Ask for context lines to see the neighbours, and for blocks when several hits belong together.",
+  schema: { type: "object", properties: { q: { type: "string" }, limit: { type: "number" }, context: { type: "number", description: "Lines around each hit, 0-3, default 0" }, blocks: { type: "boolean", description: "Merge hits that sit in one neighbourhood into a single block (needs context)" } }, required: ["q"] },
   danger: false,
   handler: (args) => {
     const needle = String(args.q || "");
     if (!needle) fail("query_required");
     const limit = Math.min(Math.max(Number(args.limit) || 50, 1), 500);
     const context = Math.min(Math.max(Number(args.context) || 0, 0), 3);
+    const merge = Boolean(args.blocks) && context > 0;
     const results: Array<{ rel: string; line: number; text: string; before?: string[]; after?: string[] }> = [];
+    const blocks: Array<{ rel: string; startLine: number; endLine: number; lines: Array<{ line: number; text: string; hit: boolean }> }> = [];
     const files: string[] = [];
     walk(resolve(toolRoot()), 8, files, 4000);
     for (const rel of files) {
       if (rel.endsWith("/")) continue;
-      if (results.length >= limit) break;
+      if (results.length >= limit && blocks.length >= limit) break;
       const full = join(resolve(toolRoot()), rel);
       let text: string;
       try { if (statSync(full).size > 1_000_000) continue; text = readFileSync(full, "utf8"); } catch { continue; }
       if (!text.includes(needle)) continue;
       const rows = text.split(/\r?\n/);
-      rows.forEach((row, index) => {
-        if (results.length >= limit || !row.includes(needle)) return;
-        const hit: { rel: string; line: number; text: string; before?: string[]; after?: string[] } = { rel, line: index + 1, text: row.trim().slice(0, 300) };
-        // The line alone is often not enough to decide whether it matters; a couple of
-        // neighbours are what makes a search result usable without opening the file.
-        if (context > 0) {
-          const slice = (from: number, to: number) => rows.slice(from, to).map((line) => line.trim().slice(0, 160));
-          hit.before = slice(Math.max(0, index - context), index);
-          hit.after = slice(index + 1, Math.min(rows.length, index + 1 + context));
+      // A file that ends with a newline has an empty last row; it is not a line.
+      if (rows.length && rows[rows.length - 1] === "") rows.pop();
+      const hits: number[] = [];
+      rows.forEach((row, index) => { if (row.includes(needle)) hits.push(index); });
+      if (!hits.length) continue;
+
+      if (!merge) {
+        for (const index of hits) {
+          if (results.length >= limit) break;
+          const hit: { rel: string; line: number; text: string; before?: string[]; after?: string[] } = { rel, line: index + 1, text: rows[index].trim().slice(0, 300) };
+          // The line alone is often not enough to decide whether it matters; a couple
+          // of neighbours are what makes a result usable without opening the file.
+          if (context > 0) {
+            const slice = (from: number, to: number) => rows.slice(from, to).map((line) => line.trim().slice(0, 160));
+            hit.before = slice(Math.max(0, index - context), index);
+            hit.after = slice(index + 1, Math.min(rows.length, index + 1 + context));
+          }
+          results.push(hit);
         }
-        results.push(hit);
-      });
+        continue;
+      }
+
+      // Two hits in one neighbourhood are one piece of code, not two rows repeating the
+      // same neighbours: merge them the way a person reads a search result.
+      let current: { rel: string; startLine: number; endLine: number; lines: Array<{ line: number; text: string; hit: boolean }>; lastIndex: number } | null = null;
+      const flush = () => { if (current) { blocks.push({ rel: current.rel, startLine: current.startLine, endLine: current.endLine, lines: current.lines }); current = null; } };
+      for (const index of hits) {
+        const from = Math.max(0, index - context);
+        const to = Math.min(rows.length, index + 1 + context);
+        if (current && from <= current.lastIndex + 1) {
+          for (let line = current.lastIndex + 1; line < to; line += 1) {
+            if (current.lines.length >= 80) break;
+            current.lines.push({ line: line + 1, text: rows[line].trim().slice(0, 160), hit: line === index });
+          }
+          current.endLine = Math.max(current.endLine, to);
+          current.lastIndex = Math.max(current.lastIndex, to - 1);
+          continue;
+        }
+        if (blocks.length >= limit) break;
+        flush();
+        const lines: Array<{ line: number; text: string; hit: boolean }> = [];
+        for (let line = from; line < to && lines.length < 80; line += 1) lines.push({ line: line + 1, text: rows[line].trim().slice(0, 160), hit: line === index });
+        current = { rel, startLine: from + 1, endLine: to, lines, lastIndex: to - 1 };
+      }
+      flush();
     }
-    return { results, count: results.length, context };
+    if (merge) return { blocks: blocks.slice(0, limit), blockCount: blocks.length, context, merged: true };
+    return { results, count: results.length, context, merged: false };
   },
 });
 
