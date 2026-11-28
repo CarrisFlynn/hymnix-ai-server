@@ -138,6 +138,13 @@ function writeExact(path: string, text: string): void {
  * Line numbers for a reader that cites them: right-aligned so the colon lines up,
  * one row per source line, and the file's own ending is not turned into a row.
  */
+/** Rows in a text, ignoring the empty row a trailing newline leaves. */
+export function countLines(text: string): number {
+  const rows = String(text || "").split(/\r?\n/);
+  if (rows.length && rows[rows.length - 1] === "") rows.pop();
+  return rows.length;
+}
+
 export function numberLines(text: string): string {
   const rows = String(text || "").split(/\r?\n/);
   if (rows.length && rows[rows.length - 1] === "") rows.pop();
@@ -213,7 +220,7 @@ registerTool({
 registerTool({
   name: "fs.read",
   description: "Read a UTF-8 text file. Reports truncated and the real byte size instead of trimming silently. Ask for numbers when you need to cite or edit exact lines.",
-  schema: { type: "object", properties: { path: { type: "string" }, numbered: { type: "boolean", description: "Prefix every line with its 1-based number" } }, required: ["path"] },
+  schema: { type: "object", properties: { path: { type: "string" }, numbered: { type: "boolean", description: "Prefix every line with its 1-based number" }, start: { type: "number", description: "First line to return, 1-based; omit for the whole file" }, lines: { type: "number", description: "How many lines to return from start" } }, required: ["path"] },
   danger: false,
   handler: (args) => {
     const target = safePath(args.path);
@@ -223,8 +230,23 @@ registerTool({
     // Numbers are opt-in: callers that paste the body into a prompt keep the exact
     // bytes they always got, and callers that cite lines get the numbers they need.
     const numbered = args.numbered === true;
-    const body = numbered ? numberLines(text) : text;
-    return { path: relPath(target), text: body, truncated: size > READ_LIMIT, bytes: size, ...(numbered ? { numbered: true, lines: text.split(/\r?\n/).length } : {}) };
+    const wantsSlice = args.start !== undefined || args.lines !== undefined;
+    if (!wantsSlice) {
+      const body = numbered ? numberLines(text) : text;
+      const totalLines = countLines(text);
+      return { path: relPath(target), text: body, truncated: size > READ_LIMIT, bytes: size, start: 1, returned: totalLines, totalLines, ...(numbered ? { numbered: true } : {}) };
+    }
+    // A slice is normalised to \n and numbered by its place in the file, not by its
+    // place in the answer, so a cited line number still means the same line.
+    const rows = text.split(/\r?\n/);
+    if (rows.length && rows[rows.length - 1] === "") rows.pop();
+    const start = Math.max(1, Math.floor(Number(args.start) || 1));
+    const wanted = args.lines === undefined ? rows.length : Math.max(0, Math.floor(Number(args.lines) || 0));
+    const slice = rows.slice(start - 1, start - 1 + wanted);
+    const body = numbered
+      ? slice.map((row, index) => String(start + index).padStart(String(rows.length).length, " ") + "\t" + row).join("\n")
+      : slice.join("\n");
+    return { path: relPath(target), text: body, truncated: size > READ_LIMIT, bytes: size, start, returned: slice.length, totalLines: rows.length, sliced: true, ...(numbered ? { numbered: true } : {}) };
   },
 });
 
