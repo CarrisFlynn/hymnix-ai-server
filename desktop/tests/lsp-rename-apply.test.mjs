@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applyRangeEdits } from "../src/main/lsp.ts";
+import { applyRangeEdits, planRenameWrites } from "../src/main/lsp.ts";
 
 /** Positions are 1-based; the applier must not care whether it is one line or many. */
 test("a single occurrence is replaced where it sits", () => {
@@ -41,4 +41,40 @@ test("nothing to do is not an error", () => {
   assert.deepEqual(applyRangeEdits("same", []), { text: "same", applied: 0, skipped: [] });
   const beyond = applyRangeEdits("short", [{ line: 99, character: 1, endLine: 99, endCharacter: 2, newText: "x" }]);
   assert.deepEqual(beyond, { text: "short", applied: 0, skipped: [{ line: 99, character: 1, reason: "out_of_range" }] }, "a row past the end is skipped and reported");
+});
+
+test("a plan with a conflict writes nothing by default", () => {
+  const edits = [
+    { file: "a.ts", line: 1, character: 1, endLine: 1, endCharacter: 4, newText: "plus" },
+    { file: "a.ts", line: 9, character: 1, endLine: 9, endCharacter: 2, newText: "x" }, // past the end
+  ];
+  const plan = planRenameWrites([{ file: "a.ts", text: "add(1)\n" }], edits);
+  assert.equal(plan.conflict, true);
+  assert.deepEqual(plan.writes, [], "a half-renamed file is worse than a refused rename");
+  assert.deepEqual(plan.skipped, [{ file: "a.ts", line: 9, character: 1, reason: "out_of_range" }]);
+});
+
+test("the caller can ask for the rows that do fit", () => {
+  const edits = [
+    { file: "a.ts", line: 1, character: 1, endLine: 1, endCharacter: 4, newText: "plus" },
+    { file: "a.ts", line: 9, character: 1, endLine: 9, endCharacter: 2, newText: "x" },
+  ];
+  const plan = planRenameWrites([{ file: "a.ts", text: "add(1)\n" }], edits, { partial: true });
+  assert.equal(plan.conflict, true);
+  assert.deepEqual(plan.writes, [{ file: "a.ts", text: "plus(1)\n" }]);
+  assert.equal(plan.skipped.length, 1, "the row that could not be placed is still reported");
+});
+
+test("a clean plan writes every file it touches", () => {
+  const plan = planRenameWrites(
+    [{ file: "a.ts", text: "add(1)\n" }, { file: "b.ts", text: 'import { add } from "./a";\n' }, { file: "c.ts", text: "untouched\n" }],
+    [
+      { file: "a.ts", line: 1, character: 1, endLine: 1, endCharacter: 4, newText: "plus" },
+      { file: "b.ts", line: 1, character: 10, endLine: 1, endCharacter: 13, newText: "plus" },
+    ],
+  );
+  assert.equal(plan.conflict, false);
+  assert.deepEqual(plan.writes.map((row) => row.file).sort(), ["a.ts", "b.ts"], "the untouched file is not rewritten");
+  assert.equal(plan.writes.find((row) => row.file === "b.ts").text, 'import { plus } from "./a";\n');
+  assert.deepEqual(plan.skipped, []);
 });

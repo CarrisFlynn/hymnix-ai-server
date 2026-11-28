@@ -325,6 +325,32 @@ export function runLspQuery(query: LspQuery, timeoutMs = DEFAULT_TIMEOUT): Promi
  * keeps every earlier offset valid. The file's own line endings are kept because the
  * rows are turned into offsets in the original text rather than rebuilt lines.
  */
+/**
+ * Decide what a rename would write, without touching the disk.
+ *
+ * All or nothing by default: one row the applier cannot place means the plan is not
+ * trustworthy for that file, and a repository half renamed is worse than a rename that
+ * reported a conflict. Callers that know what they are doing can ask for the partial
+ * result explicitly.
+ */
+export function planRenameWrites(
+  contents: Array<{ file: string; text: string }>,
+  edits: Array<{ file: string; line: number; character: number; endLine: number; endCharacter: number; newText: string }>,
+  options: { partial?: boolean } = {},
+): { writes: Array<{ file: string; text: string }>; skipped: Array<{ file: string; line: number; character: number; reason: string }>; conflict: boolean } {
+  const skipped: Array<{ file: string; line: number; character: number; reason: string }> = [];
+  const writes: Array<{ file: string; text: string }> = [];
+  for (const entry of contents) {
+    const rows = edits.filter((edit) => edit.file === entry.file);
+    if (!rows.length) continue;
+    const result = applyRangeEdits(entry.text, rows);
+    for (const row of result.skipped) skipped.push({ file: entry.file, ...row });
+    if (result.applied) writes.push({ file: entry.file, text: result.text });
+  }
+  const conflict = skipped.length > 0;
+  return { writes: conflict && !options.partial ? [] : writes, skipped, conflict };
+}
+
 export function applyRangeEdits(source: string, edits: Array<{ line: number; character: number; endLine: number; endCharacter: number; newText: string }>): { text: string; applied: number; skipped: Array<{ line: number; character: number; reason: string }> } {
   const raw = String(source || "");
   const lineStarts: number[] = [0];

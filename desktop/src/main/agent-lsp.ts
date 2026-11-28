@@ -11,7 +11,7 @@
 import { readFileSync, writeFileSync, renameSync, statSync, unlinkSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import { fail, registerTool, safePath, toolRoot } from "./agent-tools.ts";
-import { applyRangeEdits, runLspQuery } from "./lsp.ts";
+import { planRenameWrites, runLspQuery } from "./lsp.ts";
 
 /** Write one file through a temp file, so a crash cannot leave half a file behind. */
 function writeExact(path: string, text: string): void {
@@ -35,6 +35,7 @@ registerTool({
       line: { type: "number", description: "1-based line of the symbol" },
       character: { type: "number", description: "1-based column of the symbol" },
       newName: { type: "string", description: "The new name" },
+      partial: { type: "boolean", description: "Write the rows that fit when the plan has conflicts (default: write nothing and report)" },
     },
     required: ["file", "line", "character", "newName"],
     additionalProperties: false,
@@ -59,23 +60,27 @@ registerTool({
 
     // Group by file, compute every new body first, then write: nothing on disk changes
     // until every file has been read and edited in memory.
-    const byFile = new Map<string, typeof edits>();
-    for (const edit of edits) {
-      const list = byFile.get(edit.file) || [];
-      list.push(edit);
-      byFile.set(edit.file, list);
-    }
-    const prepared: Array<{ target: string; original: string; updated: string }> = [];
-    const skipped: Array<{ file: string; line: number; character: number; reason: string }> = [];
-    for (const [file, rows] of byFile) {
+    // Read every file first, then decide: a plan with one impossible row writes nothing
+    // unless the caller asked for the partial result.
+    const originals = new Map<string, { target: string; original: string }>();
+    for (const file of Array.from(new Set(edits.map((edit) => edit.file)))) {
       const target = safePath(resolve(root, file));
       if (!statSync(target).isFile()) fail("not_a_file");
-      const original = readFileSync(target, "utf8");
-      const result = applyRangeEdits(original, rows);
-      for (const row of result.skipped) skipped.push({ file, ...row });
-      if (!result.applied) continue;
-      prepared.push({ target, original, updated: result.text });
+      originals.set(file, { target, original: readFileSync(target, "utf8") });
     }
+    const plan = planRenameWrites(
+      Array.from(originals.entries()).map(([file, row]) => ({ file, text: row.original })),
+      edits,
+      { partial: args.partial === true },
+    );
+    if (plan.conflict && args.partial !== true) {
+      return { ok: false, error: "rename_conflict", skipped: plan.skipped, hint: "The language server asked for an edit this tool cannot place; nothing was written. Retry with partial: true to write the rows that do fit." };
+    }
+    const prepared = plan.writes.map((row) => {
+      const source = originals.get(row.file) as { target: string; original: string };
+      return { target: source.target, original: source.original, updated: row.text };
+    });
+    const skipped = plan.skipped;
     const written: Array<{ target: string; original: string }> = [];
     try {
       for (const row of prepared) {
