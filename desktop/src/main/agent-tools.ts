@@ -274,7 +274,7 @@ registerTool({
     if (!edits.length) fail("edits_required");
     if (edits.length > 20) fail("too_many_edits");
     const seen = new Set<string>();
-    const prepared: Array<{ target: string; updated: string; before: number; after: number }> = [];
+    const prepared: Array<{ target: string; original: string; updated: string; before: number; after: number }> = [];
     for (const raw of edits) {
       if (!raw || typeof raw !== "object") fail("invalid_edit");
       const edit = raw as Record<string, unknown>;
@@ -289,9 +289,22 @@ registerTool({
       if (count === 0) fail("find_not_present");
       if (count > 1 && !edit.all) fail("find_not_unique");
       const updated = edit.all ? original.split(find).join(String(edit.replace ?? "")) : original.replace(find, String(edit.replace ?? ""));
-      prepared.push({ target, updated, before: Buffer.byteLength(original), after: Buffer.byteLength(updated) });
+      prepared.push({ target, original, updated, before: Buffer.byteLength(original), after: Buffer.byteLength(updated) });
     }
-    for (const row of prepared) writeExact(row.target, row.updated);
+    // A patch is one change. If a write fails after another already landed, put the
+    // written ones back rather than leaving half a patch on disk.
+    const written: Array<{ target: string; original: string }> = [];
+    try {
+      for (const row of prepared) {
+        writeExact(row.target, row.updated);
+        written.push({ target: row.target, original: row.original });
+      }
+    } catch {
+      for (const row of written.reverse()) {
+        try { writeExact(row.target, row.original); } catch { /* best effort on the way back */ }
+      }
+      fail("write_failed");
+    }
     return { applied: prepared.map((row) => ({ path: relPath(row.target), before: row.before, after: row.after })) };
   },
 });
