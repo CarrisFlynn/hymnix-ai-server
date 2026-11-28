@@ -5,6 +5,7 @@ import { runProgram } from "./run-code.ts";
 import { extractTar } from "./tar.ts";
 import { callLocalTool, configureTools, hasLocalTool, isDangerousTool, listToolDefs } from "./agent-tools.ts";
 // Registers shell.run, term.* and web.fetch alongside the file tools.
+import { decodeConsole } from "./agent-shell.ts";
 import "./agent-shell.ts";
 // Registers test.run.
 import "./test-runner.ts";
@@ -506,8 +507,8 @@ function registerTerminalIpc(): void {
       jobCenter.append(jobId, stream, chunk);
       if (!event.sender.isDestroyed()) event.sender.send(terminalChannels.output, { id: requestId, stream, text: chunk });
     };
-    child.stdout?.on("data", (data: Buffer) => send("stdout", data.toString()));
-    child.stderr?.on("data", (data: Buffer) => send("stderr", data.toString()));
+    child.stdout?.on("data", (data: Buffer) => send("stdout", decodeConsole(data)));
+    child.stderr?.on("data", (data: Buffer) => send("stderr", decodeConsole(data)));
     child.once("error", (error: Error) => { terminalProcesses.delete(requestId); terminalJobs.delete(requestId); jobCenter.finish(jobId, "failed", null, error.message); if (!event.sender.isDestroyed()) event.sender.send(terminalChannels.complete, { id: requestId, code: null, signal: null, error: { code: "spawn_failed", message: error.message } }); });
     child.once("exit", (code: number | null) => { terminalProcesses.delete(requestId); terminalJobs.delete(requestId); jobCenter.finish(jobId, code === 0 ? "done" : "failed", code); if (!event.sender.isDestroyed()) event.sender.send(terminalChannels.complete, { id: requestId, code, signal: null }); });
     return { id: requestId };
@@ -761,8 +762,9 @@ function registerJobsIpc(): void {
     const child = spawn(shellExe, shellArgs, { cwd, windowsHide: true, windowsVerbatimArguments: process.platform === "win32", env: { ...process.env } });
     terminalProcesses.set(job.id, child);
     jobCenter.attachKill(job.id, () => killProcessTree(child));
-    child.stdout?.on("data", (data: Buffer) => jobCenter.append(job.id, "stdout", data.toString()));
-    child.stderr?.on("data", (data: Buffer) => jobCenter.append(job.id, "stderr", data.toString()));
+    // The console writes the system code page (GBK on a Chinese Windows), not UTF-8.
+    child.stdout?.on("data", (data: Buffer) => jobCenter.append(job.id, "stdout", decodeConsole(data)));
+    child.stderr?.on("data", (data: Buffer) => jobCenter.append(job.id, "stderr", decodeConsole(data)));
     child.once("error", (error: Error) => { terminalProcesses.delete(job.id); jobCenter.finish(job.id, "failed", null, error.message); });
     child.once("exit", (code: number | null) => { terminalProcesses.delete(job.id); jobCenter.finish(job.id, code === 0 ? "done" : "failed", code); });
     return { ok: true, job };
