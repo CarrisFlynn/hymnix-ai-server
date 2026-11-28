@@ -16,6 +16,7 @@ import {existsSync,realpathSync,statfsSync,statSync,readdirSync,readFileSync,wri
 import {spawn,execFile,ChildProcess} from "node:child_process";
 import os from "node:os";
 import {readPullStream} from "./pull-stream";
+import {ContextCache,fetchContextLength} from "./model-context.ts";
 import {listProviderModels,normalizeKind,probeProvider,streamProvider,type ProviderKind} from "./providers";
 import {TerminalBridge} from "./terminal-bridge";
 import {JobCenter} from "./job-center";
@@ -1164,7 +1165,20 @@ function registerPluginsIpc(): void {
   });
 }
 const activePulls = new Map<number, { id: string; controller: AbortController }>();
+/** Windows do not change while the app runs; one local request per model is enough. */
+const modelContexts = new ContextCache();
 function registerModelIpc(): void {
+  // How large a model's window is, so context folding uses the real number.
+  ipcMain.handle("models:context", async (event, raw: unknown) => {
+    assertSender(event);
+    const model = String((raw && typeof raw === "object" ? (raw as Record<string, unknown>).model : "") || "").trim().slice(0, 200);
+    if (!model) return { ok: false, error: "model_required" };
+    const cached = modelContexts.get(model);
+    if (cached) return cached;
+    const row = await fetchContextLength(ollamaBase(), model, { timeoutMs: 5000 });
+    modelContexts.set(model, row);
+    return row;
+  });
   ipcMain.on("models:pull-cancel", (event, id: unknown) => {
     assertSender(event);
     const current = activePulls.get(event.sender.id);

@@ -22,6 +22,7 @@ import { activeStep, applyTodos, attachEvidence, createPlan, formatDuration as f
 import { PLAN_STORE_KEY, clearPlans, forgetPlan, loadPlan, savePlan } from "./lib/plan-store.js";
 import { automationRunDecision, automationRunLabel, recentRuns } from "./lib/automation-run.js";
 import { buildWire, compactConversation } from "./lib/compaction.js";
+import { CONTEXT_BUDGET_TOKENS, contextBudgetFor } from "./lib/context-window.js";
 import { activeJobCount, filterJobs, findJob, formatElapsed, jobElapsed, jobForModel, jobStatusLabel, mergeJob, sortJobs, summarizeJob, tailOutput } from "./lib/jobs.js";
 import { buildSchedulePatch, isEmptyPatch, scheduleForModel, summarizeTask } from "./lib/schedule-view.js";
 import { allSkipped, buildAnswers, normalizeQuestions, type AskQuestion } from "./lib/ask.js";
@@ -2048,7 +2049,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
         const previous = current.find((item) => item.id === currentSessionId);
         const record: LocalChatSession = {
           id: currentSessionId, name: title, createdAt: previous?.createdAt || now, updatedAt: now,
-          count: messages.length, model, draft, messages, pinned: previous?.pinned || false,
+          count: messages.length, model: model || previous?.model || "", draft, messages, pinned: previous?.pinned || false,
         };
         // Keep the row where it is while the user types or reopens it; only a new
         // message (count went up) moves the conversation to the top.
@@ -2066,9 +2067,51 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
   // older turns become one summary card so the thread survives. The fold is
   // idempotent, so this may run on every change; it never touches a conversation
   // mid-answer, and never while a message is being edited (indices would shift).
+  // The fold budget comes from the model's real window when the local server can
+  // report one; until it answers (or when it cannot) the conservative default holds.
+  const [contextBudget, setContextBudget] = useState(CONTEXT_BUDGET_TOKENS);
+  const [contextKnown, setContextKnown] = useState(false);
+  const contextModelRef = useRef("");
+  /** One answer per model, so switching back does not ask again. */
+  const contextBudgetsRef = useRef(new Map<string, number>());
   useEffect(() => {
+    const target = (model || (savedSessions.find((item) => item.id === currentSessionId)?.model || "")).trim();
+    if (!target) {
+      contextModelRef.current = "";
+      setContextBudget(CONTEXT_BUDGET_TOKENS);
+      setContextKnown(true);
+      return;
+    }
+    if (contextModelRef.current === target) return;
+    const remembered = contextBudgetsRef.current.get(target);
+    if (remembered) {
+      contextModelRef.current = target;
+      setContextBudget(remembered);
+      setContextKnown(true);
+      return;
+    }
+    contextModelRef.current = target;
+    setContextKnown(false);
+    let live = true;
+    void window.hymnix.models.context(target).then((row) => {
+      if (!live) return;
+      const budget = contextBudgetFor(row && row.ok ? row.contextLength : 0);
+      contextBudgetsRef.current.set(target, budget);
+      setContextBudget(budget);
+      setContextKnown(true);
+    }).catch(() => {
+      if (!live) return;
+      setContextBudget(CONTEXT_BUDGET_TOKENS);
+      setContextKnown(true);
+    });
+    return () => { live = false; };
+  }, [model, currentSessionId, savedSessions]);
+
+  useEffect(() => {
+    if (!contextKnown) return;
     if (chatBusy || requestRef.current || editingMessageIndex != null) return;
     const trimmed = compactConversation(messages, {
+      budget: contextBudget,
       format: (info) => {
         const lines = [t("Earlier context (folded to stay inside the model window)")];
         if (info.previous) lines.push("", info.previous);
@@ -2082,7 +2125,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     });
     if (!trimmed.folded) return;
     setMessages(trimmed.messages);
-  }, [messages, chatBusy, editingMessageIndex]);
+  }, [messages, chatBusy, editingMessageIndex, contextBudget, contextKnown]);
   // No DOM rewriting: every string goes through t()/tf(), which keeps React and
   // the language switch in agreement (the old MutationObserver could not undo).
 
@@ -2139,7 +2182,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     const current = savedSessions.find((item) => item.id === currentSessionId);
     const now = new Date().toISOString();
     const title = sessionName === "New chat" || sessionName === "Untitled session" ? conversationTitle(messages, t("New chat")) : sessionName;
-    const record: LocalChatSession = { id: currentSessionId, name: title, createdAt: current?.createdAt || now, updatedAt: now, movedAt: current ? (messages.length > (current.count || 0) ? now : (current.movedAt || current.createdAt)) : now, count: messages.length, model, draft, messages, pinned: current?.pinned || false };
+    const record: LocalChatSession = { id: currentSessionId, name: title, createdAt: current?.createdAt || now, updatedAt: now, movedAt: current ? (messages.length > (current.count || 0) ? now : (current.movedAt || current.createdAt)) : now, count: messages.length, model: model || current?.model || "", draft, messages, pinned: current?.pinned || false };
     const next = savedSessions.some((item) => item.id === currentSessionId)
       ? savedSessions.map((item) => (item.id === currentSessionId ? record : item))
       : [record, ...savedSessions].slice(0, 200);
@@ -3190,6 +3233,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
         <div className="panel-row"><span>{t("Model")}</span><strong>{modelTitle}</strong></div>
         <div className="panel-row"><span>{t("Reasoning")}</span><strong>{effortLevel.label}</strong></div>
         <div className="panel-row"><span>{t("Estimated tokens")}</span><strong>~{totalTokens}</strong></div>
+<div className="panel-row"><span>{t("Context budget")}</span><strong>~{contextBudget}</strong></div>
         <div className="panel-actions"><button type="button" className="btn" onClick={() => void chooseWorkspace()}>{t("Choose folder")}</button><button type="button" className="btn ghost" onClick={exportChat}>{t("Export chat")}</button></div>
       </div>
       <div className="panel-card">

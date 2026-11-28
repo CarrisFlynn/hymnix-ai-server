@@ -505,6 +505,8 @@ export type ModelsApi = {
   remove: (model: string) => Promise<Record<string, unknown>>;
   start: (model: string) => Promise<Record<string, unknown>>;
   stop: (model: string) => Promise<Record<string, unknown>>;
+  /** The model's real context window, so a conversation is folded at the right size. */
+  context: (model: string) => Promise<{ ok: boolean; model?: string; contextLength?: number; error?: string; message?: string }>;
 };
 
 export type SystemStats = { gpu: number | null; vramUsed: number | null; vramTotal: number | null; ramUsed: number; ramTotal: number; ai: number | null };

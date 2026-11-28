@@ -71,6 +71,7 @@ const api: DesktopApi & { adminHistory: (adminKey: string, query?: AdminHistoryQ
     disconnect: (ip: string) => ipcRenderer.invoke("network:disconnect", ip),
   } as NetworkApi,
   models: {
+    context: (model: string) => ipcRenderer.invoke("models:context", { model }),
     async pullStream({ requestId, model, onProgress }) {
       const listener = (_event: Electron.IpcRendererEvent, id: string, progress: import("../shared/protocol").PullProgress) => {
         if (id === requestId) onProgress(progress);
