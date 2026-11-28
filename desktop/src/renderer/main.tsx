@@ -3276,9 +3276,10 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
             <i className="subagent-dot" data-state={job.status === "running" ? "running" : job.status === "failed" ? "failed" : "idle"} aria-hidden="true" />
             <div className="subagent-main">
               <strong>{job.title || job.command || job.id}</strong>
-              <small>{t(job.status === "running" ? "Running" : job.status === "failed" ? "Failed" : "Done")} · {formatDuration(Math.max(0, ((job.finishedAt || Date.now()) - job.startedAt) / 1000))}</small>
+              <small>{t(jobStatusLabel(job.status))} · {formatDuration(Math.max(0, ((job.finishedAt || Date.now()) - job.startedAt) / 1000))}</small>
               {job.error && <p className="subagent-error">{job.error}</p>}
             </div>
+            {job.status === "running" && <button type="button" className="link-button" onClick={() => void stopJob(job.id)}>{t("Cancel")}</button>}
           </li>)}</ul>}
     </section>;
   }
