@@ -605,6 +605,25 @@ function App() {
   // A named agent is "running" only while its send is in flight; the panel shows
   // that count the way DSH's subagent section does.
   const [subagentRunning, setSubagentRunning] = useState<string[]>([]);
+  // Each section can be folded away; the panel is long once jobs and agents pile up.
+  const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>(() => {
+    try {
+      const raw = localStorage.getItem("hymnix.panel.collapsed.v1");
+      const parsed = raw ? JSON.parse(raw) : null;
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, boolean> : {};
+    } catch { return {}; }
+  });
+  function sectionFold(key: string) {
+    const isCollapsed = Boolean(collapsedSections[key]);
+    return <button type="button" className="link-button section-fold" aria-expanded={!isCollapsed} aria-label={t(isCollapsed ? "Expand section" : "Collapse section")} onClick={() => toggleSection(key)}>{isCollapsed ? "▸" : "▾"}</button>;
+  }
+  function toggleSection(key: string): void {
+    setCollapsedSections((current) => {
+      const next = { ...current, [key]: !current[key] };
+      try { localStorage.setItem("hymnix.panel.collapsed.v1", JSON.stringify(next)); } catch { /* private mode */ }
+      return next;
+    });
+  }
   const [subagentsExpanded, setSubagentsExpanded] = useState(() => { try { return localStorage.getItem("hymnix.panel.subagents.v1") === "1"; } catch { return false; } });
   const [sessionPanelOpen, setSessionPanelOpen] = useState(false);
   const [panelOrder, setPanelOrder] = useState<string[]>(() => {
@@ -3290,7 +3309,8 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
   function renderJobsSection() {
     const active = sortJobs(jobs).slice(0, 4);
     return <section className="session-section">
-      <h4><button type="button" className="section-grip" draggable aria-label={t("Drag to reorder")} title={t("Drag to reorder")} onDragStart={() => { draggingRef.current = "jobs"; setDraggingSection("jobs"); }} onDragEnd={() => setDraggingSection(null)} onKeyDown={(event) => { if (event.key === "ArrowUp") { event.preventDefault(); moveSectionBy("jobs", -1); } else if (event.key === "ArrowDown") { event.preventDefault(); moveSectionBy("jobs", 1); } }}>⠿</button>{t("Jobs")}</h4>
+      <h4><button type="button" className="section-grip" draggable aria-label={t("Drag to reorder")} title={t("Drag to reorder")} onDragStart={() => { draggingRef.current = "jobs"; setDraggingSection("jobs"); }} onDragEnd={() => setDraggingSection(null)} onKeyDown={(event) => { if (event.key === "ArrowUp") { event.preventDefault(); moveSectionBy("jobs", -1); } else if (event.key === "ArrowDown") { event.preventDefault(); moveSectionBy("jobs", 1); } }}>⠿</button>{t("Jobs")}{sectionFold("jobs")}</h4>
+      {!collapsedSections["jobs"] && <>
       {active.length === 0
         ? <p className="panel-note">{t("No jobs running.")}</p>
         : <ul className="subagent-list">{active.map((job) => <li key={job.id} className="subagent-row" data-state={job.status}>
@@ -3302,7 +3322,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
             </div>
             {job.status === "running" && <button type="button" className="link-button" onClick={() => void stopJob(job.id)}>{t("Cancel")}</button>}
             <button type="button" className="link-button" onClick={() => { setJobSelected(job.id); setActive("Jobs"); }}>{t("View output")}</button>
-          </li>)}</ul>}
+          </li>)}</ul>}</>}
     </section>;
   }
 
@@ -3325,8 +3345,9 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     });
     const visible = subagentsExpanded ? folded : folded.slice(0, 5);
     return <section className="session-section">
-      <div className="subagents-head"><h4><button type="button" className="section-grip" draggable aria-label={t("Drag to reorder")} title={t("Drag to reorder")} onDragStart={() => { draggingRef.current = "subagents"; setDraggingSection("subagents"); }} onDragEnd={() => setDraggingSection(null)} onKeyDown={(event) => { if (event.key === "ArrowUp") { event.preventDefault(); moveSectionBy("subagents", -1); } else if (event.key === "ArrowDown") { event.preventDefault(); moveSectionBy("subagents", 1); } }}>⠿</button>{t("Subagents")}</h4>
+      <div className="subagents-head"><h4><button type="button" className="section-grip" draggable aria-label={t("Drag to reorder")} title={t("Drag to reorder")} onDragStart={() => { draggingRef.current = "subagents"; setDraggingSection("subagents"); }} onDragEnd={() => setDraggingSection(null)} onKeyDown={(event) => { if (event.key === "ArrowUp") { event.preventDefault(); moveSectionBy("subagents", -1); } else if (event.key === "ArrowDown") { event.preventDefault(); moveSectionBy("subagents", 1); } }}>⠿</button>{t("Subagents")}{sectionFold("subagents")}</h4>
         <span className="subagents-indicator">{tf("{count} running", { count: String(subagentRunning.length) })}</span></div>
+      {!collapsedSections["subagents"] && <>
       {rows.length === 0
         ? <p className="panel-note">{t("No subagents in this conversation.")}</p>
         : <ul className="subagent-list">{visible.map((row) => {
@@ -3348,6 +3369,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
       {rows.length > 5 && <button type="button" className="link-button" onClick={() => setSubagentsExpanded((value) => { const next = !value; try { localStorage.setItem("hymnix.panel.subagents.v1", next ? "1" : "0"); } catch { /* private mode */ } return next; })}>
         {subagentsExpanded ? t("Show less") : tf("Show the other {count}", { count: String(rows.length - 5) })}
       </button>}
+      </>}
     </section>;
   }
   const contextPanel = <div className="tab-panel">
@@ -3527,10 +3549,12 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
             onDragOver={(event) => event.preventDefault()}
             onDrop={() => { moveSection(draggingRef.current || draggingSection, key); draggingRef.current = null; setDraggingSection(null); }}>
             {key === "environment" && <section className="session-section">
-              <h4><button type="button" className="section-grip" draggable aria-label={t("Drag to reorder")} title={t("Drag to reorder")} onDragStart={() => { draggingRef.current = "environment"; setDraggingSection("environment"); }} onDragEnd={() => setDraggingSection(null)} onKeyDown={(event) => { if (event.key === "ArrowUp") { event.preventDefault(); moveSectionBy("environment", -1); } else if (event.key === "ArrowDown") { event.preventDefault(); moveSectionBy("environment", 1); } }}>⠿</button>{t("Environment")}</h4>
+              <h4><button type="button" className="section-grip" draggable aria-label={t("Drag to reorder")} title={t("Drag to reorder")} onDragStart={() => { draggingRef.current = "environment"; setDraggingSection("environment"); }} onDragEnd={() => setDraggingSection(null)} onKeyDown={(event) => { if (event.key === "ArrowUp") { event.preventDefault(); moveSectionBy("environment", -1); } else if (event.key === "ArrowDown") { event.preventDefault(); moveSectionBy("environment", 1); } }}>⠿</button>{t("Environment")}{sectionFold("environment")}</h4>
+              {!collapsedSections["environment"] && <>
               <div className="panel-row"><span>{t("Working folder")}</span><strong>{filesRoot || t("No workspace selected")}</strong></div>
               <div className="panel-row"><span>{t("Model")}</span><strong>{modelTitle}</strong></div>
               <div className="panel-row"><span>{t("Conversation mode")}</span><strong>{composerMode === "code" ? t("Code") : t("Chat")}</strong></div>
+              </>}
             </section>}
             {key === "subagents" && renderSubagentsSection()}
             {key === "jobs" && renderJobsSection()}
