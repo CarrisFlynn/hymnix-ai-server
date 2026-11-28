@@ -178,7 +178,12 @@ async function readFailure(response: Response, fallback: string): Promise<Error>
   const nested = root.error && typeof root.error === "object" ? (root.error as Record<string, unknown>) : root;
   const message = typeof nested.message === "string" && nested.message ? nested.message : fallback;
   const code = typeof nested.code === "string" ? nested.code : typeof nested.type === "string" ? nested.type : undefined;
-  return new Error(JSON.stringify({ status: response.status, code, message }));
+  // A 429 usually says how long to wait; the retry policy should honour it instead
+  // of guessing with its own backoff.
+  const header = response.headers.get("retry-after") || "";
+  const seconds = Number(header.trim());
+  const retryAfter = Number.isFinite(seconds) && seconds >= 0 && seconds <= 3600 ? seconds : undefined;
+  return new Error(JSON.stringify({ status: response.status, code, message, ...(retryAfter !== undefined ? { retryAfter } : {}) }));
 }
 
 function authHeaders(config: ProviderConfig, mode: "bearer" | "anthropic"): Record<string, string> {

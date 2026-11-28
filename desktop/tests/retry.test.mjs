@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { RETRY_BASE_MS, RETRY_MAX, retryPlan, shouldRetryStream, wait } from "../src/renderer/lib/retry.js";
+import { RETRY_BASE_MS, RETRY_MAX, retryAfterFromError, retryPlan, shouldRetryStream, wait } from "../src/renderer/lib/retry.js";
 
 test("a rate-limited call is tried again, with a longer pause each time", () => {
   const first = retryPlan({ error: '{"code":"provider_http_429","message":"too many requests"}', attempt: 0 });
@@ -53,4 +53,20 @@ test("a stream that already painted something is never replayed", () => {
   assert.equal(shouldRetryStream({ error: "HTTP 429", attempt: 0, produced: false }).retry, true, "nothing shown yet: worth another try");
   assert.equal(shouldRetryStream({ error: "HTTP 429", attempt: 5, produced: false }).reason, "attempts_exhausted");
   assert.equal(shouldRetryStream({ error: "HTTP 401", attempt: 0 }).retry, false);
+});
+
+test("the server's own wait is read from the error and used instead of a guess", () => {
+  const error = JSON.stringify({ status: 429, message: "slow down", retryAfter: 2 });
+  assert.equal(retryAfterFromError(error), 2000);
+  assert.equal(retryAfterFromError(new Error(error)), 2000);
+  assert.equal(retryAfterFromError("HTTP 429"), 0);
+  assert.equal(retryAfterFromError('{"retryAfter":"soon"}'), 0);
+
+  const plan = retryPlan({ error, attempt: 0 });
+  assert.deepEqual(plan, { retry: true, delayMs: 2000, reason: "server_retry_after" });
+  const explicit = retryPlan({ error: "HTTP 503", attempt: 0, retryAfterMs: 700 });
+  assert.equal(explicit.delayMs, 700);
+  assert.equal(explicit.reason, "server_retry_after");
+  const capped = retryPlan({ error: '{"retryAfter":3600}', attempt: 0 });
+  assert.equal(capped.delayMs, 4000 * 4, "an hour-long advice does not freeze the turn");
 });

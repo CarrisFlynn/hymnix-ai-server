@@ -20,6 +20,16 @@ const RETRYABLE_TEXT = /(timeout|timed out|econnreset|econnrefused|econnaborted|
 /** A rejected request is a decision, not a hiccup. */
 const FINAL_STATUS = /(?:HTTP|status|code)[\s"':=_-]*(400|401|403|404|413|422)\b/i;
 
+/** The server's own wait, in milliseconds, when the error carries one. */
+export function retryAfterFromError(error) {
+  const text = error instanceof Error ? error.message : String(error || "");
+  const match = /"retryAfter"\s*:\s*(\d+(?:\.\d+)?)/i.exec(text);
+  if (!match) return 0;
+  const seconds = Number(match[1]);
+  if (!Number.isFinite(seconds) || seconds <= 0) return 0;
+  return Math.min(30_000, Math.round(seconds * 1000));
+}
+
 /** One retry decision: retry now after delayMs, or give up. */
 export function retryPlan(input = {}) {
   const error = input.error instanceof Error ? input.error.message : String(input.error || "");
@@ -29,12 +39,16 @@ export function retryPlan(input = {}) {
   const maxRetries = rawRetries === undefined || rawRetries === null || rawRetries === "" ? RETRY_MAX : Math.max(0, Math.floor(Number(rawRetries) || 0));
   const baseDelay = Math.max(1, Math.floor(Number(input.baseDelayMs) || RETRY_BASE_MS));
   const cap = Math.max(baseDelay, Math.floor(Number(input.capMs) || RETRY_CAP_MS));
+  const suggested = retryAfterFromError(error) || Math.max(0, Number(input.retryAfterMs) || 0);
   if (attempt >= maxRetries) return { retry: false, delayMs: 0, reason: "attempts_exhausted" };
-  if (!error.trim()) return { retry: false, delayMs: 0, reason: "no_error" };
+  if (!error.trim() && !suggested) return { retry: false, delayMs: 0, reason: "no_error" };
   if (FINAL_STATUS.test(error)) return { retry: false, delayMs: 0, reason: "rejected" };
-  if (!RETRYABLE_STATUS.test(error) && !RETRYABLE_TEXT.test(error)) return { retry: false, delayMs: 0, reason: "not_transient" };
-  const delayMs = Math.min(cap, baseDelay * Math.pow(2, attempt));
-  return { retry: true, delayMs, reason: "transient" };
+  // "Wait this long" from the server is itself the signal that it is worth retrying.
+  if (!suggested && !RETRYABLE_STATUS.test(error) && !RETRYABLE_TEXT.test(error)) {
+    return { retry: false, delayMs: 0, reason: "not_transient" };
+  }
+  const delayMs = suggested > 0 ? Math.min(suggested, cap * 4) : Math.min(cap, baseDelay * Math.pow(2, attempt));
+  return { retry: true, delayMs, reason: suggested > 0 ? "server_retry_after" : "transient" };
 }
 
 /**
