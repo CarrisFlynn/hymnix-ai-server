@@ -99,15 +99,17 @@
 
 ## 四、没做的 / 已知差距（诚实清单）
 
-1. **`code.*` 仍是文本扫描**（正则，无类型推导、不解析 import、会误报同名符号），对外必须叫「符号导航」。**`lsp` 已补齐**（自带 typescript-language-server，支持 definition/references/symbols），`code.*` 现在是它的降级路径。
-2. **子代理不是独立子会话**：DSH 里每个子代理是独立 Session，可切换、可并发；我们的详情只是面板内的历史 + 输入框。
-3. **多代理控制已补齐**：`agent.send` 改为不阻塞、`agent.wait` 带超时、`agent.interrupt` 会真的 abort 主进程里的 fetch（`gateway:complete-cancel`）。仍缺的是 DSH 那种**跨会话** `send_message`。
-4. **没有 cron / RRULE**：自动化只有 at/every/daily/weekly。
+> 本节在夜间第 40 轮按现状修订过：凡标「已补齐」的，日志里都有对应轮次与探针/测试；没标的仍然没做。
+
+1. **`code.*` 仍是文本扫描**（正则，无类型推导、不解析 import、会误报同名符号），对外必须叫「符号导航」。**`lsp` 已补齐**（自带 typescript-language-server：definition/references/symbols，第 28–29 轮又补了 **rename 计划**），`code.*` 现在是它的降级路径。
+2. **子代理仍不是独立子会话**：DSH 里每个子代理是独立 Session，可切换、可并发；我们的详情只是面板内的历史 + 输入框（第 14 轮补了 `agent.fanout` 一次并发派发，但会话模型没变）。
+3. **多代理控制已补齐**（第 14–16 轮）：`agent.send` 不阻塞、`agent.wait` 一个 deadline、`agent.interrupt` 真 abort、`agent.fanout` 有界并发窗口、失败退避重试并尊重 `Retry-After`。仍缺 DSH 那种**跨会话** `send_message`。
+4. **没有 cron / RRULE**：自动化只有 at/every/daily/weekly（第 3 轮补了每次执行的历史，规则没变）。
 5. **插件沙箱仍是黑名单**：R10 建议改成白名单驱动的 AST 校验，属架构级重构，未做。
-6. **审批还没统一策略**：DSH 是 per-session ask/never + fail-closed；我们还是网关 TTL + 渲染层 always-allow。
-7. **会话不是事件日志**：DSH 用 append-only `SessionEvent` + 迁移链；Hymnix 是 JSONL 列表管理。
-8. **没有 OTEL 导出、MCP resources、apply_patch 的 diff 格式**（`ask_user_question`、`worktree.*`、`read_image`、`lsp`、`run_code` 已于 1.4.2 后补齐）。`code.*` 仍是正则扫描，留着当无语言服务器时的降级；对外导航能力已由 `lsp` 承担。
-9. **面板仍缺**：分区拖拽占位提示、悬停卡片（PanelDetails 那种浮层）、任务分区的取消按钮。
+6. **审批还没统一策略**：DSH 是 per-session ask/never + fail-closed；我们还是网关 TTL + 渲染层 always-allow（第 11 轮补了审批抽屉里的 diff 预览，策略没变）。
+7. **会话不是事件日志**：DSH 用 append-only `SessionEvent` + 迁移链；Hymnix 是 JSONL 列表管理（第 12 轮补了「重开上次会话 + 标注被中断的回复」，仍是快照不是重放）。
+8. **没有 OTEL 导出、MCP resources、apply_patch 的 diff 格式**。
+9. **面板仍缺**：分区拖拽占位提示、悬停卡片（PanelDetails 那种浮层）。~~任务分区的取消按钮~~（第 20 轮已补）、~~面板内滚动与折叠记忆~~（第 30、33 轮已补）、~~任务行查看输出~~（第 21 轮已补）。
 
 ---
 
@@ -117,66 +119,22 @@
 把 subagent 从「面板里的历史」升级为独立会话：有自己的标签/入口、可切回主会话、运行中可看输出。参照 `DSH/packages/client/ui-subagent` 的 `SubagentCatalog` + `SubagentHeaderLineage`。
 
 ### 5.2 P1：对齐 DSH 的会话面板细节
-- 分区拖拽时的落点指示
-- 行悬停浮层（`PanelDetails`）
-- 任务分区的取消/查看操作
-- 面板内滚动与折叠记忆
+- 分区拖拽时的落点指示（未做）
+- 行悬停浮层（`PanelDetails`，未做）
+- ~~任务分区的取消/查看操作~~（已做，见 §四 第 9 条）
+- ~~面板内滚动与折叠记忆~~（已做：滚动位置、分区折叠、子智能体展开状态）
 
 ### 5.3 P1：真 LSP
-接 `typescript-language-server` / `pyright`，替换 `code.*` 的文本扫描；保留扫描作为无 LSP 时的降级。
+已接 `typescript-language-server`（definition / references / symbols / rename 计划）；`code.*` 作为无语言服务器时的降级保留。**未做**：pyright、一键应用 rename 的编辑。
 
 ### 5.4 P2：多代理控制
-`agent.send` 改异步 + `agent.wait` + `agent.interrupt`，支持并行子任务；注意并发与取消的真实性，不要做假等待。
+已做（见 §四 第 3 条）。**未做**：跨会话的 `send_message`、重试抖动的随机化。
 
 ### 5.5 P2：架构类（与 DSH 差距的根）
-事件化会话、可替换 capability seam、压缩 seam、统一审批策略、插件沙箱白名单化。
+事件化会话、可替换 capability seam、压缩 seam、统一审批策略、插件沙箱白名单化。其中**压缩**已有确定性折叠版（第 5–6 轮），不是模型摘要。
 
 ---
 
-> **1.4.2 之后新增的二十一个工具**（都在本机验证过，未发布）：`job.start/list/output/kill`、`schedule.list/create/update/remove`、`web.search`、`ask_user_question`、`present`。模型可见工具从 13 个增到 24 个（网关另提供 19 个）。
->
-> `web.search` 在主进程实现，**不依赖 Python 网关**。实测：DuckDuckGo 在本网络不可达；Bing 的 HTML 页对脚本请求返回无关结果，因此走 `format=rss`；Baidu 作为兜底。每个来源都要过相关性闸门，答不相关就报 `no_relevant_results`，不许把垃圾当答案。
-
-> **真 LSP 已可用（`lsp` 工具）**
-> `src/main/lsp.ts` 起 `typescript-language-server`，支持 `definition` / `references` / `symbols`。实测：`symbols` 返回 `dedupe@106`、`hit@109` 这类带名字与行号的条目；`definition` 从 `searchStart` 调用点直达 `src/main/main.ts:1:10`。
-> **为什么单独打包**：应用自己用 `typescript@7`（原生 Go 版 tsgo），它**不再提供** `typescript-language-server` 所需的 `tsserver`。两者装在一起时 LSP 握手成功但每个查询都返回空。所以语言服务器放在仓库根 `lsp-server/`，钉 `typescript@5.6.3` + `typescript-language-server@6.1.0`，自带 `node_modules`，由 `extraResources` 拷到 `resources/lsp-server/`。
-> **代价：约 25 MB**（typescript 5 解包后约 22 MB）。装包前必须先 `cd lsp-server && pnpm install --prod --ignore-workspace`（`--ignore-workspace` 不能省，否则会被当成 desktop 工作区的安装，把 devDependencies 剪掉）。
-> **第七轮审计（2026-11-27 10:27）指出的 4 个 P1 已全部关闭**
-> ① LSP 帧解析改为按 **Buffer 字节**切分（原来拿 JS 字符串长度比 `Content-Length`，中文符号名必超时）；② `lsp` 增加 `resolveInside` 包含校验，绝对路径与 `../` 一律 `out_of_scope`；③ `worktree.create` 的 `from` 拒绝前导 `-` 并加 `--end-of-options`；④ `__hymnixDev.runTool` 只在 `__DEV_BUILD__` 为真时安装，**生产包里没有**（`vite build` 后 grep 确认）。
-> 验证方式改了口径：LSP 现在用**中文文件名 + 中文符号名**（`中文示例.ts` / `计算总数`）活体验证，不再只用 ASCII。
-> **第八轮审计（2026-11-27 11:55）的 7 个 P1 + 19 个 P2 已全部处理**
-> ① `fs.edit`/`patch.apply` 完整读 + 字节写，行尾不再被改写（380 KB LF 文件进出不变）；② 网关沙箱根改为**用户工作区**（`HYMNIX_WORKSPACE` + `POST /admin/workspace`，桌面在就绪与选目录时推送）；③④⑤ `patch.apply`/`web.fetch`/插件工具的分类已修正（门禁测试会拦住下一例）；⑥ 写类工具参数上限 8 KB → 1 MB，审批带 `args_meta`、抽屉明说「仅显示前 512 字符」；⑦ `lsp` 拒绝目录并包住异常，主进程补 `uncaughtException` 兜底。
-> P2 逐条：`agent.send` 描述纠正、`agent.wait` 改共享 deadline、`run_code` 的 `tools.call` 返回对象、`job.start` 审批给完整命令、本地审批 TTL 与页脚对齐 55 秒、WebP 校验 offset 8、第 5 张图丢弃并告知、`read_image`/`fs.read` 截断标记、`code.*` 不再切 JSON、`__hymnixDev` 整对象仅 DEV 构建挂载、`agent.spawn` 补 `parent`、折叠箭头真正生效、原型键改用 own-property、目标续跑提示跟随界面语言、周几分隔符本地化、`shell.run`/`term` 按控制台代码页解码。
-> **新增门禁**：`tests/agent-gates.test.mjs`（4 项）——每个已广告工具在默认策略下必须可用、编辑大文件保持大小与行尾、`fs.read` 截断必须有标记。它上线当天就抓出审计也没列的 `term.read`/`term.list`。
-> **注意**：`pnpm build` 现在不含 `__hymnixDev`，探针与视觉基线需要 `pnpm build:dev`（`pnpm visual` 已自动先建开发版）。
-> **终端：真 PTY + 自带 agent（1.4.3 之后）**
-> 终端页外观不变，只有 COMMAND / TERMINAL 两个标签。TERMINAL 是真 PTY（`node-pty` 1.1 自带 ConPTY 预编译，无需编译），启动器探测得出：`Hymnix Agent`、PowerShell、Claude Code、Codex、Gemini、Ollama、Git Bash。
-> **`Hymnix Agent` 是本应用的内核在 CLI 形态**：`cli/agent-cli.mjs` 自己不做工具与 provider 逻辑，全部通过 `src/main/agent-bridge.ts` 的**回环桥**（每次启动随机令牌）调用主进程；危险工具在终端里问 **y/N**，对标 Claude。
-> **坑（已修）**：PTY 里不能用 `electron.exe + ELECTRON_RUN_AS_NODE` 跑脚本——ConPTY 下它不生效，进程无任何输出。必须用**系统 node**；没有 node 时该启动器显示为不可用并给出提示。
-> **限制**：本地小模型（qwen3-vl:2b / qwen3:8b）不倾向发结构化 `tool_calls`，会口述方案而不调用工具；这是模型能力问题，通路已用 `/tool` 命令确定性验证（read 自动执行、write 问 y/N、答 y 后落盘）。
-> **共享端点补了 Anthropic 协议（1.4.3 之后）**
-> `POST /v1/messages`（`server/hxcore/anthropic.py` + `gateway_core.py::_anthropic_messages`）：访客可以用 Claude Code / Anthropic SDK 直接连 A 共享的模型。转换是双向的——请求侧 system/messages/tool_use/tool_result/tools 全部映射到 Ollama，响应侧输出标准 Anthropic SSE（`message_start` → `content_block_*` → `message_delta` → `message_stop`），`tool_use` 走 `input_json_delta`，**`thinking` 转成 thinking 块**（qwen3 这类先想后答的模型否则会长时间空白）。
-> **边界**：这条端点只出模型结果，**绝不执行工具**。访客收到的 `tool_use` 由访客自己跑；`/api/tools*` 另有裸本机限制（`tools_local_only`）。
-> **单测**：`server/tests/test_anthropic.py`（7 项，行为断言），已接进 `pnpm check`（`pnpm test:anthropic`）。
-> **实测**：隔离网关 49711 + 真 Ollama，`/v1/messages` 返回 200 与完整事件序列，错误 key 401；max_tokens=512 时正文正常流出（64 时全被 thinking 吃掉——这是模型行为，不是转换错误）。
-> **第十一轮审计修复（1.4.3 之后）**
-> 两个 P1 都是**迁移退化**：Python 版有的边界，我在搬到 TypeScript 时没搬。
-> ① `safePath()` 只做字符串比对，工作区内的 junction 可带出越界读写 → 改为**双方 realpath 后再判包含**；目标不存在时取最近已存在祖先解析。
-> ② `web.fetch` 的 `isPrivateAddress()` 漏了 `::ffff:127.0.0.1` 这类 IPv4-mapped 地址 → 改为展开成 8 组后判定（含 mapped / NAT64 / 组播 / 保留段），并把**解析出的 IP 钉在连接上**（`requestPinned`，消除 DNS 重绑定 TOCTOU）。
-> ③ Anthropic SSE：thinking 块未关闭即开 tool_use 且 index 冲突 → 开新块前先关旧块并递增 index；`tool_use.id` 由固定常量改为 `toolu_hymnix_<n>` 唯一。
-> ④ 退出清理：`shutdownAll()` 现在调用 `closeAllSessions()` 与 `stopAgentBridge()`（此前只 import 未调用）。
-> ⑤ 仓库卫生：测试残留 `.hx-agent.txt` 删除；本批一次性探针移入 `scripts/audit/`；`.gitignore` 增加 `.hx-*` 防护。
-> **回归证据**：`tests/sandbox.test.mjs`（5 项，建 junction 后 `safePath` 必须 `out_of_scope`；映射地址必须判私网）；`tests/test_anthropic.py` 增至 9 项（thinking→tool 块顺序、双工具 id 唯一）。`pnpm check` = 143 JS + 9 Python。
-> **真机复现前后**：`SYMLINK_READ ok=true TOPSECRET_OUTSIDE` → `ok=false out_of_scope`；`[::ffff:127.0.0.1] → 200` → `private_destination`。
-> **第十二轮审计修复（共享端点遗留）**
-> ① `/v1/messages` 爆破不计封禁：错误 key 原先只回 401，不累加 `note_auth_failure`，可无限穷举 → 现与 `_proxy` 同口径（`banned()` 预检、`STATS["auth_fail"]++`、`note_auth_failure`、`log_event`）。实测连续错误 key：8×401 后转 429，封禁期内正确 key 同样 429。
-> ② 畸形 `content` 返回 500 → `anthropic.BadRequest`（`system`/`content`/`tools` 类型校验），handler 捕获转 **400 invalid_request_error**。实测 `{"content":123}` → 400。
-> ③ 补 `_quota_block()` 与 `touch_client()`，共享端点流量进每日配额与在线统计。
-> ④ **产品判断**：`/api/files/*` 与工具同属「宿主磁盘」，加同一道 `tools_local_only` 限制（访客 403 `files_local_only`）。桌面端文件浏览走主进程本地读，不受影响。
-> ⑤ `writeExact()` 的 `.hx-*` 临时文件在 rename 失败时 `unlinkSync` 清理（此前会留下含全文的残留）。
-> **验证**：`test_anthropic.py` 增至 13 项（新增 4 项类型校验）；门禁 = 143 JS + 13 Python。隔离网关实测：`MALFORMED 400`、`BRUTE [401×8, 429, 429]`、`FILES_LOOPBACK 200 / FILES_FORWARDED 403`。
-> **测试环境注意**：本机若有其他隔离网关正在跑，`providers.test.mjs` 的端口型用例会假失败并把测试进程吊住；单独重跑即通过。跑门禁前先确保没有别的网关进程。
-> **第十三轮审计修复**：`{"messages":123}` 这类**容器本身**类型错误仍会 500——上一批只校验了 `system`/`content`/`tools`，漏了最外层 `messages`。现 `anthropic_to_upstream()` 对 `messages` 判 `isinstance(list)`，否则 `BadRequest` → **400**。实测 `messages:123 / true / "abc"` 与 `content:123` 全部 400 `invalid_request_error`。`test_anthropic.py` 增至 **14 项**。
 ## 六、架构与文件地图
 
 ```
