@@ -25,6 +25,51 @@ export function decodeConsole(bytes: Buffer): string {
   }
 }
 
+/**
+ * A console decoder that survives chunk boundaries.
+ *
+ * decodeConsole() reads one buffer at a time, which is fine for a captured output but
+ * wrong for a stream: a Chinese character is two GBK bytes (three UTF-8), and the pipe
+ * splits wherever it likes, so a per-chunk read turns one character into two halves of
+ * garbage. This keeps a stateful TextDecoder and decides the encoding once, from the
+ * first chunk that actually contains non-ASCII bytes.
+ */
+export function createConsoleDecoder(): { push: (chunk: Buffer) => string; flush: () => string } {
+  let decoder: TextDecoder | null = null;
+  const pick = (chunk: Buffer): TextDecoder => {
+    // Valid UTF-8 — unless the last one or two bytes are the start of a character the
+    // pipe cut in half, which must still read as UTF-8 and be completed by the next
+    // chunk rather than be mistaken for another code page.
+    for (let trim = 0; trim <= 3 && trim < chunk.length; trim += 1) {
+      const slice = chunk.subarray(0, chunk.length - trim);
+      if (!slice.length) break;
+      try {
+        new TextDecoder("utf-8", { fatal: true }).decode(slice);
+        return new TextDecoder("utf-8");
+      } catch { /* try a shorter slice */ }
+    }
+    try { return new TextDecoder("gbk"); } catch { return new TextDecoder("utf-8"); }
+  };
+  return {
+    push(chunk: Buffer): string {
+      if (!chunk || !chunk.length) return "";
+      if (!decoder) {
+        const ascii = chunk.every((byte) => byte < 0x80);
+        // Plain ASCII reads the same either way; wait for a byte that says which it is.
+        if (ascii) return chunk.toString("latin1");
+        decoder = pick(chunk);
+      }
+      return decoder.decode(chunk, { stream: true });
+    },
+    flush(): string {
+      if (!decoder) return "";
+      const tail = decoder.decode();
+      decoder = null;
+      return tail;
+    },
+  };
+}
+
 /* ------------------------------------------------------------------ shell.run */
 
 const OUTPUT_LIMIT = 64 * 1024;

@@ -5,7 +5,7 @@ import { runProgram } from "./run-code.ts";
 import { extractTar } from "./tar.ts";
 import { callLocalTool, configureTools, hasLocalTool, isDangerousTool, listToolDefs } from "./agent-tools.ts";
 // Registers shell.run, term.* and web.fetch alongside the file tools.
-import { decodeConsole } from "./agent-shell.ts";
+import { createConsoleDecoder, decodeConsole } from "./agent-shell.ts";
 import "./agent-shell.ts";
 // Registers test.run.
 import "./test-runner.ts";
@@ -762,11 +762,21 @@ function registerJobsIpc(): void {
     const child = spawn(shellExe, shellArgs, { cwd, windowsHide: true, windowsVerbatimArguments: process.platform === "win32", env: { ...process.env } });
     terminalProcesses.set(job.id, child);
     jobCenter.attachKill(job.id, () => killProcessTree(child));
-    // The console writes the system code page (GBK on a Chinese Windows), not UTF-8.
-    child.stdout?.on("data", (data: Buffer) => jobCenter.append(job.id, "stdout", decodeConsole(data)));
-    child.stderr?.on("data", (data: Buffer) => jobCenter.append(job.id, "stderr", decodeConsole(data)));
+    // The console writes the system code page (GBK on a Chinese Windows), not UTF-8,
+    // and a character can straddle two chunks: one decoder per stream, flushed on exit.
+    const outDecoder = createConsoleDecoder();
+    const errDecoder = createConsoleDecoder();
+    child.stdout?.on("data", (data: Buffer) => jobCenter.append(job.id, "stdout", outDecoder.push(data)));
+    child.stderr?.on("data", (data: Buffer) => jobCenter.append(job.id, "stderr", errDecoder.push(data)));
     child.once("error", (error: Error) => { terminalProcesses.delete(job.id); jobCenter.finish(job.id, "failed", null, error.message); });
-    child.once("exit", (code: number | null) => { terminalProcesses.delete(job.id); jobCenter.finish(job.id, code === 0 ? "done" : "failed", code); });
+    child.once("exit", (code: number | null) => {
+      terminalProcesses.delete(job.id);
+      const tailOut = outDecoder.flush();
+      const tailErr = errDecoder.flush();
+      if (tailOut) jobCenter.append(job.id, "stdout", tailOut);
+      if (tailErr) jobCenter.append(job.id, "stderr", tailErr);
+      jobCenter.finish(job.id, code === 0 ? "done" : "failed", code);
+    });
     return { ok: true, job };
   });
   ipcMain.handle("jobs:stop", (event, rawId: unknown) => {
