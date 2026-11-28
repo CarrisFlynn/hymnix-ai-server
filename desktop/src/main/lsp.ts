@@ -317,6 +317,47 @@ export function runLspQuery(query: LspQuery, timeoutMs = DEFAULT_TIMEOUT): Promi
  * the old text read from the file so the change can be shown before it is applied.
  * The server answers either with `changes` keyed by URI or with `documentChanges`.
  */
+/**
+ * Write the rename rows into the text of one file.
+ *
+ * LSP positions are 1-based here (the rest of the tool's answer is), and a rename can
+ * change several places on one line: applying them from the last position to the first
+ * keeps every earlier offset valid. The file's own line endings are kept because the
+ * rows are turned into offsets in the original text rather than rebuilt lines.
+ */
+export function applyRangeEdits(source: string, edits: Array<{ line: number; character: number; endLine: number; endCharacter: number; newText: string }>): { text: string; applied: number } {
+  const raw = String(source || "");
+  const lineStarts: number[] = [0];
+  for (let index = 0; index < raw.length; index += 1) {
+    if (raw[index] === "\n") lineStarts.push(index + 1);
+  }
+  /** 1-based line/column to an offset, or null when the row points past the text. */
+  const offsetOf = (line: number, character: number): number | null => {
+    const row = Math.floor(line) - 1;
+    if (!Number.isFinite(row) || row < 0 || row >= lineStarts.length) return null;
+    return Math.min(raw.length, lineStarts[row] + Math.max(0, Math.floor(character) - 1));
+  };
+  const resolved = edits.map((row) => {
+    const from = offsetOf(row.line, row.character);
+    const to = offsetOf(row.endLine, row.endCharacter);
+    return from === null || to === null || to < from ? null : { from, to, newText: String(row.newText ?? "") };
+  }).filter((row): row is { from: number; to: number; newText: string } => row !== null)
+    .sort((left, right) => right.from - left.from);
+
+  let text = raw;
+  let applied = 0;
+  // Applied from the end so earlier offsets stay valid; a row that would overlap one
+  // already applied is dropped instead of producing a corrupted file.
+  let lastFrom = Number.POSITIVE_INFINITY;
+  for (const row of resolved) {
+    if (row.to > lastFrom) continue;
+    text = text.slice(0, row.from) + row.newText + text.slice(row.to);
+    lastFrom = row.from;
+    applied += 1;
+  }
+  return { text, applied };
+}
+
 export function flattenWorkspaceEdit(result: unknown, root: string): Array<{ file: string; line: number; character: number; endLine: number; endCharacter: number; oldText: string; newText: string }> {
   const rows: Array<{ uri?: string; range?: LspRange; newText?: string }> = [];
   const workspace = result && typeof result === "object" ? result as Record<string, unknown> : {};
