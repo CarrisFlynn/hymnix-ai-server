@@ -605,7 +605,7 @@ function App() {
   // A named agent is "running" only while its send is in flight; the panel shows
   // that count the way DSH's subagent section does.
   const [subagentRunning, setSubagentRunning] = useState<string[]>([]);
-  const [subagentsExpanded, setSubagentsExpanded] = useState(false);
+  const [subagentsExpanded, setSubagentsExpanded] = useState(() => { try { return localStorage.getItem("hymnix.panel.subagents.v1") === "1"; } catch { return false; } });
   const [sessionPanelOpen, setSessionPanelOpen] = useState(false);
   const [panelOrder, setPanelOrder] = useState<string[]>(() => {
     try {
@@ -622,6 +622,22 @@ function App() {
   const lastFocusedRef = useRef<HTMLElement | null>(null);
   const [expandedAgents, setExpandedAgents] = useState<string[]>([]);
   const sessionPanelRef = useRef<HTMLElement | null>(null);
+  const sessionPanelBodyRef = useRef<HTMLDivElement | null>(null);
+  const panelScrollTimer = useRef(0);
+  // Put the panel back where it was: on the next frame so the sections exist.
+  useEffect(() => {
+    if (!sessionPanelOpen) return;
+    const body = sessionPanelBodyRef.current;
+    if (!body) return;
+    let saved = 0;
+    try { saved = Number(localStorage.getItem("hymnix.panel.scroll.v1")) || 0; } catch { saved = 0; }
+    if (!saved) return;
+    const frame = window.requestAnimationFrame(() => {
+      const live = sessionPanelBodyRef.current;
+      if (live) live.scrollTop = Math.min(saved, Math.max(0, live.scrollHeight - live.clientHeight));
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [sessionPanelOpen]);
   const answeringRef = useRef<Set<string>>(new Set());
   const [riskAcknowledged, setRiskAcknowledged] = useState(false);
   const [effortDrag, setEffortDrag] = useState<number | null>(null);
@@ -3329,7 +3345,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
               </div>
             </li>;
           })}</ul>}
-      {rows.length > 5 && <button type="button" className="link-button" onClick={() => setSubagentsExpanded((value) => !value)}>
+      {rows.length > 5 && <button type="button" className="link-button" onClick={() => setSubagentsExpanded((value) => { const next = !value; try { localStorage.setItem("hymnix.panel.subagents.v1", next ? "1" : "0"); } catch { /* private mode */ } return next; })}>
         {subagentsExpanded ? t("Show less") : tf("Show the other {count}", { count: String(rows.length - 5) })}
       </button>}
     </section>;
@@ -3499,7 +3515,14 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
           <strong>{t("Session panel")}</strong>
           <button type="button" className="btn ghost icon-button" aria-label={t("Close")} onClick={() => setSessionPanelOpen(false)}>×</button>
         </header>
-        <div className="session-panel-body">
+        <div className="session-panel-body" ref={sessionPanelBodyRef} onScroll={(event) => {
+          const value = Math.round(event.currentTarget.scrollTop);
+          // The panel is reopened often; where it was scrolled is part of its state.
+          window.clearTimeout(panelScrollTimer.current);
+          panelScrollTimer.current = window.setTimeout(() => {
+            try { localStorage.setItem("hymnix.panel.scroll.v1", String(value)); } catch { /* private mode */ }
+          }, 200);
+        }}>
           {panelOrder.map((key) => <div key={key} className={"session-section-wrap" + (draggingSection === key ? " dragging" : "")}
             onDragOver={(event) => event.preventDefault()}
             onDrop={() => { moveSection(draggingRef.current || draggingSection, key); draggingRef.current = null; setDraggingSection(null); }}>
