@@ -46,6 +46,8 @@ registerTool({
     required: ["command"],
   },
   danger: true,
+  // Its own timeout is capped at 120 s and kills the tree; give it room to report.
+  timeoutMs: 150_000,
   handler: (args) => new Promise((settle, reject) => {
     const command = String(args.command ?? "").trim();
     if (!command) fail("command_required");

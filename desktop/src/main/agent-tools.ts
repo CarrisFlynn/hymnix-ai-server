@@ -21,6 +21,8 @@ export type ToolDef = {
   schema: Record<string, unknown>;
   /** Mutates this machine, so the caller must ask the user first. */
   danger: boolean;
+  /** Longer than the default, for a tool that legitimately runs for minutes. */
+  timeoutMs?: number;
   handler: (args: Record<string, unknown>) => unknown | Promise<unknown>;
 };
 
@@ -392,13 +394,51 @@ registerTool({
 });
 
 /** Run one tool; failures come back as a code instead of an exception. */
-export async function callLocalTool(name: string, args: Record<string, unknown>): Promise<{ ok: boolean; result?: unknown; error?: string }> {
+/** A tool that has not answered in this long is reported as a failure, not waited on forever. */
+export const DEFAULT_TOOL_TIMEOUT_MS = 120_000;
+
+export type ToolCallResult = { ok: boolean; result?: unknown; error?: string; hint?: string };
+
+/**
+ * Run one tool, never letting a stuck one stall the whole turn.
+ *
+ * Without this a single call — a fetch to a host that never answers, a read on a
+ * dead network share — left the agent loop waiting forever: the model never got a
+ * result and the only way out was killing the app. The work is not force-killed
+ * (that cannot be done safely), but the caller is released with tool_timeout so
+ * the conversation can continue and say what happened.
+ */
+export async function callLocalTool(
+  name: string,
+  args: Record<string, unknown>,
+  options: { timeoutMs?: number } = {},
+): Promise<ToolCallResult> {
   const def = REGISTRY.get(name);
   if (!def) return { ok: false, error: "tool_not_found" };
+  const limit = Math.max(1_000, options.timeoutMs ?? def.timeoutMs ?? DEFAULT_TOOL_TIMEOUT_MS);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<ToolCallResult>((settle) => {
+    timer = setTimeout(() => {
+      settle({
+        ok: false,
+        error: "tool_timeout",
+        hint: name + " did not answer within " + Math.round(limit / 1000) + "s; it is still running in the background.",
+      });
+    }, limit);
+    // Never keep the process alive just for a timeout that has already been reported.
+    (timer as unknown as { unref?: () => void }).unref?.();
+  });
   try {
-    return { ok: true, result: await def.handler(args || {}) };
-  } catch (error) {
-    if (error instanceof ToolFailure) return { ok: false, error: error.code };
-    return { ok: false, error: String(error instanceof Error ? error.message : error).slice(0, 300) };
+    const work = (async (): Promise<ToolCallResult> => {
+      try {
+        return { ok: true, result: await def.handler(args || {}) };
+      } catch (error) {
+        if (error instanceof ToolFailure) return { ok: false, error: error.code };
+        return { ok: false, error: String(error instanceof Error ? error.message : error).slice(0, 300) };
+      }
+    })();
+    return await Promise.race([work, timeout]);
+  } finally {
+    if (timer) clearTimeout(timer);
   }
 }
