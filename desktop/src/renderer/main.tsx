@@ -27,6 +27,7 @@ import { sessionToMarkdown } from "./lib/session-export.js";
 import { approvalPreview, previewText } from "./lib/diff.js";
 import { lastSessionId, rememberSession, recoverInterrupted } from "./lib/session-resume.js";
 import { formatTokenCount, sessionUsage, usageTotals } from "./lib/usage.js";
+import { retryPlan, wait } from "./lib/retry.js";
 import { activeJobCount, filterJobs, findJob, formatElapsed, jobElapsed, jobForModel, jobStatusLabel, mergeJob, sortJobs, summarizeJob, tailOutput } from "./lib/jobs.js";
 import { buildSchedulePatch, isEmptyPatch, scheduleForModel, summarizeTask } from "./lib/schedule-view.js";
 import { allSkipped, buildAnswers, normalizeQuestions, type AskQuestion } from "./lib/ask.js";
@@ -1152,13 +1153,24 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     const requestId = "agent-" + crypto.randomUUID();
     const history = agent ? wireMessages(agent).concat([{ role: "user", content: said }]) : [{ role: "user", content: said }];
     setSubagentRunning((current) => current.includes(name) ? current : current.concat([name]));
-    const promise = window.hymnix.gateway.complete({
+    const callOnce = () => window.hymnix.gateway.complete({
       requestId, baseUrl: base, apiKey: key, model: turnModel,
       kind: cloudTurn ? providerKind : "openai",
       agentId: cloudTurn ? agentId.trim() : "",
       maxTokens: cloudTurn ? providerMaxTokens : 0,
       messages: history,
     }).catch((reason: unknown) => ({ ok: false, error: String(reason) } as { ok: boolean; text?: string; error?: string }));
+    // A rate-limited or dropped call is tried again after a short pause; a rejected
+    // one is not, because the server already said no on purpose.
+    const promise = (async () => {
+      for (let attempt = 0; ; attempt += 1) {
+        const reply = await callOnce();
+        if (reply.ok) return reply;
+        const plan = retryPlan({ error: reply.error, attempt });
+        if (!plan.retry) return reply;
+        await wait(plan.delayMs);
+      }
+    })();
     agentRunsRef.current.set(name, { requestId, said, run: promise });
     void promise.then((reply) => {
       agentRunsRef.current.delete(name);
