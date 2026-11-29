@@ -9,6 +9,22 @@ import { buildStars, energyFor, fillBackgroundFor, KNOB_RADIUS, KNOB_SIZE, knobL
 /** Built once at module load: deterministic layout, and no hook buried in a render helper. */
 const STARS = buildStars();
 
+/**
+ * Codex's drag rule, from the plugin's own description of the Codex desktop build:
+ * the knob does not follow the pointer, it sits on a stop. Going right it moves on
+ * once the pointer is a third of a gap past the next stop; coming back it needs two
+ * thirds, so a hand that wobbles on a boundary does not flicker between two levels.
+ */
+function effortAim(rect: { left: number; width: number }, clientX: number, current: number, stops: number, apply: (index: number) => void): void {
+  const ratio = effortRatioFrom(rect, clientX);
+  const span = stops - 1;
+  const pointer = ratio * span;
+  const forwardAt = current + 1 / 3;
+  const backAt = current - 1 / 3;
+  if (pointer >= forwardAt && current < span) apply(Math.min(span, Math.floor(pointer + 2 / 3)));
+  else if (pointer <= backAt && current > 0) apply(Math.max(0, Math.ceil(pointer - 1 / 3)));
+}
+
 /** Pointer x → 0..1 across the travel the knob actually has (one radius in from each end). */
 function effortRatioFrom(rect: { left: number; width: number }, clientX: number): number {
   const travel = Math.max(1, rect.width - KNOB_SIZE);
@@ -664,10 +680,6 @@ function App() {
   const answeringRef = useRef<Set<string>>(new Set());
   const [riskAcknowledged, setRiskAcknowledged] = useState(false);
   /** Where the knob sits while the pointer is down; cleared on release so it snaps to the level. */
-  const [effortPos, setEffortPos] = useState<number | null>(null);
-  /** The latest pointer position and the frame that will apply it. */
-  const pendingRatioRef = useRef(0);
-  const frameRef = useRef(0);
   const [modelPopover, setModelPopover] = useState<"closed" | "root" | "models">("closed");
   const [sessionSearchOpen, setSessionSearchOpen] = useState(false);
   const [changelog, setChangelog] = useState<Array<{ version: string; date: string; groups: Array<{ title: string; items: string[] }> }>>([]);
@@ -3100,7 +3112,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     // The track only spans the levels that exist: two stops when Max is unavailable,
     // three when it is, so the far right of the bar is always the top usable level.
     const usableStops = maxSupported ? 4 : 3;
-    const effortPct = Math.min(1, Math.max(0, effortPos ?? effortIndex / (usableStops - 1)));
+    const effortPct = Math.min(1, Math.max(0, effortIndex / (usableStops - 1)));
     const effortPreviewLevel = EFFORT_LEVELS[Math.min(usableStops - 1, Math.max(0, Math.round(effortPct * (usableStops - 1))))];
     const energy = energyFor(effortPct);
     // The plugin starts its starfield at the second stop, which leaves the default
@@ -3213,44 +3225,24 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
             </button>
             <div className="mp-row mp-row-slider">
               <div className="mp-slider-head"><span className="mp-label">{t("Reasoning")}</span><strong className="mp-level" data-level={effortLevel.key} style={{ color: effortPct > 0 ? valueColorFor(effortPct) : undefined }}>{effortLevel.label}</strong></div>
-              <div className="effort-slider-wrap" data-level={effortPreviewLevel.key} data-dragging={effortPos !== null ? "true" : "false"}
+              <div className="effort-slider-wrap" data-level={effortPreviewLevel.key}
                 onPointerDown={(event) => {
                   event.currentTarget.setPointerCapture(event.pointerId);
-                  const rect = event.currentTarget.getBoundingClientRect();
-                  const ratio = effortRatioFrom(rect, event.clientX);
-                  setEffortPos(ratio);
-                  const level = Math.min(usableStops - 1, Math.max(0, Math.round(ratio * (usableStops - 1))));
-                  if (level !== 3 || maxSupported) setEffort(EFFORT_LEVELS[level].key);
+                  effortAim(event.currentTarget.getBoundingClientRect(), event.clientX, effortIndex, usableStops, (index) => setEffort(EFFORT_LEVELS[index].key));
                 }}
                 onPointerMove={(event) => {
                   if (event.buttons !== 1) return;
-                  const rect = event.currentTarget.getBoundingClientRect();
-                  const ratio = effortRatioFrom(rect, event.clientX);
-                  // One write per frame: a fast drag fires dozens of pointermove events and
-                  // re-rendering the page on each one is what made the thumb feel sticky.
-                  pendingRatioRef.current = ratio;
-                  if (frameRef.current === 0) {
-                    frameRef.current = window.requestAnimationFrame(() => {
-                      frameRef.current = 0;
-                      const next = pendingRatioRef.current;
-                      setEffortPos(next);
-                      const level = Math.min(usableStops - 1, Math.max(0, Math.round(next * (usableStops - 1))));
-                      if (level !== 3 || maxSupported) setEffort(EFFORT_LEVELS[level].key);
-                    });
-                  }
+                  effortAim(event.currentTarget.getBoundingClientRect(), event.clientX, effortIndex, usableStops, (index) => setEffort(EFFORT_LEVELS[index].key));
                 }}
-                onPointerUp={() => { if (frameRef.current) { window.cancelAnimationFrame(frameRef.current); frameRef.current = 0; } setEffortPos(null); }}
-                onPointerCancel={() => { if (frameRef.current) { window.cancelAnimationFrame(frameRef.current); frameRef.current = 0; } setEffortPos(null); }}
-                role="slider" tabIndex={0} aria-valuemin={0} aria-valuemax={3} aria-valuenow={effortIndex} aria-valuetext={effortLevel.label} aria-label={t("Reasoning effort")}
+                role="slider" tabIndex={0} aria-valuemin={0} aria-valuemax={usableStops - 1} aria-valuenow={effortIndex} aria-valuetext={effortLevel.label} aria-label={t("Reasoning effort")}
                 onKeyDown={(event) => {
                   const current = effortIndex;
                   let next = current;
                   if (event.key === "ArrowLeft" || event.key === "ArrowDown") next = Math.max(0, current - 1);
-                  else if (event.key === "ArrowRight" || event.key === "ArrowUp") next = Math.min(3, current + 1);
+                  else if (event.key === "ArrowRight" || event.key === "ArrowUp") next = Math.min(usableStops - 1, current + 1);
                   else if (event.key === "Home") next = 0;
-                  else if (event.key === "End") next = 3;
+                  else if (event.key === "End") next = usableStops - 1;
                   else return;
-                  if (next === 3 && !maxSupported) return;
                   event.preventDefault();
                   setEffort(EFFORT_LEVELS[next].key);
                 }}>
@@ -3265,7 +3257,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
                     </span>;
                   })}
                 </div>
-                <span className="effort-ticks" aria-hidden="true">{EFFORT_LEVELS.map((level, index) => <i key={level.key} data-on={index <= effortIndex ? "1" : "0"} style={{ left: (index / (usableStops - 1)) * 100 + "%" }} />)}</span>
+                <span className="effort-ticks" aria-hidden="true">{EFFORT_LEVELS.slice(0, usableStops).map((level, index) => <i key={level.key} data-on={index <= effortIndex ? "1" : "0"} style={{ left: (index / (usableStops - 1)) * 100 + "%" }} />)}</span>
                 <span className="effort-thumb" style={{ left: knobLeft(effortPct) }} aria-hidden="true" />
               </div>
               <div className="effort-stops">{EFFORT_LEVELS.map((level, index) => <button key={level.key} type="button" data-level={level.key} className={index <= effortIndex ? "on" : ""} data-disabled={level.key === "max" && !maxSupported ? "true" : "false"} onClick={() => { if (index === 3 && !maxSupported) return; setEffort(level.key); }}>{level.label}</button>)}</div>
