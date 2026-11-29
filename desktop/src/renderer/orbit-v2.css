@@ -1766,8 +1766,8 @@ kbd { padding: 2px 5px; border: 1px solid var(--border); border-radius: 4px; bac
   /* The card outline is the page's main divider, and its top-left corner is the arc
      between the sidebar and the conversation; both take the theme colour so the
      structure reads at a glance instead of fading into the background. */
-  border: 2px solid var(--accent);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent), 0 0 18px -6px color-mix(in srgb, var(--accent) 60%, transparent);
+  border: 1.5px solid color-mix(in srgb, var(--accent) 55%, var(--border));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 16%, transparent), 0 0 14px -8px color-mix(in srgb, var(--accent) 35%, transparent);
   border-right: 0;
   border-radius: 16px 0 0 16px;
   background: var(--bg);
@@ -2279,10 +2279,19 @@ kbd { padding: 2px 5px; border: 1px solid var(--border); border-radius: 4px; bac
    Deep in the cascade several later rules reset these borders to --border, so this
    block is last and wins: the card edge, the header hairline under the tabs, page
    heads, and the sidebar's own separators all read as the same line. */
-.main { border-color: var(--accent); }
+.main { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); }
 .chat-head, .workspace-header, .page-head, .view-page .page-head {
   border-bottom: 1.5px solid color-mix(in srgb, var(--accent) 85%, var(--border));
 }
 .side-footer, .side-workspace, .side-usage {
   border-top-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+}
+
+/* The left menu gets the same outline as the panel, a shade lighter: both are
+   structure, neither should shout over the content. */
+.side {
+  margin: 0 0 6px 0;
+  border: 1.5px solid color-mix(in srgb, var(--accent) 42%, var(--border));
+  border-right: 0;
+  border-radius: 16px 0 0 16px;
 }
