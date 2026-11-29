@@ -44,10 +44,11 @@ const ASSERTING = [
   "lsp-rename-apply-probe.mjs",
   "rename-conflict-probe.mjs",
   "rename-strict-probe.mjs",
+  "session-title-probe.mjs",
 ];
 
 /** Probes that run under plain node and finish in about a second: cheap enough for the gate. */
-const FAST = ["lsp-rename-probe.mjs", "lsp-rename-apply-probe.mjs", "rename-conflict-probe.mjs", "rename-strict-probe.mjs"];
+const FAST = ["lsp-rename-probe.mjs", "lsp-rename-apply-probe.mjs", "rename-conflict-probe.mjs", "rename-strict-probe.mjs", "session-title-probe.mjs"];
 
 const args = process.argv.slice(2);
 const onlyIndex = args.indexOf("--only");

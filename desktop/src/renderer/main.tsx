@@ -2244,12 +2244,17 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     const existing = savedSessions.some((item) => item.id === currentSessionId);
     if (!messages.length && !existing) return;
     const timer = window.setTimeout(() => {
+      // Build the record once, outside the state updater: it decides the title, and
+      // the title has to reach the header too. Dropping that update is what left the
+      // window saying "New chat" until a reload.
+      const previous = savedSessions.find((item) => item.id === currentSessionId);
+      const record = sessionRecordFor(previous);
+      if (record.name !== sessionName) setSessionName(record.name);
       setSavedSessions((current) => {
-        const previous = current.find((item) => item.id === currentSessionId);
-        const record = sessionRecordFor(previous);
+        const before = current.find((item) => item.id === currentSessionId);
         // Keep the row where it is while the user types or reopens it; only a new
         // message (count went up) moves the conversation to the top.
-        const moved = !previous || record.count > (previous.count || 0);
+        const moved = !before || record.count > (before.count || 0);
         const next = (moved
           ? [record, ...current.filter((item) => item.id !== currentSessionId)]
           : current.map((item) => (item.id === currentSessionId ? record : item))).slice(0, 200);
@@ -3073,17 +3078,6 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
   async function copyLastReply() {
     const last = [...messages].reverse().find((item) => item.role === "assistant" && item.content);
     if (last) await navigator.clipboard?.writeText(last.content);
-  }
-  function saveChat() {
-    const current = savedSessions.find((item) => item.id === currentSessionId);
-    const now = new Date().toISOString();
-    const record: LocalChatSession = { id: currentSessionId, name: conversationTitle(messages, sessionName), createdAt: current?.createdAt || now, updatedAt: now, count: messages.length, model, draft, messages, pinned: current?.pinned || false };
-    const next = savedSessions.some((item) => item.id === currentSessionId)
-      ? savedSessions.map((item) => (item.id === currentSessionId ? record : item))
-      : [record, ...savedSessions];
-    setSessionName(record.name); setSavedSessions(next); writeChatSessions(next);
-    setToast({ message: t("Saved") });
-    window.setTimeout(() => setToast(null), 4000);
   }
   function loadChat() {
     const current = savedSessions.find((item) => item.id === currentSessionId) || savedSessions[0];
