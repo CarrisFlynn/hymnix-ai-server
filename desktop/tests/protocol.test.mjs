@@ -37,7 +37,7 @@ const themeManager = read("../src/theme/themeManager.ts");
 for (const token of ['dataset.theme', 'dataset.mode', 'THEMES', 'readStoredTheme', 'applyTheme', 'deep-sea-blue', 'neon-black', 'ink-green', 'honey-crimson', 'graphite-gold']) assert.ok(themeManager.includes(token), `theme manager missing ${token}`);
 const tokenEntry = read("../src/styles/index.css");
 for (const token of ['./tokens/semantic.css', './tokens/primitives.css', './base.css', './themes.css']) assert.ok(tokenEntry.includes(token), `token entry missing ${token}`);
-for (const name of ['light-camellia','light-deepsea','light-ink','light-honey','dark-orange','dark-cyan','dark-neon','dark-rog','dark-graphite']) {
+for (const name of ['light-camellia','light-deepsea','light-ink','light-honey','dark-orange','dark-emerald','dark-neon','dark-rog','dark-graphite']) {
   const theme = read(`../src/styles/themes/${name}.css`);
   for (const token of ['[data-theme=', '--bg:', '--accent:', '--accent-fill:', '--text:', '--border:']) assert.ok(theme.includes(token), `theme ${name} missing ${token}`);
 }
@@ -47,7 +47,7 @@ const styles = read("../src/renderer/styles.css");
 for (const token of ['--s4', '--fs-title', '.model-grid', '.setting-row', '.segmented', '--on-accent']) assert.ok(styles.includes(token), `stylesheet design system missing ${token}`);
 // Colour tokens moved out of the component sheet in Phase 1; the selectors now
 // live in the theme layer, so assert against that instead of the legacy file.
-const themeLayer = ['light-camellia', 'light-deepsea', 'light-ink', 'light-honey', 'dark-orange', 'dark-cyan', 'dark-neon', 'dark-rog', 'dark-graphite']
+const themeLayer = ['light-camellia', 'light-deepsea', 'light-ink', 'light-honey', 'dark-orange', 'dark-emerald', 'dark-neon', 'dark-rog', 'dark-graphite']
   .map((name) => read(`../src/styles/themes/${name}.css`)).join("\n");
 for (const token of ['[data-theme="camellia-white"]', '[data-theme="rog-red-black"]', '[data-theme="deep-sea-blue"]', '[data-theme="neon-black"]', '--on-accent']) assert.ok(themeLayer.includes(token) || styles.includes(token), `theme layer missing ${token}`);
 assert.ok(!styles.includes('[data-theme="daylight"]') && !themeLayer.includes('[data-theme="daylight"]'), "the retired daylight theme must be gone");

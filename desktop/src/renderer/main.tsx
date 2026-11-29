@@ -3260,7 +3260,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
                   <div className="effort-stars" style={{ width: effortPct * 100 + "%", opacity: starAlpha }}>
                     {stars.slice(0, starCount).map((star) => {
                       const timing = starTiming(star, effortPct);
-                      return <span key={star.index} className="effort-star" style={{ top: star.top + "%", animationDuration: timing.duration + "s", animationDelay: timing.delay + "s" }}>
+                      return <span key={star.index} className="effort-star" style={{ top: star.top + "%", "--effort-duration": timing.duration + "s", "--effort-delay": timing.delay + "s" } as React.CSSProperties}>
                         <span className="effort-star-dot" style={{ "--effort-brightness": star.brightness } as React.CSSProperties} />
                       </span>;
                     })}

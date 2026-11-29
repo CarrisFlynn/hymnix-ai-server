@@ -16,7 +16,7 @@ export const THEMES: ThemeDefinition[] = [
   { id: "deep-sea-blue", mode: "light", label: "Deep sea blue", swatch: "#122E8A", bg: "#F3F5F9", surface: "#FFFFFF" },
   { id: "ink-green", mode: "light", label: "Ink green", swatch: "#236050", bg: "#F4F7F6", surface: "#FFFFFF" },
   { id: "honey-crimson", mode: "light", label: "Honey crimson", swatch: "#9B0A11", bg: "#FAF3F3", surface: "#FFFFFF" },
-  { id: "cyan-dark", mode: "dark", label: "Silver Wing", swatch: "#00DFEA", bg: "#000000", surface: "#111111" },
+  { id: "emerald-silver", mode: "dark", label: "Emerald silver", swatch: "#00C389", bg: "#000000", surface: "#0F1012" },
   { id: "orange-dark", mode: "dark", label: "Orange dark", swatch: "#FF812C", bg: "#110E0B", surface: "#201B18" },
   { id: "rog-red-black", mode: "dark", label: "ROG red black", swatch: "#C10000", bg: "#0F0A0A", surface: "#1E1616" },
   { id: "neon-black", mode: "dark", label: "Neon black", swatch: "#00FE92", bg: "#0A110E", surface: "#16201C" },
@@ -25,11 +25,13 @@ export const THEMES: ThemeDefinition[] = [
 
 export const THEME_IDS = THEMES.map((theme) => theme.id);
 export const DEFAULT_THEME = "camellia-white";
-export const DEFAULT_DARK_THEME = "cyan-dark";
+export const DEFAULT_DARK_THEME = "emerald-silver";
+/** The dark theme used to be called cyan-dark; a stored value must still open. */
+const THEME_ALIASES: Record<string, string> = { "cyan-dark": "emerald-silver" };
 const APPEARANCE_KEY = "hymnix.appearance.v2";
 
 export function modeOf(id: string): ThemeMode {
-  return THEMES.find((theme) => theme.id === id)?.mode ?? "light";
+  return THEMES.find((theme) => theme.id === migrateThemeId(id))?.mode ?? "light";
 }
 
 export function systemMode(): ThemeMode {
@@ -60,8 +62,13 @@ export function activeMode(preferences = readAppearance()): ThemeMode {
   return preferences.mode === "auto" ? systemMode() : preferences.mode;
 }
 
+/** Old ids keep working: a stored "cyan-dark" now means the emerald theme. */
+export function migrateThemeId(id: string): string {
+  return THEME_ALIASES[id] || id;
+}
+
 export function selectedTheme(preferences = readAppearance()): string {
-  return activeMode(preferences) === "dark" ? preferences.darkTheme : preferences.lightTheme;
+  return migrateThemeId(activeMode(preferences) === "dark" ? preferences.darkTheme : preferences.lightTheme);
 }
 
 export function readStoredTheme(): string { return selectedTheme(); }
@@ -75,13 +82,14 @@ export function persistAppearanceMode(mode: AppearanceMode): AppearancePreferenc
 
 /** Save the selection independently for its light or dark mode. */
 export function persistTheme(id: string): AppearancePreferences {
-  const theme = THEMES.find((item) => item.id === id);
+  const wanted = migrateThemeId(id);
+  const theme = THEMES.find((item) => item.id === wanted);
   if (!theme) return readAppearance();
   const current = readAppearance();
-  const next = theme.mode === "dark" ? { ...current, darkTheme: id } : { ...current, lightTheme: id };
+  const next = theme.mode === "dark" ? { ...current, darkTheme: wanted } : { ...current, lightTheme: wanted };
   try {
     localStorage.setItem(APPEARANCE_KEY, JSON.stringify(next));
-    localStorage.setItem("hymnix.theme", id);
+    localStorage.setItem("hymnix.theme", wanted);
   } catch { /* private mode */ }
   return next;
 }
