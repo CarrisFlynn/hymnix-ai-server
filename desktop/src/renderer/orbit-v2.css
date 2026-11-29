@@ -124,7 +124,7 @@ kbd { padding: 2px 5px; border: 1px solid var(--border); border-radius: 4px; bac
 .session-item-pin { flex: 0 0 auto; color: var(--accent-text); font-size: calc(10px * var(--text-scale, 1)); opacity: .7; }
 .side-empty { padding: 4px 6px; color: var(--faint); font-size: calc(13px * var(--text-scale, 1)); }
 
-.side-footer { display: flex; flex: 0 0 auto; flex-direction: column; gap: 2px; margin-top: auto; padding: 7px 0 2px; border-top: 1px solid var(--border); }
+.side-footer { display: flex; flex: 0 0 auto; flex-direction: column; gap: 2px; margin-top: auto; padding: 7px 0 2px; border-top: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border)); }
 .account { display: flex; width: 100%; align-items: center; gap: 9px; margin-top: 3px; padding: 6px; border: 0; border-radius: 7px; background: transparent; color: var(--text); text-align: left; }
 .account:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
 .account-dot { width: 7px; height: 7px; flex: 0 0 7px; margin-left: auto; border-radius: 50%; background: var(--success); }
@@ -1109,7 +1109,7 @@ kbd { padding: 2px 5px; border: 1px solid var(--border); border-radius: 4px; bac
 .side-row.active svg { stroke: var(--accent-text); }
 .side-row-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-.side-workspace { display: flex; flex: 0 0 auto; align-items: center; gap: 2px; margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--border); }
+.side-workspace { display: flex; flex: 0 0 auto; align-items: center; gap: 2px; margin-top: 4px; padding-top: 6px; border-top: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border)); }
 .ws-btn { display: flex; flex: 1 1 auto; min-width: 0; align-items: center; gap: 7px; height: 28px; padding: 0 6px; border: 0; border-radius: 5px; background: transparent; color: var(--text); text-align: left; font-size: calc(12.5px * var(--text-scale, 1)); font-weight: 500; }
 .ws-btn:hover { background: var(--highlight); }
 .ws-btn svg { width: 14px; height: 14px; flex: 0 0 14px; fill: none; stroke: var(--faint); stroke-width: 1.7; }
@@ -1622,7 +1622,8 @@ kbd { padding: 2px 5px; border: 1px solid var(--border); border-radius: 4px; bac
 /* One row: title, then the three tabs right after it, actions pinned right. */
 .surface-chip { flex: 0 0 auto; padding: 2px 7px; border: 1px solid var(--border); border-radius: 999px; color: var(--muted); font-size: calc(10.5px * var(--text-scale, 1)); letter-spacing: .04em; text-transform: uppercase; }
 .surface-chip.orbit { border-color: var(--accent); color: var(--accent-text); background: var(--accent-soft); }
-.chat-head { display: flex; height: 44px; flex: 0 0 auto; align-items: center; gap: 22px; padding: 0 24px; border-bottom: 1px solid var(--border); }
+/* Same rule as the card edge: a divider is structure, so it carries the accent. */
+.chat-head { display: flex; height: 44px; flex: 0 0 auto; align-items: center; gap: 22px; padding: 0 24px; border-bottom: 1.5px solid color-mix(in srgb, var(--accent) 70%, var(--border)); }
 .chat-title { overflow: hidden; max-width: 38%; margin: 0; color: var(--text); font-size: calc(15px * var(--text-scale, 1)); font-weight: 600; letter-spacing: -.01em; text-overflow: ellipsis; white-space: nowrap; cursor: text; }
 .chat-head .chat-tabs { display: flex; height: 100%; align-items: stretch; gap: 18px; padding: 0; border: 0; }
 .chat-head .chat-tabs button { height: 100%; padding: 0; border: 0; background: transparent; color: var(--muted); font-size: calc(14px * var(--text-scale, 1)); font-weight: 450; }
@@ -1762,7 +1763,11 @@ kbd { padding: 2px 5px; border: 1px solid var(--border); border-radius: 4px; bac
 .main {
   position: relative;
   margin: 0 0 6px 0;
-  border: 1px solid var(--border);
+  /* The card outline is the page's main divider, and its top-left corner is the arc
+     between the sidebar and the conversation; both take the theme colour so the
+     structure reads at a glance instead of fading into the background. */
+  border: 2px solid var(--accent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent), 0 0 18px -6px color-mix(in srgb, var(--accent) 60%, transparent);
   border-right: 0;
   border-radius: 16px 0 0 16px;
   background: var(--bg);
@@ -2268,3 +2273,16 @@ kbd { padding: 2px 5px; border: 1px solid var(--border); border-radius: 4px; bac
 .effort-slider-wrap[data-dragging="true"] .effort-thumb { transition: none; }
 .effort-slider-wrap[data-dragging="true"] .effort-energy,
 .effort-slider-wrap[data-dragging="true"] .effort-stars { transition: none; }
+
+
+/* Structural dividers carry the theme colour.
+   Deep in the cascade several later rules reset these borders to --border, so this
+   block is last and wins: the card edge, the header hairline under the tabs, page
+   heads, and the sidebar's own separators all read as the same line. */
+.main { border-color: var(--accent); }
+.chat-head, .workspace-header, .page-head, .view-page .page-head {
+  border-bottom: 1.5px solid color-mix(in srgb, var(--accent) 85%, var(--border));
+}
+.side-footer, .side-workspace, .side-usage {
+  border-top-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+}
