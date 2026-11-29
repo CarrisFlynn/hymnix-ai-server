@@ -6,29 +6,26 @@ import "./styles.css";
 import "./orbit-v2.css";
 import { buildStars, KNOB_INSET, energyFor, fillBackgroundFor, KNOB_RADIUS, KNOB_SIZE, knobLeft, particleCountFor, starTiming, valueColorFor } from "./effort-slider";
 
-/** Built once at module load: deterministic layout, and no hook buried in a render helper. */
-const STARS = buildStars();
-
-/**
- * Codex's drag rule, from the plugin's own description of the Codex desktop build:
- * the knob does not follow the pointer, it sits on a stop. Going right it moves on
- * once the pointer is a third of a gap past the next stop; coming back it needs two
- * thirds, so a hand that wobbles on a boundary does not flicker between two levels.
- */
-function effortAim(rect: { left: number; width: number }, clientX: number, current: number, stops: number, apply: (index: number) => void): void {
-  const ratio = effortRatioFrom(rect, clientX);
-  const span = stops - 1;
-  const pointer = ratio * span;
-  const forwardAt = current + 1 / 3;
-  const backAt = current - 1 / 3;
-  if (pointer >= forwardAt && current < span) apply(Math.min(span, Math.floor(pointer + 2 / 3)));
-  else if (pointer <= backAt && current > 0) apply(Math.max(0, Math.ceil(pointer - 1 / 3)));
-}
-
 /** Pointer x → 0..1 across the travel the knob actually has (one radius in from each end). */
 function effortRatioFrom(rect: { left: number; width: number }, clientX: number): number {
   const travel = Math.max(1, rect.width - KNOB_SIZE);
   return Math.min(1, Math.max(0, (clientX - rect.left - KNOB_RADIUS) / travel));
+}
+
+/** Built once at module load: deterministic layout, no hook buried in a render helper. */
+const STARS = buildStars();
+
+/**
+ * Which stop a pointer position selects, with the hysteresis the Codex slider uses:
+ * moving right takes effect a third of a gap past the stop, moving back needs two
+ * thirds, so a hand resting on a boundary does not flicker between two levels.
+ */
+function effortHysteresis(ratio: number, current: number, stops: number): number {
+  const span = stops - 1;
+  const pointer = ratio * span;
+  if (pointer >= current + 1 / 3) return Math.min(span, Math.round(pointer));
+  if (pointer <= current - 2 / 3) return Math.max(0, Math.round(pointer));
+  return current;
 }
 import brandIcon from "./assets/hymnix-red-white-star.png";
 import { THEMES, readStoredTheme, readStoredMode, applyTheme, persistTheme, persistAppearanceMode, activeMode, selectedTheme, systemMode, type AppearanceMode } from "../theme/themeManager";
@@ -680,6 +677,8 @@ function App() {
   const answeringRef = useRef<Set<string>>(new Set());
   const [riskAcknowledged, setRiskAcknowledged] = useState(false);
   /** Where the knob sits while the pointer is down; cleared on release so it snaps to the level. */
+  /** The knob's position while the pointer is down; null means it rests on its level. */
+  const [effortPos, setEffortPos] = useState<number | null>(null);
   const [modelPopover, setModelPopover] = useState<"closed" | "root" | "models">("closed");
   const [sessionSearchOpen, setSessionSearchOpen] = useState(false);
   const [changelog, setChangelog] = useState<Array<{ version: string; date: string; groups: Array<{ title: string; items: string[] }> }>>([]);
@@ -3112,8 +3111,8 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     // The track only spans the levels that exist: two stops when Max is unavailable,
     // three when it is, so the far right of the bar is always the top usable level.
     const usableStops = maxSupported ? 4 : 3;
-    const effortPct = Math.min(1, Math.max(0, effortIndex / (usableStops - 1)));
-    const effortPreviewLevel = EFFORT_LEVELS[Math.min(usableStops - 1, Math.max(0, Math.round(effortPct * (usableStops - 1))))];
+    const effortPct = Math.min(1, Math.max(0, effortPos ?? effortIndex / (usableStops - 1)));
+    const effortPreviewLevel = EFFORT_LEVELS[effortIndex];
     const energy = energyFor(effortPct);
     // The plugin starts its starfield at the second stop, which leaves the default
     // level with an empty track. Some stars from the first stop keep it alive while
@@ -3225,15 +3224,23 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
             </button>
             <div className="mp-row mp-row-slider">
               <div className="mp-slider-head"><span className="mp-label">{t("Reasoning")}</span><strong className="mp-level" data-level={effortLevel.key} style={{ color: effortPct > 0 ? valueColorFor(effortPct) : undefined }}>{effortLevel.label}</strong></div>
-              <div className="effort-slider-wrap" data-level={effortPreviewLevel.key}
+              <div className="effort-slider-wrap" data-level={effortPreviewLevel.key} data-dragging={effortPos !== null ? "true" : "false"}
                 onPointerDown={(event) => {
                   event.currentTarget.setPointerCapture(event.pointerId);
-                  effortAim(event.currentTarget.getBoundingClientRect(), event.clientX, effortIndex, usableStops, (index) => setEffort(EFFORT_LEVELS[index].key));
+                  const ratio = effortRatioFrom(event.currentTarget.getBoundingClientRect(), event.clientX);
+                  setEffortPos(ratio);
+                  const level = effortHysteresis(ratio, effortIndex, usableStops);
+                  if (EFFORT_LEVELS[level].key !== effort) setEffort(EFFORT_LEVELS[level].key);
                 }}
                 onPointerMove={(event) => {
                   if (event.buttons !== 1) return;
-                  effortAim(event.currentTarget.getBoundingClientRect(), event.clientX, effortIndex, usableStops, (index) => setEffort(EFFORT_LEVELS[index].key));
+                  const ratio = effortRatioFrom(event.currentTarget.getBoundingClientRect(), event.clientX);
+                  setEffortPos(ratio);
+                  const level = effortHysteresis(ratio, effortIndex, usableStops);
+                  if (EFFORT_LEVELS[level].key !== effort) setEffort(EFFORT_LEVELS[level].key);
                 }}
+                onPointerUp={() => setEffortPos(null)}
+                onPointerCancel={() => setEffortPos(null)}
                 role="slider" tabIndex={0} aria-valuemin={0} aria-valuemax={usableStops - 1} aria-valuenow={effortIndex} aria-valuetext={effortLevel.label} aria-label={t("Reasoning effort")}
                 onKeyDown={(event) => {
                   const current = effortIndex;
@@ -3246,18 +3253,20 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
                   event.preventDefault();
                   setEffort(EFFORT_LEVELS[next].key);
                 }}>
-                <div className="effort-track" aria-hidden="true" />
-                <div className="effort-fill" style={{ width: effortPct * 100 + "%", background: fillBackgroundFor(effortPct) }} aria-hidden="true" />
-                <div className="effort-energy" style={{ width: effortPct * 100 + "%", opacity: energy }} aria-hidden="true"><span className="effort-sweep" /></div>
-                <div className="effort-stars" style={{ width: effortPct * 100 + "%", opacity: starAlpha }} aria-hidden="true">
-                  {stars.slice(0, starCount).map((star) => {
-                    const timing = starTiming(star, effortPct);
-                    return <span key={star.index} className="effort-star" style={{ top: star.top + "%", animationDuration: timing.duration + "s", animationDelay: timing.delay + "s" }}>
-                      <span className="effort-star-dot" style={{ "--effort-brightness": star.brightness } as React.CSSProperties} />
-                    </span>;
-                  })}
+                <div className="effort-rail" aria-hidden="true">
+                  <div className="effort-track" />
+                  <div className="effort-fill" style={{ width: effortPct * 100 + "%", background: fillBackgroundFor(effortPct) }} />
+                  <div className="effort-energy" style={{ width: effortPct * 100 + "%", opacity: energy }}><span className="effort-sweep" /></div>
+                  <div className="effort-stars" style={{ width: effortPct * 100 + "%", opacity: starAlpha }}>
+                    {stars.slice(0, starCount).map((star) => {
+                      const timing = starTiming(star, effortPct);
+                      return <span key={star.index} className="effort-star" style={{ top: star.top + "%", animationDuration: timing.duration + "s", animationDelay: timing.delay + "s" }}>
+                        <span className="effort-star-dot" style={{ "--effort-brightness": star.brightness } as React.CSSProperties} />
+                      </span>;
+                    })}
+                  </div>
                 </div>
-                <span className="effort-ticks" aria-hidden="true">{EFFORT_LEVELS.slice(0, usableStops).map((level, index) => <i key={level.key} data-on={index <= effortIndex ? "1" : "0"} style={{ left: (index / (usableStops - 1)) * 100 + "%" }} />)}</span>
+                <span className="effort-ticks" aria-hidden="true">{EFFORT_LEVELS.slice(0, usableStops).map((level, index) => <i key={level.key} data-on={index <= effortIndex ? "1" : "0"} style={{ left: "calc(" + KNOB_INSET + "px + (100% - " + KNOB_INSET * 2 + "px) * " + (index / (usableStops - 1)).toFixed(4) + ")" }} />)}</span>
                 <span className="effort-thumb" style={{ left: knobLeft(effortPct) }} aria-hidden="true" />
               </div>
               <div className="effort-stops">{EFFORT_LEVELS.slice(0, usableStops).map((level, index) => (
