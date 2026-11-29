@@ -4,6 +4,13 @@ import type { ApprovalRecord, AutomationTask, DesktopApi, GatewayHealth, PluginD
 import "../styles/index.css";
 import "./styles.css";
 import "./orbit-v2.css";
+import { buildStars, energyFor, fillBackgroundFor, KNOB_RADIUS, KNOB_SIZE, knobLeft, particleCountFor, starTiming, valueColorFor } from "./effort-slider";
+
+/** Pointer x → 0..1 across the travel the knob actually has (one radius in from each end). */
+function effortRatioFrom(rect: { left: number; width: number }, clientX: number): number {
+  const travel = Math.max(1, rect.width - KNOB_SIZE);
+  return Math.min(1, Math.max(0, (clientX - rect.left - KNOB_RADIUS) / travel));
+}
 import brandIcon from "./assets/hymnix-red-white-star.png";
 import { THEMES, readStoredTheme, readStoredMode, applyTheme, persistTheme, persistAppearanceMode, activeMode, selectedTheme, systemMode, type AppearanceMode } from "../theme/themeManager";
 import { t, tf, getLang, setLang, type Lang } from "./i18n";
@@ -653,7 +660,8 @@ function App() {
   }, [sessionPanelOpen]);
   const answeringRef = useRef<Set<string>>(new Set());
   const [riskAcknowledged, setRiskAcknowledged] = useState(false);
-  const [effortDrag, setEffortDrag] = useState<number | null>(null);
+  /** Where the knob sits while the pointer is down; cleared on release so it snaps to the level. */
+  const [effortPos, setEffortPos] = useState<number | null>(null);
   const [modelPopover, setModelPopover] = useState<"closed" | "root" | "models">("closed");
   const [sessionSearchOpen, setSessionSearchOpen] = useState(false);
   const [changelog, setChangelog] = useState<Array<{ version: string; date: string; groups: Array<{ title: string; items: string[] }> }>>([]);
@@ -3079,6 +3087,15 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     const effortIndex = Math.max(0, EFFORT_LEVELS.findIndex((level) => level.key === effort));
     const effortLevel = EFFORT_LEVELS[effortIndex];
     const maxSupported = source === "cloud" ? activeProvider?.max_effort === true : false;
+    // The slider reads a position, not the rounded level: the fill, the energy layer
+    // and the starfield follow the knob continuously, the way the Codex slider does.
+    // One source of truth: the knob sits on the level, so the fill, the label and
+    // aria-valuenow can never disagree. Dragging changes the level itself.
+    const effortPct = Math.min(maxSupported ? 1 : 2 / 3, effortPos ?? effortIndex / 3);
+    const effortPreviewLevel = EFFORT_LEVELS[effortIndex];
+    const energy = energyFor(effortPct);
+    const starCount = particleCountFor(effortPct);
+    const stars = useMemo(() => buildStars(), []);
     // "No model" means nothing can answer right now: no local service, no cloud
     // profile, no tunnel. A remembered model name must not pretend otherwise.
     const modelUsable = source === "cloud"
@@ -3182,27 +3199,18 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
               <Icon name="Chevron" />
             </button>
             <div className="mp-row mp-row-slider">
-              <div className="mp-slider-head"><span className="mp-label">{t("Reasoning")}</span><strong className="mp-level" data-level={effortLevel.key}>{effortLevel.label}</strong></div>
-              <div className="effort-slider-wrap" data-level={EFFORT_LEVELS[Math.min(maxSupported ? 3 : 2, Math.max(0, Math.round(effortDrag ?? effortIndex)))].key}
-                onPointerDown={(event) => { const rect = event.currentTarget.getBoundingClientRect(); event.currentTarget.setPointerCapture(event.pointerId); setEffortDrag(Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width)) * 3); }}
+              <div className="mp-slider-head"><span className="mp-label">{t("Reasoning")}</span><strong className="mp-level" data-level={effortLevel.key} style={{ color: effortPct > 0 ? valueColorFor(effortPct) : undefined }}>{effortLevel.label}</strong></div>
+              <div className="effort-slider-wrap" data-level={effortPreviewLevel.key}
+                onPointerDown={(event) => { const rect = event.currentTarget.getBoundingClientRect(); const ratio = effortRatioFrom(rect, event.clientX); setEffortPos(ratio); const next = Math.min(EFFORT_LEVELS.length - 1, Math.max(0, Math.round(ratio * 3))); if (next !== 3 || maxSupported) setEffort(EFFORT_LEVELS[next].key); }}
                 onPointerMove={(event) => {
-                  if (effortDrag === null) return;
-                  const rect = event.currentTarget.getBoundingClientRect();
-                  const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
-                  setEffortDrag(ratio * 3);
-                  // Codex behaviour: the level changes the moment the thumb crosses a
-                  // boundary, not when the mouse is released.
-                  const crossed = Math.min(EFFORT_LEVELS.length - 1, Math.max(0, Math.round(ratio * 3)));
-                  if (EFFORT_LEVELS[crossed].key !== effort && (crossed !== 3 || maxSupported)) setEffort(EFFORT_LEVELS[crossed].key);
+                  if (event.buttons !== 1) return;
+                  const ratio = effortRatioFrom(event.currentTarget.getBoundingClientRect(), event.clientX);
+                  setEffortPos(ratio);
+                  const next = Math.min(EFFORT_LEVELS.length - 1, Math.max(0, Math.round(ratio * 3)));
+                  if ((next !== 3 || maxSupported) && EFFORT_LEVELS[next].key !== effort) setEffort(EFFORT_LEVELS[next].key);
                 }}
-                onPointerUp={(event) => {
-                  const rect = event.currentTarget.getBoundingClientRect();
-                  let index = Math.round(Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width)) * 3);
-                  if (index === 3 && !maxSupported) index = 2;
-                  setEffortDrag(null);
-                  setEffort(EFFORT_LEVELS[index].key);
-                }}
-                onPointerCancel={() => setEffortDrag(null)}
+                onPointerUp={() => setEffortPos(null)}
+                onPointerCancel={() => setEffortPos(null)}
                 role="slider" tabIndex={0} aria-valuemin={0} aria-valuemax={3} aria-valuenow={effortIndex} aria-valuetext={effortLevel.label} aria-label={t("Reasoning effort")}
                 onKeyDown={(event) => {
                   const current = effortIndex;
@@ -3216,10 +3224,19 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
                   event.preventDefault();
                   setEffort(EFFORT_LEVELS[next].key);
                 }}>
-                <div className="effort-track" data-level={EFFORT_LEVELS[Math.min(maxSupported ? 3 : 2, Math.max(0, Math.round(effortDrag ?? effortIndex)))].key} aria-hidden="true" />
-                <span className="effort-fill" style={{ width: ((Math.min(maxSupported ? 3 : 2, effortDrag ?? effortIndex) / 3) * 100) + "%" }} aria-hidden="true" />
-                <span className="effort-ticks" aria-hidden="true">{EFFORT_LEVELS.map((level, index) => <i key={level.key} style={{ left: (index / 3) * 100 + "%" }} />)}</span>
-                <span className="effort-thumb" style={{ left: ((Math.min(maxSupported ? 3 : 2, effortDrag ?? effortIndex) / 3) * 100) + "%" }} aria-hidden="true" />
+                <div className="effort-track" aria-hidden="true" />
+                <div className="effort-fill" style={{ width: effortPct * 100 + "%", background: fillBackgroundFor(effortPct) }} aria-hidden="true" />
+                <div className="effort-energy" style={{ width: effortPct * 100 + "%", opacity: energy }} aria-hidden="true"><span className="effort-sweep" /></div>
+                <div className="effort-stars" style={{ width: effortPct * 100 + "%", opacity: energy < 0.34 ? 0 : 1 }} aria-hidden="true">
+                  {stars.slice(0, starCount).map((star) => {
+                    const timing = starTiming(star, effortPct);
+                    return <span key={star.index} className="effort-star" style={{ top: star.top + "%", animationDuration: timing.duration + "s", animationDelay: timing.delay + "s" }}>
+                      <span className="effort-star-dot" style={{ "--effort-brightness": star.brightness } as React.CSSProperties} />
+                    </span>;
+                  })}
+                </div>
+                <span className="effort-ticks" aria-hidden="true">{EFFORT_LEVELS.map((level, index) => <i key={level.key} data-on={index <= effortIndex ? "1" : "0"} style={{ left: (index / 3) * 100 + "%" }} />)}</span>
+                <span className="effort-thumb" style={{ left: knobLeft(effortPct) }} aria-hidden="true" />
               </div>
               <div className="effort-stops">{EFFORT_LEVELS.map((level, index) => <button key={level.key} type="button" data-level={level.key} className={index <= effortIndex ? "on" : ""} data-disabled={level.key === "max" && !maxSupported ? "true" : "false"} onClick={() => { if (index === 3 && !maxSupported) return; setEffort(level.key); }}>{level.label}</button>)}</div>
               {!maxSupported && <p className="mp-note">{t("Max needs a provider that declares support for it.")}</p>}

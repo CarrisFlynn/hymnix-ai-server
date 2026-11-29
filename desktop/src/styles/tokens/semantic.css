@@ -31,7 +31,17 @@
   --content-font-size: 14px; --code-font-size: 11px; --terminal-font-size: 13px;
 
   /* reasoning effort scale: one hue family, hotter as it climbs (composer slider) */
-  --effort-low: #3B82F6; --effort-mid: #6366F1; --effort-high: #8B5CF6; --effort-max: #A855F7;
+  /* The reasoning slider's palette, from dsh-codex-effort-slider: blue at the left,
+   violet from the second stop, deep violet at the far right, and a brighter
+   violet for the label because deep violet is unreadable on either theme. */
+--effort-low: #4D93F8; --effort-mid: #6366F1; --effort-high: #9333EA; --effort-max: #C084FC;
+--effort-deep: #4C1D95; --effort-text: #8B5CF6;
+/* Energy layer stops, left to right. */
+--effort-energy-1: #3B1178; --effort-energy-2: #6D28D9; --effort-energy-3: #9333EA; --effort-energy-4: #C084FC;
+--effort-star: #FFFFFF; --effort-star-glow: rgba(255, 255, 255, .85);
+--effort-knob: #FFFFFF; --effort-knob-shadow: rgba(0, 0, 0, .34); --effort-knob-edge: rgba(0, 0, 0, .06);
+--effort-sweep: rgba(255, 255, 255, .30);
+--effort-tick-on: rgba(255, 255, 255, .5);
   --effort-soft: color-mix(in srgb, var(--effort-mid) 16%, var(--surface));
   --effort-ink: color-mix(in srgb, var(--effort-high) 68%, var(--text));
 }
