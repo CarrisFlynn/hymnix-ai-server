@@ -31,7 +31,7 @@
   --content-font-size: 14px; --code-font-size: 11px; --terminal-font-size: 13px;
 
   /* reasoning effort scale: one hue family, hotter as it climbs (composer slider) */
-  --effort-low: #6D5CFF; --effort-mid: #A855F7; --effort-high: #C026D3; --effort-max: #E879F9;
+  --effort-low: #3B82F6; --effort-mid: #6366F1; --effort-high: #8B5CF6; --effort-max: #A855F7;
   --effort-soft: color-mix(in srgb, var(--effort-mid) 16%, var(--surface));
   --effort-ink: color-mix(in srgb, var(--effort-high) 68%, var(--text));
 }

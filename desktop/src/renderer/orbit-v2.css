@@ -1264,7 +1264,26 @@ kbd { padding: 2px 5px; border: 1px solid var(--border); border-radius: 4px; bac
 .mp-row-slider { display: block; padding: 8px 8px 4px; }
 .mp-slider-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
 .mp-level { color: var(--effort-ink); font-weight: 600; }
+/* One level, one colour: the label follows the slider; Off keeps the page grey. */
+.mp-level[data-level="low"], .sb-effort[data-level="low"], .cb-level[data-level="low"] { color: var(--effort-low); }
+.mp-level[data-level="medium"], .sb-effort[data-level="medium"], .cb-level[data-level="medium"] { color: var(--effort-mid); }
+.mp-level[data-level="high"], .sb-effort[data-level="high"], .cb-level[data-level="high"] { color: var(--effort-high); }
+.mp-level[data-level="max"], .sb-effort[data-level="max"], .cb-level[data-level="max"] { color: var(--effort-max); }
+.mp-level[data-level="off"], .sb-effort[data-level="off"] { color: var(--faint); }
 .effort-slider-wrap { position: relative; height: 28px; border-radius: 999px; }
+/* A violet nebula that only lights up near the top of the range. */
+.effort-track::before { position: absolute; inset: 0; border-radius: inherit; opacity: 0; background: radial-gradient(60% 140% at 82% 50%, color-mix(in srgb, var(--effort-max) 82%, transparent), transparent 70%), radial-gradient(40% 110% at 60% 40%, color-mix(in srgb, var(--effort-high) 55%, transparent), transparent 72%); content: ""; transition: opacity .25s ease; }
+.effort-track[data-level="high"]::before { opacity: .5; }
+.effort-track[data-level="max"]::before { opacity: .95; animation: effort-nebula 6s ease-in-out infinite; }
+@keyframes effort-nebula { 50% { opacity: .72; } }
+/* Stardust drifts faster the higher the level. */
+.effort-track[data-level="high"]::after, .effort-track[data-level="max"]::after { animation: effort-dust 3.4s linear infinite; }
+@keyframes effort-dust { to { background-position: 22px 0, -16px 0, 28px 0; } }
+/* The thumb carries the colour of the level it sits on. */
+.effort-thumb { border: 2px solid var(--surface); background: var(--effort-low); box-shadow: 0 1px 6px color-mix(in srgb, var(--effort-low) 45%, transparent); }
+.effort-slider-wrap[data-level="medium"] .effort-thumb { background: var(--effort-mid); box-shadow: 0 1px 8px color-mix(in srgb, var(--effort-mid) 50%, transparent); }
+.effort-slider-wrap[data-level="high"] .effort-thumb { background: var(--effort-high); box-shadow: 0 1px 10px color-mix(in srgb, var(--effort-high) 60%, transparent); }
+.effort-slider-wrap[data-level="max"] .effort-thumb { background: var(--effort-max); box-shadow: 0 1px 14px color-mix(in srgb, var(--effort-max) 70%, transparent); }
 .effort-track { position: absolute; inset: 0; overflow: hidden; border-radius: 999px; background: linear-gradient(90deg, var(--effort-low), var(--effort-mid), var(--effort-high), var(--effort-max)); background-size: 220% 100%; animation: effort-flow 9s linear infinite; }
 .effort-track::after { position: absolute; inset: 0; border-radius: inherit; background: radial-gradient(circle at 18% 40%, color-mix(in srgb, var(--surface) 82%, transparent) 0 1.5px, transparent 2.5px), radial-gradient(circle at 52% 68%, color-mix(in srgb, var(--surface) 70%, transparent) 0 1px, transparent 2px), radial-gradient(circle at 78% 30%, color-mix(in srgb, var(--surface) 78%, transparent) 0 1.5px, transparent 2.5px); content: ""; }
 .effort-track[data-level="low"] { animation-duration: 18s; opacity: .5; }
@@ -1691,9 +1710,6 @@ kbd { padding: 2px 5px; border: 1px solid var(--border); border-radius: 4px; bac
 /* Slider: continuous drag, snap on release, accent-coloured flow. */
 .effort-slider-wrap { position: relative; height: 30px; border-radius: 999px; touch-action: none; cursor: pointer; }
 .effort-slider-wrap:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-.effort-track { position: absolute; inset: 0; overflow: hidden; border-radius: 999px; background: linear-gradient(90deg, color-mix(in srgb, var(--accent-fill) 30%, var(--surface)), var(--accent-fill), color-mix(in srgb, var(--accent-fill) 55%, var(--warning))); background-size: 220% 100%; animation: effort-flow 9s linear infinite; }
-.effort-fill { position: absolute; top: 0; bottom: 0; left: 0; border-radius: 999px 0 0 999px; background: color-mix(in srgb, var(--accent-fill) 34%, transparent); }
-.effort-thumb { position: absolute; top: 50%; width: 20px; height: 20px; margin-left: -10px; border: 2px solid var(--surface); border-radius: 50%; background: var(--text); box-shadow: 0 1px 4px color-mix(in srgb, var(--text) 30%, transparent); transform: translateY(-50%); transition: left 90ms var(--ease-standard); }
 .effort-track[data-level="low"] { animation-duration: 18s; opacity: .6; }
 .effort-track[data-level="medium"] { animation-duration: 10s; opacity: .75; }
 .effort-track[data-level="high"] { animation-duration: 5.5s; opacity: .9; }
@@ -1768,12 +1784,6 @@ kbd { padding: 2px 5px; border: 1px solid var(--border); border-radius: 4px; bac
    Reasoning slider: thin track, tick dots, small thumb, accent fill.
    ========================================================================== */
 .effort-slider-wrap { position: relative; height: 32px; cursor: pointer; touch-action: none; }
-.effort-slider-wrap:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 6px; }
-.effort-track { position: absolute; top: 50%; right: 0; left: 0; height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--accent-fill) 16%, var(--sunken)); transform: translateY(-50%); }
-.effort-fill { position: absolute; top: 50%; left: 0; height: 6px; border-radius: 3px; background: var(--accent-fill); transform: translateY(-50%); transition: width 90ms linear; }
-.effort-ticks { position: absolute; top: 50%; right: 0; left: 0; height: 0; }
-.effort-ticks i { position: absolute; top: -2px; width: 4px; height: 4px; border-radius: 50%; background: var(--surface); transform: translateX(-50%); }
-.effort-thumb { position: absolute; top: 50%; width: 16px; height: 16px; margin-left: -8px; border: 2px solid var(--surface); border-radius: 50%; background: var(--accent-fill); box-shadow: 0 1px 3px color-mix(in srgb, var(--text) 30%, transparent); transform: translateY(-50%); transition: left 90ms linear; }
 .effort-stops { display: flex; justify-content: space-between; margin-top: 6px; }
 .effort-stops button { padding: 0; border: 0; background: transparent; color: var(--faint); font-size: calc(10.5px * var(--text-scale, 1)); }
 .effort-stops button.on { color: var(--accent-text); font-weight: 600; }
@@ -2189,3 +2199,28 @@ kbd { padding: 2px 5px; border: 1px solid var(--border); border-radius: 4px; bac
 
 /* A shared session is Orbit only: the AI entry stays visible but cannot be chosen. */
 .product-menu button.locked { opacity: .45; cursor: not-allowed; }
+
+
+/* A right-click menu over a history row: fixed at the pointer, above everything. */
+.history-menu { position: fixed; z-index: 70; min-width: 190px; }
+.history-menu-backdrop { position: fixed; inset: 0; z-index: 69; }
+
+
+/* The reasoning slider, defined once.
+   Older blocks above set a red accent fill and red stop labels; these rules are the
+   only ones that decide its colour, and they are last so they always win. */
+.effort-slider-wrap { height: 28px; }
+.effort-track { background: linear-gradient(90deg, var(--effort-low), var(--effort-mid) 45%, var(--effort-high) 72%, var(--effort-max)); }
+.effort-fill {
+  position: absolute; top: 0; bottom: 0; left: 0;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--effort-low), var(--effort-mid) 45%, var(--effort-high) 72%, var(--effort-max));
+  background-size: 220% 100%;
+  transition: width 90ms linear;
+}
+.effort-stops button { color: var(--faint); }
+.effort-stops button.on { color: var(--effort-ink); font-weight: 600; }
+.effort-stops button[data-level="low"].on { color: var(--effort-low); }
+.effort-stops button[data-level="medium"].on { color: var(--effort-mid); }
+.effort-stops button[data-level="high"].on { color: var(--effort-high); }
+.effort-stops button[data-level="max"].on { color: var(--effort-max); }

@@ -472,6 +472,8 @@ function App() {
   // telemetry in the status bar and the Context tab.
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => { try { return localStorage.getItem("hymnix.sidebar.collapsed") === "1"; } catch { return false; } });
   const [historyQuery, setHistoryQuery] = useState("");
+  /** Right-click menu on a history row: the row itself is a button, so the menu is positioned from the pointer. */
+  const [historyMenu, setHistoryMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const [modelsTab, setModelsTab] = useState<"Installed" | "Discover" | "Downloads">("Installed");
 
   const [settingsSection, setSettingsSection] = useState("General");
@@ -495,14 +497,6 @@ function App() {
   const [slashIndex, setSlashIndex] = useState(0);
   const [systemPrompt, setSystemPrompt] = useState<string>(() => { try { return localStorage.getItem("hymnix.systemPrompt") || ""; } catch { return ""; } });
   const [restartKeys, setRestartKeys] = useState<string[]>([]);
-  // Never stack the "what's new" card on top of first-run setup: a new user has
-  // nothing to compare against, and the setup card is the thing to finish first.
-  const [whatsNewOpen, setWhatsNewOpen] = useState<boolean>(() => {
-    try {
-      if (localStorage.getItem("hymnix.welcome") !== "1") return false;
-      return localStorage.getItem("hymnix.whatsNew") !== __APP_VERSION__;
-    } catch { return false; }
-  });
   const [closePromptOpen, setClosePromptOpen] = useState(false);
   const [stopShareConfirm, setStopShareConfirm] = useState(false);
   const [rememberClose, setRememberClose] = useState(true);
@@ -1936,7 +1930,6 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
           localStorage.setItem("hymnix.welcome", "1");
           localStorage.setItem("hymnix.whatsNew", __APP_VERSION__);
         } catch { /* private mode */ }
-        setWhatsNewOpen(false);
         setQrOpen(false);
         setClosePromptOpen(false);
         setStopShareConfirm(false);
@@ -2335,7 +2328,11 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     const current = savedSessions.find((item) => item.id === currentSessionId);
     const now = new Date().toISOString();
     const title = sessionName === "New chat" || sessionName === "Untitled session" ? conversationTitle(messages, t("New chat")) : sessionName;
-    const record: LocalChatSession = { id: currentSessionId, name: title, createdAt: current?.createdAt || now, updatedAt: now, movedAt: current ? (messages.length > (current.count || 0) ? now : (current.movedAt || current.createdAt)) : now, count: messages.length, model: model || current?.model || "", draft, messages, pinned: current?.pinned || false };
+    // Looking at a conversation is not activity: the timestamp only moves when a
+    // message is actually added. Opening a row used to stamp it as "just now".
+    const grew = !current || messages.length > current.count;
+    const stamp = grew ? now : (current.updatedAt || now);
+    const record: LocalChatSession = { id: currentSessionId, name: title, createdAt: current?.createdAt || now, updatedAt: stamp, movedAt: current ? (messages.length > (current.count || 0) ? now : (current.movedAt || current.createdAt)) : now, count: messages.length, model: model || current?.model || "", draft, messages, pinned: current?.pinned || false };
     const next = savedSessions.some((item) => item.id === currentSessionId)
       ? savedSessions.map((item) => (item.id === currentSessionId ? record : item))
       : [record, ...savedSessions].slice(0, 200);
@@ -2347,6 +2344,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     cancel();
     persistCurrentSession();
     startFreshSession();
+    setActive("Chat");
   }
   function startFreshSession(): void {
     cancel();
@@ -2354,7 +2352,6 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     setCurrentSessionId(id);
     updatePlan(null); setOpenStepId(null);
     setSessionName(t("New chat"));
-    setMessages([]); setDraft(""); setEditingMessageIndex(null); setError(""); setFollowSignal((value) => value + 1);
     setActive("Chat");
     window.setTimeout(() => composerRef.current?.focus(), 0);
   }
@@ -2422,15 +2419,22 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     const wasActive = id === currentSessionId;
     const snapshot = wasActive ? { name: sessionName, messages, draft } : null;
     const removedPlan = wasActive ? planRef.current : loadPlan(window.localStorage, id);
-    setSavedSessions((current) => { const next = current.filter((item) => item.id !== id); writeChatSessions(next); return next; });
+    // Detach the transcript and the id together, in this handler: a write landing
+    // between the two would recreate the deleted conversation under the new id.
+    if (wasActive) {
+      cancel();
+      setMessages([]); setDraft(""); setEditingMessageIndex(null); setSessionName(t("New chat"));
+      setCurrentSessionId(newSessionId());
+      updatePlan(null); setOpenStepId(null);
+    }
+    const next = savedSessions.filter((item) => item.id !== id);
+    setSavedSessions(next); writeChatSessions(next);
     forgetPlan(window.localStorage, id);
     setToast({ message: t("Conversation deleted"), action: t("Undo"), undo: () => {
-      if (removed) setSavedSessions((current) => { const next = [removed, ...current.filter((item) => item.id !== removed.id)]; writeChatSessions(next); return next; });
-      // Undo must put the conversation back, not just the list row.
-      if (wasActive && snapshot) { setCurrentSessionId(id); setSessionName(snapshot.name); setMessages(snapshot.messages); setDraft(snapshot.draft); if (removedPlan) updatePlan(removedPlan); }
+      if (removed) { const back = [removed, ...next.filter((item) => item.id !== removed.id)]; setSavedSessions(back); writeChatSessions(back); }
+      if (wasActive && snapshot) { setSessionName(snapshot.name); setMessages(snapshot.messages); setDraft(snapshot.draft); if (removedPlan) updatePlan(removedPlan); }
       setToast(null);
     } });
-    if (wasActive) startFreshSession();
     window.setTimeout(() => setToast((current) => current?.message === t("Conversation deleted") ? null : current), 10000);
   }
 
@@ -3179,12 +3183,17 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
             </button>
             <div className="mp-row mp-row-slider">
               <div className="mp-slider-head"><span className="mp-label">{t("Reasoning")}</span><strong className="mp-level" data-level={effortLevel.key}>{effortLevel.label}</strong></div>
-              <div className="effort-slider-wrap"
+              <div className="effort-slider-wrap" data-level={EFFORT_LEVELS[Math.min(maxSupported ? 3 : 2, Math.max(0, Math.round(effortDrag ?? effortIndex)))].key}
                 onPointerDown={(event) => { const rect = event.currentTarget.getBoundingClientRect(); event.currentTarget.setPointerCapture(event.pointerId); setEffortDrag(Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width)) * 3); }}
                 onPointerMove={(event) => {
                   if (effortDrag === null) return;
                   const rect = event.currentTarget.getBoundingClientRect();
-                  setEffortDrag(Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width)) * 3);
+                  const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
+                  setEffortDrag(ratio * 3);
+                  // Codex behaviour: the level changes the moment the thumb crosses a
+                  // boundary, not when the mouse is released.
+                  const crossed = Math.min(EFFORT_LEVELS.length - 1, Math.max(0, Math.round(ratio * 3)));
+                  if (EFFORT_LEVELS[crossed].key !== effort && (crossed !== 3 || maxSupported)) setEffort(EFFORT_LEVELS[crossed].key);
                 }}
                 onPointerUp={(event) => {
                   const rect = event.currentTarget.getBoundingClientRect();
@@ -3207,12 +3216,12 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
                   event.preventDefault();
                   setEffort(EFFORT_LEVELS[next].key);
                 }}>
-                <div className="effort-track" data-level={EFFORT_LEVELS[Math.round(effortDrag ?? effortIndex)].key} aria-hidden="true" />
-                <span className="effort-fill" style={{ width: ((effortDrag ?? effortIndex) / 3) * 100 + "%" }} aria-hidden="true" />
+                <div className="effort-track" data-level={EFFORT_LEVELS[Math.min(maxSupported ? 3 : 2, Math.max(0, Math.round(effortDrag ?? effortIndex)))].key} aria-hidden="true" />
+                <span className="effort-fill" style={{ width: ((Math.min(maxSupported ? 3 : 2, effortDrag ?? effortIndex) / 3) * 100) + "%" }} aria-hidden="true" />
                 <span className="effort-ticks" aria-hidden="true">{EFFORT_LEVELS.map((level, index) => <i key={level.key} style={{ left: (index / 3) * 100 + "%" }} />)}</span>
-                <span className="effort-thumb" style={{ left: ((effortDrag ?? effortIndex) / 3) * 100 + "%" }} aria-hidden="true" />
+                <span className="effort-thumb" style={{ left: ((Math.min(maxSupported ? 3 : 2, effortDrag ?? effortIndex) / 3) * 100) + "%" }} aria-hidden="true" />
               </div>
-              <div className="effort-stops">{EFFORT_LEVELS.map((level, index) => <button key={level.key} type="button" className={index <= effortIndex ? "on" : ""} data-disabled={level.key === "max" && !maxSupported ? "true" : "false"} onClick={() => { if (index === 3 && !maxSupported) return; setEffort(level.key); }}>{level.label}</button>)}</div>
+              <div className="effort-stops">{EFFORT_LEVELS.map((level, index) => <button key={level.key} type="button" data-level={level.key} className={index <= effortIndex ? "on" : ""} data-disabled={level.key === "max" && !maxSupported ? "true" : "false"} onClick={() => { if (index === 3 && !maxSupported) return; setEffort(level.key); }}>{level.label}</button>)}</div>
               {!maxSupported && <p className="mp-note">{t("Max needs a provider that declares support for it.")}</p>}
             </div>
             <div className="mp-row"><span className="mp-label">{t("Context")}</span><span className="mp-value">~{totalTokens} {t("tokens")}</span></div>
@@ -3813,13 +3822,27 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
       {filtered.length === 0 ? <div className="card empty-state"><div className="empty-orbit" aria-hidden="true">✦</div><strong>{sessions.length ? t("No conversations match your search") : t("Your conversations will appear here")}</strong><span>{sessions.length ? t("Try another search term.") : t("Messages are saved automatically on this device.")}</span><button className="btn primary" onClick={createSession}>{t("Start chatting")}</button></div> : <div className="list conversation-list">{filtered.map((item) => {
         const record = savedSessions.find((session) => session.id === item.id);
         const snippet = record?.messages.find((message) => message.role === "user")?.content || t("No message preview");
-        return <div className="list-row conversation-row" key={item.id}>
+        return <div className="list-row conversation-row" key={item.id}
+          onContextMenu={(event) => { event.preventDefault(); const record = savedSessions.find((session) => session.id === item.id); if (!record) return; setHistoryMenu({ id: item.id, x: event.clientX, y: event.clientY }); }}>
           <span className="conversation-mark">✦</span>
           <button className="conversation-open" onClick={() => openSession(item.id)}><strong>{item.name}</strong><small>{snippet}</small><span className="conversation-meta"><span className="model-chip">{item.model || t("No model")}</span><span className="chip" title={t("Estimated tokens")}>~{formatTokenCount(record ? sessionUsage(record.messages).tokens : 0)}</span>
 {pricePerMillion > 0 && record ? <span className="chip" title={t("Estimated cost")}>{formatCost(costOf(sessionUsage(record.messages).tokens, pricePerMillion))}</span> : null}<span>{item.at ? new Date(item.at).toLocaleString(lang === "zh" ? "zh-CN" : "en-US") : ""}</span></span></button>
           <span className="conversation-actions"><button className="icon-action" title={t("Export as Markdown")} aria-label={t("Export as Markdown")} onClick={() => { const row = savedSessions.find((session) => session.id === item.id); if (row) void exportConversation({ name: row.name, model: row.model, createdAt: row.createdAt, updatedAt: row.updatedAt, messages: row.messages }); }}>⤓</button><button className="icon-action" title={item.pinned ? t("Unpin") : t("Pin")} aria-label={item.pinned ? t("Unpin conversation") : t("Pin conversation")} onClick={() => togglePinSession(item.id)}>{item.pinned ? "★" : "☆"}</button><button className="icon-action danger-text" title={t("Delete")} aria-label={t("Delete conversation")} onClick={() => deleteSession(item.id)}>×</button></span>
         </div>;
       })}</div>}
+      {historyMenu && (() => {
+        const target = savedSessions.find((session) => session.id === historyMenu.id);
+        if (!target) return null;
+        return <>
+          <div className="history-menu-backdrop" role="presentation" onMouseDown={() => setHistoryMenu(null)} onContextMenu={(event) => { event.preventDefault(); setHistoryMenu(null); }} />
+          <div className="conversation-menu history-menu" role="menu" style={{ left: historyMenu.x, top: historyMenu.y }}>
+            <button type="button" role="menuitem" onClick={() => { openSession(historyMenu.id); setHistoryMenu(null); }}>{t("Open")}</button>
+            <button type="button" role="menuitem" onClick={() => { void exportConversation(target); setHistoryMenu(null); }}>{t("Export as Markdown")}</button>
+            <hr />
+            <button type="button" role="menuitem" className="danger" onClick={() => { deleteSession(historyMenu.id); setHistoryMenu(null); }}>{t("Delete conversation")}</button>
+          </div>
+        </>;
+      })()}
     </section>;
   }
 
@@ -4808,20 +4831,6 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
           <button type="button" className="btn" onClick={() => finishAsk(true)}>{t("Skip")}</button>
           <button type="button" className="btn primary" disabled={allSkipped(buildAnswers(askOpen, askPicked, askCustom))} onClick={() => finishAsk(false)}>{t("Send answer")}</button>
         </div>
-      </section>
-    </div>}
-    {whatsNewOpen && <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) { setWhatsNewOpen(false); try { localStorage.setItem("hymnix.whatsNew", __APP_VERSION__); } catch { /* private mode */ } } }}>
-      <section className="confirm-dialog whats-new" role="dialog" aria-modal="true" aria-labelledby="whats-new-title">
-        <div className="dialog-icon">✦</div>
-        <h2 id="whats-new-title">{tf("What's new in {version}", { version: __APP_VERSION__ })}</h2>
-        <ul className="md-li">
-          <li>{t("Nine themes with Auto following Windows, and a preview gallery in Settings.")}</li>
-          <li>{t("A shortcut sheet in Settings, plus Alt+← back navigation on every page.")}</li>
-          <li>{t("Autosaved conversations with search, pinning, branching and undo.")}</li>
-          <li>{t("First-run setup, token speed while generating, and inline retry when a connection drops.")}</li>
-          <li>{t("Sharing shows a QR code and the people connected to this computer.")}</li>
-        </ul>
-        <div className="dialog-actions"><button type="button" className="btn" autoFocus onClick={() => { setActive("Changelog"); setWhatsNewOpen(false); try { localStorage.setItem("hymnix.whatsNew", __APP_VERSION__); } catch { /* private mode */ } }}>{t("See changelog")}</button><button type="button" className="btn primary" onClick={() => { setWhatsNewOpen(false); try { localStorage.setItem("hymnix.whatsNew", __APP_VERSION__); } catch { /* private mode */ } }}>{t("Got it")}</button></div>
       </section>
     </div>}
     {qrOpen && <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setQrOpen(false); }}>
