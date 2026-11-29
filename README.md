@@ -2,7 +2,7 @@
 
 **A local-first AI workbench for Windows.** Run models on your own machine, point at a cloud API when you want one, or let a friend lend you theirs — with a real terminal, real tools, and approvals that stay on the machine the work happens on.
 
-[![Release](https://img.shields.io/badge/release-1.5.0-blueviolet)](https://github.com/CarrisFlynn/hymnix-ai-server/releases)
+[![Release](https://img.shields.io/badge/release-1.5.1-blueviolet)](https://github.com/CarrisFlynn/hymnix-ai-server/releases)
 [![License](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-lightgrey)](#requirements)
 [![Python](https://img.shields.io/badge/python-3.11%2B-3776AB)](server/)
@@ -15,9 +15,9 @@
 
 | | |
 |---|---|
-| ![Chat](docs/screenshots/orbit-chat.png) | ![Terminal](docs/screenshots/orbit-terminal.png) |
+| ![Chat](docs/screenshots/orbit-chat.png) | ![Reasoning](docs/screenshots/orbit-reasoning.png) |
 | **Orbit chat** — the agent loop, with plan and trace on the same page. | **Terminal** — a real PTY: the built-in agent, PowerShell, Claude Code, Codex, Gemini, Ollama or Git Bash. |
-| ![Models](docs/screenshots/orbit-models.png) | ![Sharing](docs/screenshots/orbit-sharing.png) |
+| ![Terminal](docs/screenshots/orbit-terminal.png) | ![Light](docs/screenshots/orbit-light.png) |
 | **Models** — local models, downloads and hardware in one place. | **Sharing** — lend your hardware, or connect to someone who does. |
 
 ---

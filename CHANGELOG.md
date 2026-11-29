@@ -1,5 +1,29 @@
 # Changelog
 
+
+A release about the parts you touch with a mouse: how much reasoning you ask for, how a conversation is deleted, and what the two themes look like when the accent colour is allowed to cover real area instead of a few labels.
+
+### Security
+
+- **Path containment now resolves links before deciding.** A workspace file that was really a junction pointing outside the workspace used to pass the containment test, because the check normalised the path without following it. Every tool now resolves the nearest existing ancestor, checks that, and still reports the path the user wrote — an error message should not leak where the file really lives.
+- **Web fetch refuses more of the machine.** The block list was address-family blind: an IPv4-mapped IPv6 address, a NAT64 form or a reserved range could reach the same private endpoint in a different notation. All of them are refused now, and the address that passed the check is the address actually connected to, so a second DNS answer cannot redirect the request.
+- **A malformed request is a 400, not a 500.** A shared endpoint handed a body it could not parse answered with a server error, which is how one client bug becomes a log full of failures.
+- **Guests stay off the disk.** A session that joins another machine's model is refused on the tool and file endpoints outright: the host provides compute, not storage.
+- **A wrong key cannot reset its own ban counter.** Repeating an invalid key used to clear the count on some paths; the counter now only moves forward until the window expires.
+- **Renames are all-or-nothing.** If one edit in a cross-file rename cannot be placed, the whole operation writes nothing and says which file refused it, instead of leaving a half-renamed tree.
+- **Patches keep the file's line endings.** A patch applied to a CRLF file could leave it mixed, which turns one edit into a whole-file diff in someone's review.
+
+### Features
+
+- **The reasoning control is rebuilt from the ground up.** The knob follows the pointer while you hold it and eases onto the level when you let go, so it is neither a slider that ignores your hand nor one that jumps on a click. The stops and their labels are generated from the same list, so the level you read is the level you land on, and the labels sit exactly under the points the knob can occupy. The energy layer, the sweep and the star field run at every level above the first, and the control keeps its own motion even when the rest of the app is set to reduce motion — a static slider with no feedback is worse than the movement it avoids.
+- **Deleting a conversation is a button.** History rows carry a trash control that turns red on hover, sidebar rows reveal one when you point at them, and the right-click menu remains for people who know it is there. Undo is still offered for a few seconds after the fact.
+- **The history timestamp tells the truth.** Opening an old conversation no longer stamps it "just now"; the time only moves when the conversation itself changes.
+- **Two themes were redrawn.** Aurora cyan is black with one cold cyan accent, and it is built the way a two-colour theme should be: the accent reaches into the borders, the tinted blocks and the selected row instead of sitting only on text and buttons. Camellia white is now a soft milk white — a warm cream ground, warm hairlines, warm white cards — which stops a light theme from reading like an empty document.
+
+### Under the hood
+
+- The behavioural gate covers 304 JavaScript tests and 18 Python tests, a contrast check of 279 colour pairs across nine themes, a tool advertising check and four browser probes.
+
 ## 1.5.0
 
 A release about where the work actually happens: the model can stay anywhere, the tools now belong to the machine that owns the files, and the terminal is a real terminal.
@@ -74,12 +98,12 @@ The agent can finally reach the tools it was offered, and the file tools stop da
 
 ## Shipped in 1.4.3 — section reorder, details, tree and jobs (2026-11-27)
 
-The remaining four gaps against DSH's session panel.
+Four session-panel gaps, closed.
 
 ### Added
 
 - **Section drag-reorder** — each title carries a grip; the order persists in `hymnix.panel.order.v1`, so the panel keeps the arrangement the reader chose.
-- **Hover details per row** — updated time and the last error appear under a row on hover, the way DSH's PanelDetails shows facts without opening anything.
+- **Hover details per row** — updated time and the last error appear under a row on hover, so the facts are visible without opening anything.
 - **Subagent tree and detail view** — agents take an optional `parent`, rows nest with indentation and an expand chevron, and clicking a name opens its transcript inside the panel with a DSH-style path breadcrumb (`lead/reviewer`) and a back link.
 - **Jobs section** — the panel now shows up to four jobs with status and elapsed time, alongside Environment and Subagents.
 
@@ -93,19 +117,19 @@ The remaining four gaps against DSH's session panel.
 
 ### Changed
 
-- **Subagents moved out of Context.** DSH's `conversation.session.panel` is a floating panel in the chat view's aside, toggled from the session header — not a settings tab. Hymnix now has the same: a 会话面板 toggle next to the conversation menu, a right-side panel with an Environment section (working folder, model, mode) and the 子智能体 section. Escape or a pointer outside closes it; the toggle itself does not count as outside.
+- **Subagents moved out of Context.** The session panel is a floating panel in the chat view's aside, toggled from the session header — not a settings tab. Hymnix now has the same: a 会话面板 toggle next to the conversation menu, a right-side panel with an Environment section (working folder, model, mode) and the 子智能体 section. Escape or a pointer outside closes it; the toggle itself does not count as outside.
 - The Context tab is back to system prompt and conversation facts.
 
 ### Known gaps (honest)
 
 - No section drag-reorder, no per-row hover details, no nested subagent tree, and no Jobs section in the panel yet.
 
-## Shipped in 1.4.3 — subagents shown the DSH way (2026-11-27)
+## Shipped in 1.4.3 — subagents in the session panel (2026-11-27)
 
 ### Changed
 
-- **Subagents are a section in the conversation panel, not a page of their own.** After reading DSH's `ui-subagent`, the standalone Agents page was removed: it now sits at the top of the Context tab as 「子智能体」, with the running count in the header, running rows first, then the most recently active, five before the fold, and each row carrying a status dot, its activity (running / idle / failed) and its message count.
-- **The Code page is gone.** DSH exposes navigation as tools, not as a screen, so `code.outline` / `code.definition` / `code.references` stay model-side only.
+- **Subagents are a section in the conversation panel, not a page of their own.** The standalone Agents page was removed: it now sits at the top of the Context tab as 「子智能体」, with the running count in the header, running rows first, then the most recently active, five before the fold, and each row carrying a status dot, its activity (running / idle / failed) and its message count.
+- **The Code page is gone.** Navigation belongs to the model as tools, not to a screen, so `code.outline` / `code.definition` / `code.references` stay model-side only.
 
 ### Fixed
 
@@ -126,7 +150,7 @@ The remaining four gaps against DSH's session panel.
 
 ## Shipped in 1.4.3 — named agents and symbol navigation (2026-11-27)
 
-Two more capabilities from the DSH comparison: several agents with their own history, and code navigation without a language server.
+Two more capabilities: several agents with their own history, and code navigation without a language server.
 
 ### Added
 
@@ -153,7 +177,7 @@ One shell that survives across tool calls, so a multi-step command sequence keep
 
 ## Shipped in 1.4.3 — subagents, goals and skills (2026-11-27)
 
-The rest of the DSH capability slice, all local: delegation, a durable objective, and on-demand domain knowledge.
+The rest of the capability slice, all local: delegation, a durable objective, and on-demand domain knowledge.
 
 ### Added
 
@@ -169,7 +193,7 @@ The rest of the DSH capability slice, all local: delegation, a durable objective
 
 ## Shipped in 1.4.3 — agent-side tools (2026-11-27)
 
-First capability slice from the DSH comparison: the agent can change the machine, not only read it.
+First capability slice: the agent can change the machine, not only read it.
 
 ### Added
 
@@ -236,7 +260,7 @@ The six capabilities the desktop shell was missing, four provider dialects behin
 ### Changed
 
 - **The gateway is optional.** Health, model list, load/unload/delete, Ollama start and a local chat turn all talk to Ollama directly, so stopping the gateway no longer stops the app.
-- **"Always allow" answers the request.** It now approves the pending call and remembers the preference in one action, the way DSH's approval card does; the row disables while the answer is in flight.
+- **"Always allow" answers the request.** It now approves the pending call and remembers the preference in one action, the way the approval card does; the row disables while the answer is in flight.
 - **Language switching is reversible.** The DOM-rewriting translator is gone; every string goes through `t()`.
 - **Docs state the truth about signing.** README and `docs/SIGNING.md` say the builds are unsigned.
 
@@ -289,7 +313,7 @@ The six capabilities the desktop shell was missing, four provider dialects behin
 
 ### Changed
 
-- The sidebar follows the Codex and Claude arrangement: new chat, workspace and page navigation at the top, recent conversations below them taking the remaining height. One scroll column, and labels no longer sit on top of conversation rows.
+- The sidebar follows one arrangement: new chat, workspace and page navigation at the top, recent conversations below them taking the remaining height. One scroll column, and labels no longer sit on top of conversation rows.
 - Your messages are right-aligned bubbles; replies are left-aligned body text without the two large avatars.
 - Appearance lost the light/dark/auto switch and the hover preview: clicking a theme card switches to it, thumbnails use each theme's real colours, and one card per row is selected.
 - The composer no longer duplicates the model and reasoning pickers, which live in the right-hand panel.

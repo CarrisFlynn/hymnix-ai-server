@@ -2,7 +2,7 @@
 
 **面向 Windows 的本地优先 AI 工作台。** 模型可以跑在自己的机器上、直接连云端 API，也可以用朋友共享给你的算力——配上真终端、真工具，以及**留在文件所在那台机器上**的审批。
 
-[![Release](https://img.shields.io/badge/release-1.5.0-blueviolet)](https://github.com/CarrisFlynn/hymnix-ai-server/releases)
+[![Release](https://img.shields.io/badge/release-1.5.1-blueviolet)](https://github.com/CarrisFlynn/hymnix-ai-server/releases)
 [![License](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-lightgrey)](#环境要求)
 
@@ -14,9 +14,9 @@
 
 | | |
 |---|---|
-| ![对话](docs/screenshots/orbit-chat.png) | ![终端](docs/screenshots/orbit-terminal.png) |
+| ![对话](docs/screenshots/orbit-chat.png) | ![推理等级](docs/screenshots/orbit-reasoning.png) |
 | **Orbit 对话** —— 代理循环，计划与轨迹就在同一页。 | **终端** —— 真 PTY：自带 agent、PowerShell、Claude Code、Codex、Gemini、Ollama、Git Bash。 |
-| ![模型](docs/screenshots/orbit-models.png) | ![共享](docs/screenshots/orbit-sharing.png) |
+| ![终端](docs/screenshots/orbit-terminal.png) | ![浅色](docs/screenshots/orbit-light.png) |
 | **模型** —— 本地模型、下载、硬件信息集中在一处。 | **共享** —— 借出你的算力，或连上愿意借的人。 |
 
 ---
