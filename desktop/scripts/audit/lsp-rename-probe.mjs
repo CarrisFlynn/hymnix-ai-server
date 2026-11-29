@@ -1,11 +1,11 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { runLspQuery } from "../../src/main/lsp.ts";
 
 // Live probe for the rename plan across files: a real language server is asked to
 // rename an exported symbol used in two files, and the plan must name both.
 
-process.env.HYMNIX_LSP_TYPESCRIPT = "C:/Users/xiaoy/Desktop/Hymnix AI 1.4.0/lsp-server/node_modules/typescript-language-server/lib/cli.mjs";
+process.env.HYMNIX_LSP_TYPESCRIPT = resolve(process.cwd(), "..", "lsp-server", "node_modules/typescript-language-server/lib/cli.mjs");
 
 const root = join(process.cwd(), ".hx-rename-fixture");
 rmSync(root, { recursive: true, force: true });

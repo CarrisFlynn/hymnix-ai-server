@@ -28,8 +28,10 @@ test("a real archive is unpacked with its directory structure", () => {
   assert.ok(result.directories >= 2, "directories reported");
 });
 
-test("the staged language server archive carries its dependencies", () => {
+test("the staged language server archive carries its dependencies", (t) => {
   const archive = join(process.cwd(), "build", "lsp-runtime.tar");
+  // build/ is not in the repository: a clean checkout runs this after `pnpm stage:lsp`.
+  if (!existsSync(archive)) { t.skip("build/lsp-runtime.tar is not staged"); return; }
   const work = mkdtempSync(join(tmpdir(), "hx-tar-lsp-"));
   const result = extractTar(archive, work);
   assert.ok(result.files > 100, "expected a real bundle, got " + result.files + " files");

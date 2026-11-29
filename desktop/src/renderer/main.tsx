@@ -1181,6 +1181,8 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
         // not be repeated: only a clean, transient failure is worth another try.
         if (!plan.retry) throw reason;
         await wait(plan.delayMs);
+      // Stop means stop: a cancel during backoff must not fire another request.
+      if (requestRef.current !== requestId) throw new Error("cancelled");
       }
     }
   }
@@ -1224,6 +1226,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
         const plan = retryPlan({ error: reply.error, attempt });
         if (!plan.retry) return reply;
         await wait(plan.delayMs);
+      if (requestRef.current !== requestId) return reply;
       }
     })();
     agentRunsRef.current.set(name, { requestId, said, run: promise });
@@ -1295,17 +1298,19 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     }
     if (call.name === "lsp") {
       const answer = await window.hymnix.lsp.query({
-        operation: String(args.operation || "") as "definition" | "references" | "symbols",
+        operation: String(args.operation || "") as "definition" | "references" | "symbols" | "rename",
         file: String(args.file || ""),
         line: Number(args.line) || 1,
         character: Number(args.character) || 1,
-      }).catch((reason: unknown) => ({ ok: false, operation: undefined as string | undefined, server: undefined as string | undefined, error: String(reason) } as { ok: boolean; operation?: string; server?: string; error?: string; hint?: string; results?: Array<{ file: string; line: number; character: number }> }));
+        // A dry-run rename only means something with the name it would write.
+        ...(String(args.operation || "") === "rename" ? { newName: String(args.newName || "") } : {}),
+      }).catch((reason: unknown) => ({ ok: false, operation: undefined as string | undefined, server: undefined as string | undefined, error: String(reason) } as { ok: boolean; operation?: string; server?: string; error?: string; hint?: string; results?: Array<{ file: string; line: number; character: number }>; edits?: Array<{ file: string; line: number; character: number; endLine: number; endCharacter: number; oldText: string; newText: string }> }));
       if (!answer.ok) {
         recordEvidence({ kind: "tool", title: "lsp " + String(args.operation || ""), detail: String(answer.error || "failed"), status: "error", durationMs: Math.round(performance.now() - started) });
         return JSON.stringify({ ok: false, error: answer.error || "lsp_failed", ...(answer.hint ? { hint: answer.hint } : {}) });
       }
       recordEvidence({ kind: "tool", title: "lsp " + String(args.operation || ""), detail: String(args.file || "") + " → " + (answer.results || []).length, status: "ok", durationMs: Math.round(performance.now() - started) });
-      return JSON.stringify({ ok: true, operation: answer.operation, results: answer.results, server: answer.server });
+      return JSON.stringify({ ok: true, operation: answer.operation, results: answer.results, edits: answer.edits, server: answer.server });
     }
     if (call.name === "read_image") {
       const image = await window.hymnix.files.image(String(args.path || "")).catch((reason: unknown) => ({ ok: false, mime: undefined as string | undefined, data: undefined as string | undefined, bytes: undefined as number | undefined, path: undefined as string | undefined, error: String(reason) }));
@@ -1571,7 +1576,16 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     try {
       // A local tool runs in this app, so the gateway's approval queue cannot see it.
       if (DANGER_LOCAL_TOOLS.has(call.name)) {
-        const approved = await requestLocalApproval(call.name, args as Record<string, unknown>, [t("Changes files or runs a command inside the workspace")]);
+        const reasons = [t("Changes files or runs a command inside the workspace")];
+        if (call.name === "test.run") {
+          // The model's arguments rarely name the command, so ask what would actually run.
+          const plan = await window.hymnix.testPlan({
+            path: typeof args.path === "string" ? args.path : undefined,
+            command: typeof args.command === "string" ? args.command : undefined,
+          }).catch(() => ({ ok: false as const, command: undefined, error: "plan_unavailable" }));
+          reasons.unshift(plan.ok && plan.command ? t("Runs") + ": " + plan.command : t("Runs your project's test script"));
+        }
+        const approved = await requestLocalApproval(call.name, args as Record<string, unknown>, reasons);
         if (!approved) {
           recordEvidence({ kind: "approval", title: call.name, detail: t("You denied this call"), status: "denied", durationMs: Math.round(performance.now() - started) });
           return JSON.stringify({ ok: false, error: "denied_by_user" });
@@ -2076,11 +2090,12 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
       const attempt = (): void => {
         const decision = automationRunDecision({ hasModel: Boolean(modelRef.current), model: modelRef.current, waitedMs: Date.now() - startedAt });
         if (decision && decision.report === "sent") {
-          report("sent", decision.detail);
-          // A rejected send is the one failure the renderer can prove on its own.
-          void sendRef.current(task.prompt).catch((reason: unknown) => {
-            const failed = automationRunDecision({ error: reason instanceof Error ? reason.message : String(reason) });
-            if (failed) report("failed", failed.detail);
+          // "Sent" is only true once the turn actually ran. send() now reports its
+          // own outcome, so an offline gateway is recorded as failed, not sent.
+          void sendRef.current(task.prompt).then((outcome) => {
+            if (outcome && outcome.ok) { report("sent", decision.detail); return; }
+            const failed = automationRunDecision({ error: (outcome && outcome.error) || "send_failed" });
+            report("failed", (failed && failed.detail) || (outcome && outcome.error) || "send_failed");
           });
           return;
         }
@@ -2419,20 +2434,20 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
   }
 
   // A scheduled task fires long after the render that registered the listener.
-  const sendRef = useRef<(text?: string) => Promise<void>>(async () => undefined);
+  const sendRef = useRef<(text?: string) => Promise<{ ok: boolean; error?: string }>>(async () => ({ ok: false, error: "not_ready" }));
   const modelRef = useRef(model);
   modelRef.current = model;
-  async function send(textOverride?: string, historyOverride?: Message[]) {
+  async function send(textOverride?: string, historyOverride?: Message[]): Promise<{ ok: boolean; error?: string }> {
     const typed = (textOverride ?? draft).trim();
-    if ((!typed && !attachments.length) || requestRef.current) return;
-    if (textOverride === undefined && typed.startsWith("/") && runSlash(typed)) { setDraft(""); return; }
+    if ((!typed && !attachments.length) || requestRef.current) return { ok: true, error: "skipped" };
+    if (textOverride === undefined && typed.startsWith("/") && runSlash(typed)) { setDraft(""); return { ok: true }; }
     const usingCloud = source === "cloud";
     const selectedLocal = models.find((item) => item.name === model);
     // A local model does not have to be resident first: Ollama loads it on the
     // first request. Gating on "loaded" made a freshly picked model impossible to
     // use until the user found the load button.
     const ready = usingCloud ? !!cloudModel.trim() && !!cloudBase.trim() : !!model;
-    if (!ready) { setStartupNote(t("Pick a model, start Ollama, or switch to Cloud API.")); window.setTimeout(() => setStartupNote(""), 5000); return; }
+    if (!ready) { setStartupNote(t("Pick a model, start Ollama, or switch to Cloud API.")); window.setTimeout(() => setStartupNote(""), 5000); return { ok: false, error: "no_model" }; }
     const attached = attachments.map((item) => item.kind === "text" && item.text
       ? `[Attached: ${item.name}]\n\`\`\`\n${item.text}\n\`\`\``
       : `[Attached: ${item.name} · ${Math.max(1, Math.round(item.size / 1024))} KB]`).join("\n\n");
@@ -2485,11 +2500,11 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
         }
         wire.push({ role: "assistant", content: turn.text, tool_calls: turn.calls.map((call) => ({ id: call.id, type: "function" as const, function: { name: call.name, arguments: call.arguments } })) });
         for (const call of turn.calls) {
-          if (requestRef.current !== requestId) return;
+          if (requestRef.current !== requestId) return { ok: false, error: "cancelled" };
           setLoopState({ round: round + 1, waitingFor: "" });
           wire.push({ role: "tool", tool_call_id: call.id, content: await runToolCall(call, round + 1) });
         }
-        if (requestRef.current !== requestId) return;
+        if (requestRef.current !== requestId) return { ok: false, error: "cancelled" };
         if (toolImagesRef.current.length) {
           const shots = toolImagesRef.current.splice(0, 4);
           // Anything past the fourth would otherwise ride along on the NEXT round as
@@ -2504,12 +2519,14 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
         setLoopState({ round: round + 2, waitingFor: "" });
       }
     } catch (reason) {
-      if (requestRef.current !== requestId) return;
+      if (requestRef.current !== requestId) return { ok: false, error: "cancelled" };
       setState("degraded");
       const detail = reason instanceof Error ? reason.message : String(reason);
       setMessages((current) => current.map((item, index) => index === current.length - 1 && item.role === "assistant"
         ? { ...item, error: detail || t("Connection lost") } : item));
+      return { ok: false, error: detail };
     } finally { if (requestRef.current === requestId) { requestRef.current = null; setChatBusy(false); setLoopState(null); } }
+    return { ok: true };
   }
   function settleTransport() {
     const elapsed = performance.now() - transport.current.startedAt;

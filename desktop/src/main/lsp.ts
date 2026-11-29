@@ -42,7 +42,7 @@ export function identifierAt(source: string, line: number, character: number): s
 export function filesMentioning(root: string, identifier: string, limit = 24): string[] {
   const name = String(identifier || "").trim();
   if (name.length < 2) return [];
-  const pattern = new RegExp("(^|[^A-Za-z0-9_$])" + name.replace(/[.*+?^${}()|[\]\\]/g, "\\export type LspAnswer = {") + "([^A-Za-z0-9_$]|$)");
+  const pattern = new RegExp("(^|[^A-Za-z0-9_$])" + name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "([^A-Za-z0-9_$]|$)");
   const skip = new Set([".git", "node_modules", "dist", "build", "release", "out", "coverage", ".next", "target"]);
   const found: string[] = [];
   let visited = 0;
@@ -230,6 +230,15 @@ export function runLspQuery(query: LspQuery, timeoutMs = DEFAULT_TIMEOUT): Promi
         if (row.id === 1) { beginWork(); continue; }
         if (row.id !== requestedId) continue;
         clearTimeout(timer);
+        // A refused request (bad newName, position not on a symbol, server error)
+        // has to be reported as a refusal: an undefined result and an empty edit
+        // list look identical to "succeeded, nothing to change".
+        const failure = (row as { error?: { message?: string; code?: number } }).error;
+        if (failure) {
+          finish({ ok: false, operation: query.operation, server: binary, error: "lsp_error",
+                   hint: String(failure.message || ("JSON-RPC error " + (failure.code ?? ""))).slice(0, 300) });
+          continue;
+        }
         const result = row.result;
         if (query.operation === "rename") {
           finish({ ok: true, operation: "rename", server: binary, edits: flattenWorkspaceEdit(result, query.root).slice(0, 200) });

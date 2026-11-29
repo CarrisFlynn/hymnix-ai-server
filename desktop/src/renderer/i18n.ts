@@ -1,6 +1,8 @@
 export type Lang = "en" | "zh";
 
 export const zh: Record<string, string> = {
+  "Runs": "运行",
+  "Runs your project's test script": "运行项目的测试脚本",
   "Shared sessions only run Orbit": "共享会话只能使用 Orbit",
   "Changes files or runs a command inside the workspace": "会改动工作区里的文件，或执行一条命令",
   "Terminal mode": "终端模式",

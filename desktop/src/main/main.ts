@@ -3,11 +3,12 @@ import { createWorktree, listWorktrees, removeWorktree } from "./worktree.ts";
 import { runLspQuery } from "./lsp.ts";
 import { runProgram } from "./run-code.ts";
 import { extractTar } from "./tar.ts";
-import { callLocalTool, configureTools, hasLocalTool, isDangerousTool, listToolDefs } from "./agent-tools.ts";
+import { callLocalTool, configureTools, hasLocalTool, isDangerousTool, listToolDefs, safePath } from "./agent-tools.ts";
 // Registers shell.run, term.* and web.fetch alongside the file tools.
 import { createConsoleDecoder, decodeConsole } from "./agent-shell.ts";
 import "./agent-shell.ts";
 // Registers test.run.
+import { detectTestCommand, planRelevantRun } from "./test-runner.ts";
 import "./test-runner.ts";
 // Registers lsp.rename.
 import "./agent-lsp.ts";
@@ -1126,12 +1127,23 @@ function codeRoot(): string {
 }
 
 function registerCodeIpc(): void {
-  ipcMain.handle("lsp:query", async (event, raw: unknown) => {
+    // What test.run would actually execute, so the approval can say it out loud
+  // instead of showing the model's nearly-empty arguments.
+  ipcMain.handle("test:plan", (event, raw: unknown) => {
+    assertSender(event);
+    const v = raw && typeof raw === "object" ? raw as Record<string, unknown> : {};
+    const root = safePath(typeof v.path === "string" && v.path.trim() ? v.path : ".");
+    const detected = detectTestCommand(root);
+    if (detected) return { ok: true, command: planRelevantRun({ command: detected.command, root }).command || detected.command, source: detected.source };
+    const override = typeof v.command === "string" ? v.command.trim() : "";
+    return override ? { ok: true, command: override, source: "argument" } : { ok: false, error: "no_test_script" };
+  });
+ipcMain.handle("lsp:query", async (event, raw: unknown) => {
     assertSender(event);
     const v = raw && typeof raw === "object" ? raw as Record<string, unknown> : {};
     const operation = String(v.operation || "");
     if (!["definition", "references", "symbols", "rename"].includes(operation)) throw new Error(JSON.stringify({ code: "invalid_request", message: "Invalid lsp operation" }));
-    return await runLspQuery({ root: codeRoot(), operation: operation as "definition" | "references" | "symbols" | "rename", file: String(v.file || ""), line: Number(v.line) || 1, character: Number(v.character) || 1 });
+    return await runLspQuery({ root: codeRoot(), newName: typeof v.newName === "string" ? v.newName : "", operation: operation as "definition" | "references" | "symbols" | "rename", file: String(v.file || ""), line: Number(v.line) || 1, character: Number(v.character) || 1 });
   });
   ipcMain.handle("code:outline", (event, raw: unknown) => {
     assertSender(event);

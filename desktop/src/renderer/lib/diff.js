@@ -69,7 +69,7 @@ export function previewText(preview, limit = 120) {
     const counts = [];
     if (hunk.removed) counts.push("-" + hunk.removed);
     if (hunk.added) counts.push("+" + hunk.added);
-    rows.push((hunk.path || "(no path)") + (counts.length ? "  " + counts.join(" ") : ""));
+    rows.push((hunk.path || "(no path)") + (counts.length ? "  " + counts.join(" ") : "") + (hunk.all ? "  · every occurrence, not just this one" : ""));
     for (const line of hunk.lines || []) rows.push(line.op + line.text);
     if (hunk.truncated) rows.push("…");
     rows.push("");

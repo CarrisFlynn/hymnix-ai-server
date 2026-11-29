@@ -291,7 +291,9 @@ registerTool({
     const eol = original.includes("\r\n") ? "\r\n" : "\n";
     const withEol = find.replace(/\r?\n/g, eol);
     if (withEol !== find) attempts.push({ text: withEol, matched: "line_endings" });
-    const trimmed = withEol.replace(/\n+$/, "");
+    // Strip the ending the file actually uses: a CRLF file that ends without a
+    // newline used to keep a stray \r here, so the trimmed attempt never matched.
+    const trimmed = withEol.replace(/(?:\r?\n)+$/, "").replace(/\r$/, "");
     if (trimmed && trimmed !== withEol) attempts.push({ text: trimmed, matched: "trailing_newline" });
     let needle = find;
     let matched = "";
@@ -306,9 +308,9 @@ registerTool({
     }
     if (count === 0) fail("find_not_present");
     if (count > 1 && !args.all) fail("find_not_unique");
-    let body = replace;
-    if (matched !== "exact" && matched !== "trailing_newline") body = replace.replace(/\r?\n/g, eol);
-    if (matched === "trailing_newline") body = replace;
+    // Whenever the model's line endings did not match the file's, its replacement
+    // must adopt the file's endings too: otherwise a CRLF file comes back mixed.
+    const body = matched === "exact" ? replace : replace.replace(/\r?\n/g, eol);
     const updated = args.all ? original.split(needle).join(body) : original.replace(needle, body);
     writeExact(target, updated);
     return { path: relPath(target), replaced: args.all ? count : 1, before: Buffer.byteLength(original), after: Buffer.byteLength(updated), ...(matched === "exact" ? {} : { matched }) };
@@ -348,7 +350,11 @@ registerTool({
       const count = original.split(find).length - 1;
       if (count === 0) fail("find_not_present");
       if (count > 1 && !edit.all) fail("find_not_unique");
-      const updated = edit.all ? original.split(find).join(String(edit.replace ?? "")) : original.replace(find, String(edit.replace ?? ""));
+      const eol = original.includes("\r\n") ? "\r\n" : "\n";
+      const replacementRaw = String(edit.replace ?? "");
+      const findHasCrlf = find.includes("\r\n");
+      const replacement = findHasCrlf || !original.includes("\r\n") ? replacementRaw : replacementRaw.replace(/\r?\n/g, eol);
+      const updated = edit.all ? original.split(find).join(replacement) : original.replace(find, replacement);
       prepared.push({ target, original, updated, before: Buffer.byteLength(original), after: Buffer.byteLength(updated) });
     }
     // A patch is one change. If a write fails after another already landed, put the

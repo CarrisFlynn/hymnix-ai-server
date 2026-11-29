@@ -768,6 +768,8 @@ export type DesktopApi = {
   };
   pty: PtyApi;
   sessionExport: SessionExportApi;
+  /** What test.run would execute, for the approval drawer. */
+  testPlan: (input: { path?: string; command?: string }) => Promise<{ ok: boolean; command?: string; source?: string; error?: string }>;
   lsp: {
     query: (input: { operation: "definition" | "references" | "symbols" | "rename"; file: string; line?: number; character?: number; newName?: string }) => Promise<{ ok: boolean; operation?: string; server?: string; results?: Array<{ file: string; line: number; character: number; name?: string }>; edits?: Array<{ file: string; line: number; character: number; endLine: number; endCharacter: number; oldText: string; newText: string }>; error?: string; hint?: string }>;
   };

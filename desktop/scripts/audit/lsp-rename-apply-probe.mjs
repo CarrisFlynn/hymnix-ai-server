@@ -1,12 +1,12 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { callLocalTool, configureTools } from "../../src/main/agent-tools.ts";
 import "../../src/main/agent-lsp.ts";
 
 // Live probe for lsp.rename: a real language server computes the edits and the tool
 // writes them across two files.
 
-process.env.HYMNIX_LSP_TYPESCRIPT = "C:/Users/xiaoy/Desktop/Hymnix AI 1.4.0/lsp-server/node_modules/typescript-language-server/lib/cli.mjs";
+process.env.HYMNIX_LSP_TYPESCRIPT = resolve(process.cwd(), "..", "lsp-server", "node_modules/typescript-language-server/lib/cli.mjs");
 
 const root = join(process.cwd(), ".hx-rename-apply");
 rmSync(root, { recursive: true, force: true });
