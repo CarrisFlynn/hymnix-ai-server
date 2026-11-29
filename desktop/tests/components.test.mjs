@@ -116,7 +116,7 @@ test("theme swatches mirror the accent colour in each theme file", () => {
   assert.equal(definitions.length, 9, "all nine presets must declare swatch, bg and surface");
   const files = {
     "camellia-white": "light-camellia", "deep-sea-blue": "light-deepsea", "ink-green": "light-ink",
-    "honey-crimson": "light-honey", "emerald-silver": "dark-emerald", "orange-dark": "dark-orange",
+    "honey-crimson": "light-honey", "aurora-cyan": "dark-aurora", "orange-dark": "dark-orange",
     "rog-red-black": "dark-rog", "neon-black": "dark-neon", "graphite-gold": "dark-graphite",
   };
   for (const definition of definitions) {

@@ -1,12 +1,13 @@
 :root[data-theme="camellia-white"] {
-  /* Pure-white version of the reference design: neutral surfaces, crimson only
-     on actions, the active icon and the selected row. */
-  --bg:#FFFFFF; --sidebar:#F1F1F1; --surface:#FFFFFF; --raised:#FFFFFF; --sunken:#F5F5F5;
-  --border:#E9E9E9; --border-strong:#8C8C8C;
-  --text:#111111; --muted:#5A5A5A; --faint:#6E6E6E;
+  /* Soft milk white: a warm cream ground instead of paper white, warm hairlines instead
+     of neutral grey, and the crimson kept for actions. Warmth is what keeps a light
+     theme from looking like an empty document. */
+  --bg:#FAF7F2; --sidebar:#F3EDE5; --surface:#FFFDFA; --raised:#FFFFFF; --sunken:#F0EAE1;
+  --border:#E2D8CC; --border-strong:#8B7D6F;
+  --text:#201B17; --muted:#6C625A; --faint:#7A6E63;
   --accent:#E72D48; --accent-fill:#D8233F; --accent-fill-base:#D8233F;
   --accent-hover:#CB1F3A; --accent-hover-base:#CB1F3A; --accent-pressed:#B01A33;
-  --on-accent:#FFFFFF; --accent-text:#C81F3B; --accent-soft:#FDEEF0; --highlight:#F2F2F2;
+  --on-accent:#FFFFFF; --accent-text:#C81F3B; --accent-soft:#FBE8EA; --highlight:#F1EAE2;
   --term-bg:#141414; --term-fg:#F2F2F2; --term-muted:#9A9A9A; --term-prompt:#FF8A97;
   --success:#1B7A57; --success-soft:#E9F5EE; --warning:#A25C00; --warning-soft:#FFF4E0; --danger:#C0262D; --danger-soft:#FDEAE8;
   --term-success:#4ADE80; --term-warning:#FBBF24; --term-error:#FF8A8A;

@@ -1,0 +1,14 @@
+:root[data-theme="aurora-cyan"] {
+  /* Built the way the graphite-gold theme is built: one base colour plus one accent,
+     and the accent reaches into the borders and the tinted blocks instead of sitting
+     only on text and buttons. A signature colour has to cover area, not just labels. */
+  --bg:#000000; --sidebar:#0D1719; --surface:#111C1E; --raised:#17262A; --sunken:#040607;
+  --border:#21464B; --border-strong:#6FA3AA;
+  --text:#EDEDED; --muted:#AAB6B8; --faint:#7D8C8F;
+  --accent:#00DFEA; --accent-fill:#00DFEA; --accent-fill-base:#00DFEA;
+  --accent-hover:#33E8F1; --accent-hover-base:#33E8F1; --accent-pressed:#00C4CE;
+  --on-accent:#001416; --accent-text:#00DFEA; --accent-soft:#0A3F46; --highlight:#14363B;
+  --term-bg:var(--bg); --term-fg:var(--text); --term-muted:var(--muted); --term-prompt:var(--accent-text);
+  --success:#3DDC97; --success-soft:#0E2A20; --warning:#FFB84D; --warning-soft:#2A2110; --danger:#FF6B6B; --danger-soft:#2A1414;
+  --term-success:#3DDC97; --term-warning:#FFB84D; --term-error:#FF6B6B;
+}

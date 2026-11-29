@@ -1,7 +1,7 @@
 export type Lang = "en" | "zh";
 
 export const zh: Record<string, string> = {
-  "Emerald silver": "翡翠银",
+  "Aurora cyan": "极光青",
   "Runs": "运行",
   "Runs your project's test script": "运行项目的测试脚本",
   "Shared sessions only run Orbit": "共享会话只能使用 Orbit",
