@@ -24,6 +24,24 @@ A release about the parts you touch with a mouse: how much reasoning you ask for
 
 - The behavioural gate covers 304 JavaScript tests and 18 Python tests, a contrast check of 279 colour pairs across nine themes, a tool advertising check and four browser probes.
 
+
+## 1.5.2
+
+A patch release for three regressions in 1.5.1. No new features, no behaviour changes beyond the fixes.
+
+### Fixed
+
+- **New chat actually starts empty.** The button only switched the session id, so the previous transcript stayed on screen and was saved under a second id; the next message also carried context the user never chose.
+- **Undo restores the conversation it deleted.** Deleting the active conversation replaced its id, and undo restored the messages without it, so the next autosave created a duplicate.
+- **The first paint has a theme.** The pre-React bootstrap still named the retired dark theme, so a fresh dark start and an upgrade from 1.5.0 painted with no colour variables until React mounted. Old and short-lived theme ids now resolve to the current one.
+- **The history timestamp moves when the text does.** Regenerating a reply or deleting a turn changed the conversation without changing the bubble count, so the time stayed put.
+- **The history context menu can be dismissed** with Escape, a wheel scroll, a window blur or a resize, and it no longer opens off-screen near the right or bottom edge.
+- **The sidebar delete is a real button**: focusable with Tab even while faded out, and no longer nested inside another button.
+
+### Housekeeping
+
+- Removed twenty one-off diagnostic scripts that were committed but never run by the gate.
+
 ## 1.5.0
 
 A release about where the work actually happens: the model can stay anywhere, the tools now belong to the machine that owns the files, and the terminal is a real terminal.
