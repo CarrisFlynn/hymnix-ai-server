@@ -1,0 +1,13 @@
+import { _electron as electron } from "@playwright/test";
+import { resolve } from "node:path";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+const cwd = resolve(process.cwd());
+const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE;
+const app = await electron.launch({ args: ["--user-data-dir=" + mkdtempSync(resolve(tmpdir(), "hx-err-")), "."], cwd, env });
+const win = await app.firstWindow();
+win.on("console", (m) => { if (m.type() === "error") console.log("CONSOLE " + m.text().slice(0, 300)); });
+win.on("pageerror", (e) => console.log("PAGEERROR " + String(e).slice(0, 400)));
+await win.waitForTimeout(6000);
+console.log("BODY " + JSON.stringify(await win.evaluate(() => document.body.innerText.slice(0, 120))));
+await app.close();

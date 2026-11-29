@@ -24,12 +24,16 @@ if (slider) {
   const b = await slider.boundingBox();
   const info = await win.evaluate(() => ({ cls: document.querySelector('.effort-slider-wrap')?.className, html: document.querySelector('.effort-slider-wrap')?.outerHTML.slice(0, 300) }));
   console.log("DOM " + JSON.stringify(info));
+  const p0 = await panel.boundingBox();
+  await win.screenshot({ path: resolve(cwd, "../docs/audit-1.4.0/slider-medium.png"), clip: { x: p0.x - 8, y: p0.y - 8, width: p0.width + 16, height: p0.height + 16 } });
   await win.mouse.move(b.x + b.width * 0.12, b.y + b.height / 2);
   await win.mouse.down();
-  await win.mouse.move(b.x + b.width * 0.78, b.y + b.height / 2, { steps: 10 });
+  await win.mouse.move(b.x + b.width * 0.95, b.y + b.height / 2, { steps: 14 });
   await win.waitForTimeout(500);
   const all = await win.evaluate(() => [...document.querySelectorAll(".effort-slider-wrap")].map((w) => { const f = w.querySelector(".effort-fill"); const t = w.querySelector(".effort-thumb"); return { level: w.getAttribute("data-level"), valuenow: w.getAttribute("aria-valuenow"), fill: f?.style.width, thumb: t?.style.left, rect: w.getBoundingClientRect().toJSON() }; }));
   console.log("ALL " + JSON.stringify(all));
+  const anim = await win.evaluate(() => { const star = document.querySelector(".effort-star"); if (!star) return { none: true }; const cs = getComputedStyle(star); return { name: cs.animationName, dur: cs.animationDuration, delay: cs.animationDelay, iter: cs.animationIterationCount, running: star.getAnimations().map((a) => ({ state: a.playState, time: a.currentTime })), rect: star.getBoundingClientRect().toJSON(), dot: star.firstElementChild ? { w: star.firstElementChild.getBoundingClientRect().width, opacity: getComputedStyle(star.firstElementChild).opacity } : null }; });
+  console.log("ANIM " + JSON.stringify(anim));
   const st = await win.evaluate(() => { const w = document.querySelector('.effort-slider-wrap'); const e = document.querySelector('.effort-energy'); const stars = document.querySelectorAll('.effort-star').length; return { level: w?.getAttribute('data-level'), energy: e ? getComputedStyle(e).opacity : null, stars, label: document.querySelector('.mp-level')?.textContent, labelColor: getComputedStyle(document.querySelector('.mp-level')).color }; });
   console.log("STATE " + JSON.stringify(st));
   const p = await panel.boundingBox();

@@ -2238,3 +2238,18 @@ kbd { padding: 2px 5px; border: 1px solid var(--border); border-radius: 4px; bac
   .effort-energy { transition: none; }
   .effort-sweep { display: none; }
 }
+
+/* The row delete sits next to export, always visible: a right-click menu is a bonus,
+   not the only way to remove a conversation. */
+.conversation-actions .icon-action.danger { opacity: .55; }
+.conversation-actions:hover .icon-action.danger, .conversation-actions .icon-action.danger:focus-visible { opacity: 1; color: var(--danger); }
+
+/* A trash button the user can actually find: the old "×" sat in a row of glyphs and
+   read as decoration. Hidden until the row is hovered or focused, red when hovered. */
+.conversation-actions .icon-action.row-delete { color: var(--faint); }
+.conversation-row:hover .conversation-actions .icon-action.row-delete,
+.conversation-actions .icon-action.row-delete:focus-visible { color: var(--danger); }
+.side-session { position: relative; }
+.side-session-delete { display: none; position: absolute; right: 6px; top: 50%; transform: translateY(-50%); padding: 2px; border-radius: 4px; color: var(--faint); cursor: pointer; }
+.side-session:hover .side-session-delete, .side-session-delete:focus-visible { display: inline-flex; color: var(--danger); }
+.side-session:hover .side-session-time { visibility: hidden; }

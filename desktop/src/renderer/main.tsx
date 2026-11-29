@@ -6,6 +6,9 @@ import "./styles.css";
 import "./orbit-v2.css";
 import { buildStars, energyFor, fillBackgroundFor, KNOB_RADIUS, KNOB_SIZE, knobLeft, particleCountFor, starTiming, valueColorFor } from "./effort-slider";
 
+/** Built once at module load: deterministic layout, and no hook buried in a render helper. */
+const STARS = buildStars();
+
 /** Pointer x → 0..1 across the travel the knob actually has (one radius in from each end). */
 function effortRatioFrom(rect: { left: number; width: number }, clientX: number): number {
   const travel = Math.max(1, rect.width - KNOB_SIZE);
@@ -3094,8 +3097,12 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     const effortPct = Math.min(maxSupported ? 1 : 2 / 3, effortPos ?? effortIndex / 3);
     const effortPreviewLevel = EFFORT_LEVELS[effortIndex];
     const energy = energyFor(effortPct);
-    const starCount = particleCountFor(effortPct);
-    const stars = useMemo(() => buildStars(), []);
+    // The plugin starts its starfield at the second stop, which leaves the default
+    // level with an empty track. Some stars from the first stop keep it alive while
+    // still following the same ramp above.
+    const starCount = effortPct > 0 ? Math.max(6, particleCountFor(effortPct)) : 0;
+    const starAlpha = effortPct > 0 ? Math.min(1, 0.4 + energy * 0.6) : 0;
+    const stars = STARS;
     // "No model" means nothing can answer right now: no local service, no cloud
     // profile, no tunnel. A remembered model name must not pretend otherwise.
     const modelUsable = source === "cloud"
@@ -3201,7 +3208,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
             <div className="mp-row mp-row-slider">
               <div className="mp-slider-head"><span className="mp-label">{t("Reasoning")}</span><strong className="mp-level" data-level={effortLevel.key} style={{ color: effortPct > 0 ? valueColorFor(effortPct) : undefined }}>{effortLevel.label}</strong></div>
               <div className="effort-slider-wrap" data-level={effortPreviewLevel.key}
-                onPointerDown={(event) => { const rect = event.currentTarget.getBoundingClientRect(); const ratio = effortRatioFrom(rect, event.clientX); setEffortPos(ratio); const next = Math.min(EFFORT_LEVELS.length - 1, Math.max(0, Math.round(ratio * 3))); if (next !== 3 || maxSupported) setEffort(EFFORT_LEVELS[next].key); }}
+                onPointerDown={(event) => { event.currentTarget.setPointerCapture(event.pointerId); const rect = event.currentTarget.getBoundingClientRect(); const ratio = effortRatioFrom(rect, event.clientX); setEffortPos(ratio); const next = Math.min(EFFORT_LEVELS.length - 1, Math.max(0, Math.round(ratio * 3))); if (next !== 3 || maxSupported) setEffort(EFFORT_LEVELS[next].key); }}
                 onPointerMove={(event) => {
                   if (event.buttons !== 1) return;
                   const ratio = effortRatioFrom(event.currentTarget.getBoundingClientRect(), event.clientX);
@@ -3227,7 +3234,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
                 <div className="effort-track" aria-hidden="true" />
                 <div className="effort-fill" style={{ width: effortPct * 100 + "%", background: fillBackgroundFor(effortPct) }} aria-hidden="true" />
                 <div className="effort-energy" style={{ width: effortPct * 100 + "%", opacity: energy }} aria-hidden="true"><span className="effort-sweep" /></div>
-                <div className="effort-stars" style={{ width: effortPct * 100 + "%", opacity: energy < 0.34 ? 0 : 1 }} aria-hidden="true">
+                <div className="effort-stars" style={{ width: effortPct * 100 + "%", opacity: starAlpha }} aria-hidden="true">
                   {stars.slice(0, starCount).map((star) => {
                     const timing = starTiming(star, effortPct);
                     return <span key={star.index} className="effort-star" style={{ top: star.top + "%", animationDuration: timing.duration + "s", animationDelay: timing.delay + "s" }}>
@@ -3844,7 +3851,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
           <span className="conversation-mark">✦</span>
           <button className="conversation-open" onClick={() => openSession(item.id)}><strong>{item.name}</strong><small>{snippet}</small><span className="conversation-meta"><span className="model-chip">{item.model || t("No model")}</span><span className="chip" title={t("Estimated tokens")}>~{formatTokenCount(record ? sessionUsage(record.messages).tokens : 0)}</span>
 {pricePerMillion > 0 && record ? <span className="chip" title={t("Estimated cost")}>{formatCost(costOf(sessionUsage(record.messages).tokens, pricePerMillion))}</span> : null}<span>{item.at ? new Date(item.at).toLocaleString(lang === "zh" ? "zh-CN" : "en-US") : ""}</span></span></button>
-          <span className="conversation-actions"><button className="icon-action" title={t("Export as Markdown")} aria-label={t("Export as Markdown")} onClick={() => { const row = savedSessions.find((session) => session.id === item.id); if (row) void exportConversation({ name: row.name, model: row.model, createdAt: row.createdAt, updatedAt: row.updatedAt, messages: row.messages }); }}>⤓</button><button className="icon-action" title={item.pinned ? t("Unpin") : t("Pin")} aria-label={item.pinned ? t("Unpin conversation") : t("Pin conversation")} onClick={() => togglePinSession(item.id)}>{item.pinned ? "★" : "☆"}</button><button className="icon-action danger-text" title={t("Delete")} aria-label={t("Delete conversation")} onClick={() => deleteSession(item.id)}>×</button></span>
+          <span className="conversation-actions"><button className="icon-action" title={t("Export as Markdown")} aria-label={t("Export as Markdown")} onClick={() => { const row = savedSessions.find((session) => session.id === item.id); if (row) void exportConversation({ name: row.name, model: row.model, createdAt: row.createdAt, updatedAt: row.updatedAt, messages: row.messages }); }}>⤓</button><button className="icon-action" title={item.pinned ? t("Unpin") : t("Pin")} aria-label={item.pinned ? t("Unpin conversation") : t("Pin conversation")} onClick={() => togglePinSession(item.id)}>{item.pinned ? "★" : "☆"}</button><button className="icon-action row-delete" title={t("Delete conversation")} aria-label={t("Delete conversation")} onClick={(event) => { event.stopPropagation(); deleteSession(item.id); }}><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4h10M6.5 4V2.8h3V4M5 4l.6 9.2h4.8L11 4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button></span>
         </div>;
       })}</div>}
       {historyMenu && (() => {
@@ -4744,6 +4751,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
               <span className="side-session-title">{item.name || t("New chat")}</span>
               <span className="side-session-time">{relativeTime(item.at)}</span>
               {item.pinned && <span className="side-session-pin" aria-hidden="true">✦</span>}
+ <span className="side-session-delete" role="button" tabIndex={0} title={t("Delete conversation")} aria-label={t("Delete conversation")} onClick={(event) => { event.stopPropagation(); deleteSession(item.id); }}><svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4h10M6.5 4V2.8h3V4M5 4l.6 9.2h4.8L11 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
             </button>)}
             {sessionRows.length > 40 && <button type="button" className="side-all" onClick={() => setActive("History")}>{tf("Show the other {count}", { count: String(sessionRows.length - 40) })}</button>}
           </>}
