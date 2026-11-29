@@ -42,6 +42,6 @@ test("the star layout is deterministic and spread over the height", () => {
 });
 
 test("the knob centre stays one radius inside each end", () => {
-  assert.match(knobLeft(0), /^calc\(14px \+ \(100% - 28px\) \* 0\.0000\)$/);
+  assert.match(knobLeft(0), /^calc\(15px \+ \(100% - 30px\) \* 0\.0000\)$/);
   assert.match(knobLeft(1), /1\.0000/);
 });

@@ -127,8 +127,14 @@ export function starTiming(star: Star, pct: number): { duration: number; delay: 
   return { duration: Math.max(0.2, duration), delay: -star.phase * duration };
 }
 
-/** The knob's centre stays one radius in from each end, so the circle is never clipped. */
+/**
+ * The knob's centre stays one radius in from each end, plus a hair of slack: sitting
+ * exactly on the edge made it look like it was spilling out of the track on some
+ * zoom levels and window widths.
+ */
+export const KNOB_INSET = KNOB_RADIUS + 1;
+
 export function knobLeft(pct: number): string {
   const t = clamp01(pct);
-  return "calc(" + KNOB_RADIUS + "px + (100% - " + KNOB_SIZE + "px) * " + t.toFixed(4) + ")";
+  return "calc(" + KNOB_INSET + "px + (100% - " + KNOB_INSET * 2 + "px) * " + t.toFixed(4) + ")";
 }
