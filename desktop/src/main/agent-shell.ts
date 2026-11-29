@@ -114,7 +114,9 @@ registerTool({
     const started = Date.now();
     const shellExe = process.platform === "win32" ? (process.env.ComSpec || "cmd.exe") : "/bin/sh";
     const shellArgs = process.platform === "win32" ? ["/d", "/s", "/c", '"' + command + '"'] : ["-c", command];
-    const child = spawn(shellExe, shellArgs, { cwd, windowsHide: true, windowsVerbatimArguments: process.platform === "win32", env: { ...process.env } });
+    // detached on POSIX only: killTree kills the group, and a group needs a leader.
+    // On Windows detached opens a new console, so the flag is false there.
+    const child = spawn(shellExe, shellArgs, { cwd, windowsHide: true, detached: process.platform !== "win32", windowsVerbatimArguments: process.platform === "win32", env: { ...process.env } });
     const out: Buffer[] = [];
     const err: Buffer[] = [];
     let bytes = 0;
@@ -170,7 +172,7 @@ registerTool({
     const cwd = safePath(args.cwd ?? ".");
     if (!statSync(cwd).isDirectory()) fail("not_a_directory");
     const shell = String(args.shell ?? "").trim() || (process.platform === "win32" ? "cmd.exe" : "/bin/sh");
-    const child = spawn(shell, [], { cwd, windowsHide: true, env: { ...process.env } });
+    const child = spawn(shell, [], { cwd, windowsHide: true, detached: process.platform !== "win32", env: { ...process.env } });
     const id = Math.random().toString(36).slice(2, 10);
     const decoder = createConsoleDecoder();
     const session: LiveTerm = { id, child, buffer: "", cursor: 0, startedAt: Date.now(), decoder };

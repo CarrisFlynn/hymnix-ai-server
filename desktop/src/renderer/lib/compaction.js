@@ -109,7 +109,20 @@ export function compactConversation(messages, options = {}) {
   // a turn, so it is not counted as one.
   const previousCount = previous && previous.foldedCount ? Number(previous.foldedCount) || 0 : 0;
   const foldedTotal = older.length - (previous ? 1 : 0) + previousCount;
-  const card = { role: "assistant", content, at: new Date(now).toISOString(), folded: true, foldedCount: foldedTotal };
+  // The card must carry the cost of what it replaced, otherwise the session usage
+  // drops every time a conversation is folded and the total stops being monotonic.
+  const foldedUsage = { prompts: 0, replies: 0 };
+  for (const message of older) {
+    if (!message || typeof message !== "object") continue;
+    const tokens = message.folded && message.foldedUsage
+      ? { prompts: Number(message.foldedUsage.prompts) || 0, replies: Number(message.foldedUsage.replies) || 0 }
+      : (message.role === "user"
+        ? { prompts: estimateTokens(String(message.content || "")), replies: 0 }
+        : { prompts: 0, replies: estimateTokens(String(message.content || "")) });
+    foldedUsage.prompts += tokens.prompts;
+    foldedUsage.replies += tokens.replies;
+  }
+  const card = { role: "assistant", content, at: new Date(now).toISOString(), folded: true, foldedCount: foldedTotal, foldedUsage };
   const next = [card].concat(recent);
   return { messages: next, folded: foldedTotal, tokensBefore: conversationTokens(messages), tokensAfter: conversationTokens(next) };
 }

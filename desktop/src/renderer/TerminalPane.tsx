@@ -39,6 +39,8 @@ export function TerminalPane({ cwd, lang, onSessionChange }: { cwd: string; lang
   const termRef = useRef<Terminal | null>(null);
   const fitRef = useRef<FitAddon | null>(null);
   const sessionRef = useRef<string>("");
+  /** Bumped whenever the user starts or stops a session, to cancel in-flight reattaches. */
+  const generationRef = useRef(0);
   /**
    * A resize makes ConPTY clear and repaint, which drops the prompt in the middle of
    * a fresh screen. The pane is still settling for a moment after it opens, so
@@ -113,7 +115,9 @@ export function TerminalPane({ cwd, lang, onSessionChange }: { cwd: string; lang
       if (expected && id === expected) pending = (pending + data).slice(-200_000);
     });
     const offExit = window.hymnix.pty.onExit(({ id, exitCode }) => {
-      if (id !== sessionRef.current && id !== expected) return;
+      // Only the session on screen may clear the pane. The remembered session is
+      // allowed to be reattached, not to wipe a session the user started meanwhile.
+      if (id !== sessionRef.current) return;
       clearPtySession(window.localStorage);
       sessionRef.current = "";
       setRunning(false);
@@ -122,12 +126,17 @@ export function TerminalPane({ cwd, lang, onSessionChange }: { cwd: string; lang
     });
 
     if (remembered) {
+      // A reattach is a chain of awaits. If the user starts or stops a session while
+      // it is in flight, the chain must drop its answer instead of attaching the old
+      // one over the new session.
+      const generation = generationRef.current;
+      const stale = () => disposed || generationRef.current !== generation || sessionRef.current !== "";
       void window.hymnix.pty.list().then(async (result) => {
-        if (disposed) return;
+        if (stale()) return;
         const live = result.ok ? reattachable(result.sessions, remembered) : null;
         if (!live) { clearPtySession(window.localStorage); return; }
         const replay = await window.hymnix.pty.replay({ id: live.id, maxChars: 200_000 });
-        if (disposed) return;
+        if (stale()) return;
         if (live.profile) setProfile(live.profile);
         attach(live.id, replay.ok && replay.data ? replay.data : "");
       }).catch(() => undefined);
@@ -169,6 +178,7 @@ export function TerminalPane({ cwd, lang, onSessionChange }: { cwd: string; lang
   }, []);
 
   function start(): void {
+    generationRef.current += 1;
     const term = termRef.current;
     const fit = fitRef.current;
     if (!term || !fit) return;
@@ -190,6 +200,7 @@ export function TerminalPane({ cwd, lang, onSessionChange }: { cwd: string; lang
   }
 
   function stop(): void {
+    generationRef.current += 1;
     if (!sessionRef.current) return;
     window.hymnix.pty.close(sessionRef.current);
     clearPtySession(window.localStorage);

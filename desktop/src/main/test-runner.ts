@@ -118,7 +118,7 @@ export function runTestCommand(input: { root: string; command: string; timeoutMs
     // here is independent, so the variable must not travel with it.
     const env = { ...process.env };
     delete env.NODE_TEST_CONTEXT;
-    const child = spawn(shellExe, shellArgs, { cwd: input.root, windowsHide: true, windowsVerbatimArguments: process.platform === "win32", env });
+    const child = spawn(shellExe, shellArgs, { cwd: input.root, windowsHide: true, detached: process.platform !== "win32", windowsVerbatimArguments: process.platform === "win32", env });
     const out: Buffer[] = [];
     const err: Buffer[] = [];
     let bytes = 0;

@@ -8,7 +8,7 @@
  *
  * Only plain files and directories are handled, which is all the staged copy holds.
  */
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join, normalize, sep } from "node:path";
 
 function readString(block: Buffer, offset: number, length: number): string {
@@ -49,13 +49,26 @@ export function extractTar(archive: string, destDir: string): ExtractResult {
     if (type === "x" || type === "g" || type === "L" || type === "K") continue;
     const target = normalize(join(root, full));
     if (target !== root && !target.startsWith(root + sep)) continue;
+    // The string check above cannot see a link: a symlink planted inside destDir
+    // would make writeFileSync follow it out of the tree. Resolve the directory we
+    // are about to write into and require that it is still inside the root.
+    const parent = dirname(target);
+    mkdirSync(parent, { recursive: true });
+    let realParent: string;
+    let realRoot: string;
+    try {
+      realParent = realpathSync(parent);
+      realRoot = realpathSync(root);
+    } catch {
+      continue;
+    }
+    if (realParent !== realRoot && !realParent.startsWith(realRoot + sep)) continue;
     if (type === "5") {
       mkdirSync(target, { recursive: true });
       directories += 1;
       continue;
     }
     if (type !== "0" && type !== "") continue;
-    mkdirSync(dirname(target), { recursive: true });
     writeFileSync(target, body);
     files += 1;
   }

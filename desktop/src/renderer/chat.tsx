@@ -114,6 +114,11 @@ export function Bubble({ message, turnIndex, messageIndex, busy = false, generat
   onEdit?: (index: number) => void; onRegenerate?: (index: number) => void; onDelete?: (index: number) => void;
   onBranch?: (index: number) => void; onRetry?: (index: number) => void;
 }) {
+  // Hooks first, unconditionally: this component renders a folded card or a reply
+  // depending on the message, and an early return before useState made the hook
+  // count depend on that flag — a reused instance would throw (#300).
+  const [copied, setCopied] = useState(false);
+
   // A folded card is a record, not a reply: no copy/regenerate/branch actions,
   // and it says how much context it replaced.
   if (message.folded) {
@@ -125,7 +130,6 @@ export function Bubble({ message, turnIndex, messageIndex, busy = false, generat
     </article>;
   }
   const user = message.role === "user";
-  const [copied, setCopied] = useState(false);
   async function copyMessage() {
     try { await navigator.clipboard?.writeText(message.content); setCopied(true); window.setTimeout(() => setCopied(false), 1200); }
     catch { /* clipboard may be unavailable in the current window context */ }

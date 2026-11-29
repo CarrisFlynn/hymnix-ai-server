@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 /**
  * The bsdtar that ships with Windows understands a drive letter in -C; a GNU tar
  * earlier on PATH reads C: as a host and fails, so the system one is preferred.
@@ -45,4 +45,28 @@ test("the staged language server archive carries its dependencies", (t) => {
   assert.ok(result.files > 100, "expected a real bundle, got " + result.files + " files");
   assert.ok(existsSync(join(work, "lsp-runtime", "node_modules", "typescript-language-server", "lib", "cli.mjs")), "cli present");
   assert.ok(existsSync(join(work, "lsp-runtime", "node_modules", "typescript", "lib", "tsserver.js")), "tsserver present");
+});
+
+test("extraction refuses to follow a link planted inside the destination", () => {
+  const work = mkdtempSync(join(tmpdir(), "hymnix-tar-link-"));
+  try {
+    // A real file inside the archive, plus an outside directory and a link in dest
+    // that points at it: the string check passes, the write must not.
+    const payload = join(work, "payload");
+    mkdirSync(join(payload, "bundle"), { recursive: true });
+    writeFileSync(join(payload, "bundle", "file.txt"), "inside");
+    const archive = buildArchive(payload, "bundle");
+
+    const outside = join(work, "outside");
+    mkdirSync(outside, { recursive: true });
+    const dest = join(work, "dest");
+    mkdirSync(dest, { recursive: true });
+    symlinkSync(outside, join(dest, "bundle"), "dir");
+
+    const result = extractTar(archive, dest);
+    assert.equal(existsSync(join(outside, "file.txt")), false, "the link must not carry a write outside");
+    assert.ok(result.files >= 0);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
 });

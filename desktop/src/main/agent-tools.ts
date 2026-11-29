@@ -13,6 +13,7 @@
  * line endings cannot be rewritten.
  */
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { readFile, stat } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 export type ToolDef = {
@@ -222,11 +223,14 @@ registerTool({
   description: "Read a UTF-8 text file. Reports truncated and the real byte size instead of trimming silently. Ask for numbers when you need to cite or edit exact lines.",
   schema: { type: "object", properties: { path: { type: "string" }, numbered: { type: "boolean", description: "Prefix every line with its 1-based number" }, start: { type: "number", description: "First line to return, 1-based; omit for the whole file" }, lines: { type: "number", description: "How many lines to return from start" } }, required: ["path"] },
   danger: false,
-  handler: (args) => {
+  handler: async (args) => {
     const target = safePath(args.path);
-    if (!statSync(target).isFile()) fail("not_a_file");
-    const size = statSync(target).size;
-    const text = readFileSync(target).subarray(0, READ_LIMIT).toString("utf8");
+    // Async on purpose: a synchronous read blocks the event loop on a slow disk or a
+    // hung network share, and the tool timeout cannot fire while the loop is stuck.
+    const info = await stat(target);
+    if (!info.isFile()) fail("not_a_file");
+    const size = info.size;
+    const text = (await readFile(target)).subarray(0, READ_LIMIT).toString("utf8");
     // Numbers are opt-in: callers that paste the body into a prompt keep the exact
     // bytes they always got, and callers that cite lines get the numbers they need.
     const numbered = args.numbered === true;
@@ -438,7 +442,7 @@ registerTool({
   description: "Find a literal string in the workspace and return file, line and the matching text. Ask for context lines to see the neighbours, and for blocks when several hits belong together.",
   schema: { type: "object", properties: { q: { type: "string" }, limit: { type: "number" }, context: { type: "number", description: "Lines around each hit, 0-3, default 0" }, blocks: { type: "boolean", description: "Merge hits that sit in one neighbourhood into a single block (needs context)" } }, required: ["q"] },
   danger: false,
-  handler: (args) => {
+  handler: async (args) => {
     const needle = String(args.q || "");
     if (!needle) fail("query_required");
     const limit = Math.min(Math.max(Number(args.limit) || 50, 1), 500);
@@ -453,7 +457,8 @@ registerTool({
       if (results.length >= limit && blocks.length >= limit) break;
       const full = join(resolve(toolRoot()), rel);
       let text: string;
-      try { if (statSync(full).size > 1_000_000) continue; text = readFileSync(full, "utf8"); } catch { continue; }
+      // Yield to the loop between files: the timeout timer has to be able to run.
+      try { if ((await stat(full)).size > 1_000_000) continue; text = await readFile(full, "utf8"); } catch { continue; }
       if (!text.includes(needle)) continue;
       const rows = text.split(/\r?\n/);
       // A file that ends with a newline has an empty last row; it is not a line.

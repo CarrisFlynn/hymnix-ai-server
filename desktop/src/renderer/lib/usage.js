@@ -15,6 +15,13 @@ export function sessionUsage(messages) {
   let replies = 0;
   for (const message of Array.isArray(messages) ? messages : []) {
     if (!message || typeof message !== "object") continue;
+    // A folded card stands in for turns that already cost tokens; they are added
+    // back from the card so the total never falls when a conversation is folded.
+    if (message.folded && message.foldedUsage) {
+      prompts += Number(message.foldedUsage.prompts) || 0;
+      replies += Number(message.foldedUsage.replies) || 0;
+      continue;
+    }
     const tokens = estimateTokens(String(message.content || ""));
     if (message.role === "user") prompts += tokens;
     else replies += tokens;
