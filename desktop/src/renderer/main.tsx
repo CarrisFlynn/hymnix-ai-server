@@ -243,7 +243,7 @@ const ICONS: Record<string, string> = {
 function Icon({ name }: { name: string }) { return <svg viewBox="0 0 24 24" aria-hidden="true"><path d={ICONS[name] || ICONS.Chat} /></svg> }
 
 const navGroups = [
-  { title: "WORKSPACE", items: ["Chat", "Models", "Gateway", "Plugins", "Changelog", "Support"] },
+  { title: "WORKSPACE", items: ["Chat", "Models", "Gateway", "Monitor", "Plugins", "Changelog", "Support"] },
   { title: "DEVELOPER", items: ["Terminal", "Jobs", "Automation"] }
 ];
 
@@ -412,6 +412,14 @@ function ModelDownloadFooter({ download, lang, remote, onPause, onResume, onCanc
 
 function readTheme(): string {
   return readStoredTheme();
+}
+
+/** Local wall-clock stamp for the terminal header; ISO/UTC made the machine look wrong. */
+function localStamp(): string {
+  const now = new Date();
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return now.getFullYear() + "-" + pad(now.getMonth() + 1) + "-" + pad(now.getDate())
+    + " " + pad(now.getHours()) + ":" + pad(now.getMinutes()) + ":" + pad(now.getSeconds());
 }
 
 function newSessionId(): string {
@@ -2188,7 +2196,8 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
       if (pressed("chat.copy", event)) { event.preventDefault(); void copyLastReply(); return; }
       if (pressed("chat.export", event)) { event.preventDefault(); void exportChat(); return; }
       const pageIds = ["page.1", "page.2", "page.3", "page.4", "page.5"];
-      const pageNames = ["Chat", "Models", "Gateway", "Terminal", "Jobs"];
+      // Ctrl+1..5 must land where the shortcut sheet says they land.
+      const pageNames = ["Chat", "Models", "Gateway", "Monitor", "Terminal"];
       const pageIndex = pageIds.findIndex((id) => pressed(id, event));
       if (pageIndex >= 0) { event.preventDefault(); setActive(pageNames[pageIndex]); return; }
       if (event.key === "Escape") {
@@ -2229,17 +2238,15 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     return () => window.removeEventListener("keydown", onKey, true);
   }, [recordingId, shortcuts]);
   useEffect(() => {
-    if (!messages.length && !draft.trim() && !savedSessions.some((item) => item.id === currentSessionId)) return;
+    // A draft is not a conversation: typing a message that could not be sent used
+    // to leave an empty row behind. Only an existing conversation, or real
+    // messages, may create one.
+    const existing = savedSessions.some((item) => item.id === currentSessionId);
+    if (!messages.length && !existing) return;
     const timer = window.setTimeout(() => {
-      const now = new Date().toISOString();
-      const title = sessionName === "New chat" || sessionName === "Untitled session" ? conversationTitle(messages, t("New chat")) : sessionName;
-      if (title !== sessionName) setSessionName(title);
       setSavedSessions((current) => {
         const previous = current.find((item) => item.id === currentSessionId);
-        const record: LocalChatSession = {
-          id: currentSessionId, name: title, createdAt: previous?.createdAt || now, updatedAt: now,
-          count: messages.length, model: model || previous?.model || "", draft, messages, pinned: previous?.pinned || false,
-        };
+        const record = sessionRecordFor(previous);
         // Keep the row where it is while the user types or reopens it; only a new
         // message (count went up) moves the conversation to the top.
         const moved = !previous || record.count > (previous.count || 0);
@@ -2366,22 +2373,40 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
   function setMotionPreference(next: boolean) { setReduceMotion(next); try { localStorage.setItem("hymnix.reduceMotion", next ? "1" : "0"); } catch { /* private mode */ } }
   function setTextScalePreference(next: number) { const value = Math.min(150, Math.max(90, next)); setTextScale(value); try { localStorage.setItem("hymnix.textScale", String(value)); } catch { /* private mode */ } }
 
-  function persistCurrentSession(): void {
-    if (!messages.length && !draft.trim()) return;
-    const current = savedSessions.find((item) => item.id === currentSessionId);
+  /** The one place a session record is built, so both save paths agree on the timestamp. */
+  function sessionRecordFor(previous: LocalChatSession | undefined): LocalChatSession {
     const now = new Date().toISOString();
-    const title = sessionName === "New chat" || sessionName === "Untitled session" ? conversationTitle(messages, t("New chat")) : sessionName;
+    const title = sessionName === "New chat" || sessionName === "Untitled session"
+      ? conversationTitle(messages, t("New chat"))
+      : sessionName;
     // Looking at a conversation is not activity, and neither is a message count: a
     // regenerated reply replaces content without adding a bubble, and deleting a turn
     // removes one. The fingerprint covers both, so the time moves when the text does.
     const fingerprint = transcriptFingerprint(messages);
-    const changed = !current || (current.fingerprint ? current.fingerprint !== fingerprint : messages.length !== current.count);
-    const stamp = changed ? now : (current.updatedAt || now);
-    const record: LocalChatSession = { id: currentSessionId, name: title, createdAt: current?.createdAt || now, updatedAt: stamp, movedAt: current ? (messages.length > (current.count || 0) ? now : (current.movedAt || current.createdAt)) : now, count: messages.length, model: model || current?.model || "", draft, messages, fingerprint, pinned: current?.pinned || false };
+    const changed = !previous || (previous.fingerprint ? previous.fingerprint !== fingerprint : messages.length !== previous.count);
+    return {
+      id: currentSessionId,
+      name: title,
+      createdAt: previous?.createdAt || now,
+      updatedAt: changed ? now : (previous.updatedAt || now),
+      movedAt: previous ? (messages.length > previous.count ? now : previous.movedAt) : now,
+      count: messages.length,
+      model: model || previous?.model || "",
+      draft,
+      messages,
+      pinned: previous?.pinned || false,
+      fingerprint,
+    };
+  }
+
+  function persistCurrentSession(): void {
+    if (!messages.length && !draft.trim()) return;
+    const previous = savedSessions.find((item) => item.id === currentSessionId);
+    const record = sessionRecordFor(previous);
     const next = savedSessions.some((item) => item.id === currentSessionId)
       ? savedSessions.map((item) => (item.id === currentSessionId ? record : item))
       : [record, ...savedSessions].slice(0, 200);
-    if (title !== sessionName) setSessionName(title);
+    if (record.name !== sessionName) setSessionName(record.name);
     setSavedSessions(next); writeChatSessions(next);
   }
 
@@ -3229,7 +3254,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
           <span className="composer-hint">{t(enterSwaps ? "Shift+Enter to send · Enter for new line" : "Enter to send · Shift+Enter for new line")}</span>
           <div className="cb-right">
             {liveRate != null && <span className="composer-rate" data-no-translate>{liveRate.toFixed(1)} tok/s</span>}
-            {chatBusy ? <button type="button" className="composer-send stop" onClick={cancel} aria-label={t("Stop generating")} data-tip={t("Stop generating")} data-tip-key="Esc"><span aria-hidden="true">■</span></button> : <button type="submit" className="composer-send" disabled={!draft.trim() && !attachments.length} aria-label={t("Send")} data-tip={t("Send")} data-tip-key={enterSwaps ? "Shift+Enter" : "Enter"}><span aria-hidden="true">↑</span></button>}
+            {chatBusy ? <button type="button" className="composer-send stop" onClick={cancel} aria-label={t("Stop generating")} data-tip={t("Stop generating")} data-tip-key="Esc"><span aria-hidden="true">■</span></button> : <button type="submit" className="composer-send" disabled={(!draft.trim() && !attachments.length) || !modelUsable} aria-label={t("Send")} data-tip={modelUsable ? t("Send") : t("Start the model service to chat.")} data-tip-key={enterSwaps ? "Shift+Enter" : "Enter"}><span aria-hidden="true">↑</span></button>}
           </div>
         </div>
 
@@ -3832,7 +3857,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     const levelOf = (item: Entry): Entry["tag"] => item.tag === "err" ? "err" : item.tag === "warn" ? "warn" : item.tag === "sys" && /warn|警告|deprecat/i.test(item.text) ? "warn" : item.tag;
     const visibleTermEntries = termEntries.filter((item) => (terminalFilter === "All" || levelOf(item) === (terminalFilter === "Info" ? "out" : terminalFilter === "Warn" ? "warn" : terminalFilter === "Error" ? "err" : "sys")) && (!terminalSearch.trim() || item.text.toLowerCase().includes(terminalSearch.trim().toLowerCase())));
     return <section className="term-shell">
-      <div className="term-head"><span className="term-title">HYMNIX ORBIT <i>//</i> TERMINAL</span><span className="term-clock">{stamp()}<i className="term-bars"><b /><b /><b /><b /></i></span></div>
+      <div className="term-head"><span className="term-title">HYMNIX ORBIT <i>//</i> TERMINAL</span><span className="term-clock">{localStamp()}<i className="term-bars"><b /><b /><b /><b /></i></span></div>
       <div className="term-status">
         <span className="term-key">STATUS</span>
         <span className="term-pill">LINK <b>{t(state)}</b></span>
@@ -4851,7 +4876,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
         <span className="sb-item">VRAM {stats?.vramUsed != null && stats?.vramTotal != null ? stats.vramUsed + "/" + stats.vramTotal + " GB" : "—"}</span>
         <span className="sb-item">RAM {stats ? (stats.ramUsed / 1024).toFixed(1) + "/" + (stats.ramTotal / 1024).toFixed(1) + " GB" : "—"}</span>
       </span>
-      <span className="sb-item sb-effort" data-level={effortLevel.key}>{t("Reasoning")} {effortLevel.label}</span>
+        <span className="sb-item sb-effort" data-level={effortLevel.key} title={modelTitle === t("No model") ? t("No model is answering right now, so this setting has no effect yet.") : undefined}>{modelTitle === t("No model") ? t("Reasoning") + " —" : t("Reasoning") + " " + effortLevel.label}</span>
     </footer>
     {policyConfirm && <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setPolicyConfirm(null); }}>
       <section className="confirm-dialog risk-dialog" role="dialog" aria-modal="true" aria-labelledby="policy-risk-title">

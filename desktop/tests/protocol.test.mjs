@@ -27,7 +27,7 @@ assert.ok(chat.includes("messageDay") && read("../src/renderer/chat.tsx").includ
 for (const page of ["Files", "Tools", "Approvals", "Logs"]) assert.ok(!renderer.includes(`return render${page}()`), `${page} page must stay removed`);
 assert.ok(renderer.includes('if (active === "Changelog") return renderChangelog()'), "changelog must be the only log page");
 assert.ok(renderer.includes("navTrailRef") && renderer.includes("function goBack") && renderer.includes('key === "ArrowLeft"'), "every page needs a way back (Alt+Left and the nav trail)");
-assert.ok(renderer.includes('items: ["Chat", "Models", "Gateway", "Plugins", "Changelog", "Support"]'), "changelog and sponsor belong in the main list");
+assert.ok(renderer.includes('items: ["Chat", "Models", "Gateway", "Monitor", "Plugins", "Changelog", "Support"]'), "the workspace list keeps every page that exists, including the gateway monitor");
 assert.ok(renderer.includes('if (active === "Plugins") return renderPlugins()'), "Plugins navigation must reach the management workflow");
 assert.ok(preload.includes('ipcRenderer.invoke("plugins:list")') && main.includes('ipcMain.handle("plugins:action"'), "plugin management must use validated preload IPC");
 const gatewayCore = read("../../server/gateway_core.py");

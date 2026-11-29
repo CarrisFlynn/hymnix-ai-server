@@ -329,6 +329,7 @@ export const zh: Record<string, string> = {
   "No cloud provider yet.": "还没有云端供应商。",
   "No key": "未填密钥",
   "No local models yet.": "还没有本地模型。",
+  "No model is answering right now, so this setting has no effect yet.": "当前没有模型在应答，这个设置暂时不生效。",
   "No model selected": "未选择模型",
   "No tool calls in this conversation yet.": "这段对话还没有工具调用。",
   "Not configured": "未配置",
