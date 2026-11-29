@@ -4,7 +4,7 @@ import type { ApprovalRecord, AutomationTask, DesktopApi, GatewayHealth, PluginD
 import "../styles/index.css";
 import "./styles.css";
 import "./orbit-v2.css";
-import { buildStars, energyFor, fillBackgroundFor, KNOB_RADIUS, KNOB_SIZE, knobLeft, particleCountFor, starTiming, valueColorFor } from "./effort-slider";
+import { buildStars, KNOB_INSET, energyFor, fillBackgroundFor, KNOB_RADIUS, KNOB_SIZE, knobLeft, particleCountFor, starTiming, valueColorFor } from "./effort-slider";
 
 /** Built once at module load: deterministic layout, and no hook buried in a render helper. */
 const STARS = buildStars();
@@ -3260,7 +3260,12 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
                 <span className="effort-ticks" aria-hidden="true">{EFFORT_LEVELS.slice(0, usableStops).map((level, index) => <i key={level.key} data-on={index <= effortIndex ? "1" : "0"} style={{ left: (index / (usableStops - 1)) * 100 + "%" }} />)}</span>
                 <span className="effort-thumb" style={{ left: knobLeft(effortPct) }} aria-hidden="true" />
               </div>
-              <div className="effort-stops">{EFFORT_LEVELS.map((level, index) => <button key={level.key} type="button" data-level={level.key} className={index <= effortIndex ? "on" : ""} data-disabled={level.key === "max" && !maxSupported ? "true" : "false"} onClick={() => { if (index === 3 && !maxSupported) return; setEffort(level.key); }}>{level.label}</button>)}</div>
+              <div className="effort-stops">{EFFORT_LEVELS.slice(0, usableStops).map((level, index) => (
+                <button key={level.key} type="button" data-level={level.key}
+                  className={index === effortIndex ? "on" : ""}
+                  style={{ left: "calc(" + KNOB_INSET + "px + (100% - " + KNOB_INSET * 2 + "px) * " + (index / (usableStops - 1)).toFixed(4) + ")" }}
+                  onClick={() => setEffort(level.key)}>{level.label}</button>
+              ))}</div>
               {!maxSupported && <p className="mp-note">{t("Max needs a provider that declares support for it.")}</p>}
             </div>
             <div className="mp-row"><span className="mp-label">{t("Context")}</span><span className="mp-value">~{totalTokens} {t("tokens")}</span></div>

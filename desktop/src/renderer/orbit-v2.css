@@ -2230,8 +2230,9 @@ kbd { padding: 2px 5px; border: 1px solid var(--border); border-radius: 4px; bac
   box-shadow: 0 1px 5px var(--effort-knob-shadow), 0 0 0 .5px var(--effort-knob-edge);
   pointer-events: none;
 }
-.effort-stops { display: flex; justify-content: space-between; margin-top: 6px; }
-.effort-stops button { padding: 0; border: 0; background: transparent; color: var(--faint); font-size: calc(10.5px * var(--text-scale, 1)); cursor: pointer; }
+/* Each label is centred on the stop it names, so what you read is where the knob lands. */
+.effort-stops { position: relative; height: 15px; margin-top: 6px; }
+.effort-stops button { position: absolute; top: 0; padding: 0; border: 0; background: transparent; color: var(--faint); font-size: calc(10.5px * var(--text-scale, 1)); cursor: pointer; transform: translateX(-50%); white-space: nowrap; }
 .effort-stops button.on { font-weight: 600; }
 .effort-stops button[data-disabled="true"] { opacity: .4; }
 @media (prefers-reduced-motion: reduce) {
