@@ -14,9 +14,9 @@
 
 | | |
 |---|---|
-| ![对话](docs/screenshots/orbit-chat.png) | ![推理等级](docs/screenshots/orbit-reasoning.png) |
+| ![深色 · 极光青](docs/screenshots/orbit-dark-aurora.png) | ![浅色 · 柔奶白](docs/screenshots/orbit-light-milk.png) |
 | **Orbit 对话** —— 代理循环，计划与轨迹就在同一页。 | **终端** —— 真 PTY：自带 agent、PowerShell、Claude Code、Codex、Gemini、Ollama、Git Bash。 |
-| ![终端](docs/screenshots/orbit-terminal.png) | ![浅色](docs/screenshots/orbit-light.png) |
+| ![深色 · 石墨金](docs/screenshots/orbit-dark-gold.png) | ![浅色 · 墨绿](docs/screenshots/orbit-light-ink.png) |
 | **模型** —— 本地模型、下载、硬件信息集中在一处。 | **共享** —— 借出你的算力，或连上愿意借的人。 |
 
 ---

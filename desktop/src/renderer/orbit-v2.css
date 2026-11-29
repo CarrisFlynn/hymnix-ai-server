@@ -2256,10 +2256,18 @@ kbd { padding: 2px 5px; border: 1px solid var(--border); border-radius: 4px; bac
 .conversation-actions .icon-action.row-delete { color: var(--faint); }
 .conversation-row:hover .conversation-actions .icon-action.row-delete,
 .conversation-actions .icon-action.row-delete:focus-visible { color: var(--danger); }
-.side-session { position: relative; }
-.side-session-delete { display: none; position: absolute; right: 6px; top: 50%; transform: translateY(-50%); padding: 2px; border-radius: 4px; color: var(--faint); cursor: pointer; }
-.side-session:hover .side-session-delete, .side-session-delete:focus-visible { display: inline-flex; color: var(--danger); }
-.side-session:hover .side-session-time { visibility: hidden; }
+/* The row is a wrapper, not a button: the delete sits beside it as its own button
+   instead of nesting one interactive element inside another. */
+.side-session-row { position: relative; display: block; }
+.side-session-row .side-session { width: 100%; }
+/* Faded out rather than display:none: a hidden element cannot take focus, so a
+   keyboard user could never reach it. It stays in the tab order and appears on hover,
+   on focus, or when anything inside the row has focus. */
+.side-session-delete { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); display: inline-flex; padding: 2px; border: 0; border-radius: 4px; background: transparent; color: var(--faint); cursor: pointer; opacity: 0; pointer-events: none; transition: opacity .12s ease; }
+.side-session-row:hover .side-session-delete,
+.side-session-row:focus-within .side-session-delete,
+.side-session-delete:focus-visible { opacity: 1; pointer-events: auto; color: var(--danger); }
+.side-session-row:hover .side-session-time { visibility: hidden; }
 
 .effort-thumb { transition: left 140ms cubic-bezier(.22,.61,.36,1); }
 .effort-slider-wrap { cursor: grab; }

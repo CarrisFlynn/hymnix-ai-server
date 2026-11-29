@@ -4,6 +4,7 @@ import type { ApprovalRecord, AutomationTask, DesktopApi, GatewayHealth, PluginD
 import "../styles/index.css";
 import "./styles.css";
 import "./orbit-v2.css";
+import { transcriptFingerprint } from "./lib/fingerprint";
 import { buildStars, KNOB_INSET, energyFor, fillBackgroundFor, KNOB_RADIUS, KNOB_SIZE, knobLeft, particleCountFor, starTiming, valueColorFor } from "./effort-slider";
 
 /** Pointer x → 0..1 across the travel the knob actually has (one radius in from each end). */
@@ -65,7 +66,7 @@ declare global { interface Window { hymnix: DesktopApi } }
 
 type Message = ChatMessage;
 type Entry = { time: string; tag: "sys" | "out" | "err" | "warn"; text: string };
-type LocalChatSession = { id: string; name: string; createdAt: string; updatedAt: string; movedAt?: string; count: number; model: string; draft: string; messages: Message[]; pinned: boolean };
+type LocalChatSession = { id: string; name: string; createdAt: string; updatedAt: string; movedAt?: string; count: number; model: string; draft: string; messages: Message[]; pinned: boolean; fingerprint?: string };
 type ModelInfo = { name: string; loaded?: boolean };
 type ToolInfo = ToolDescriptor;
 type ToolArgs = Record<string, unknown>;
@@ -497,6 +498,23 @@ function App() {
   const [historyQuery, setHistoryQuery] = useState("");
   /** Right-click menu on a history row: the row itself is a button, so the menu is positioned from the pointer. */
   const [historyMenu, setHistoryMenu] = useState<{ id: string; x: number; y: number } | null>(null);
+  // The context menu had no way out except a click on the backdrop: no Escape, no
+  // wheel, no window blur. Keyboard users were stuck and a scroll left it floating.
+  useEffect(() => {
+    if (!historyMenu) return;
+    const close = () => setHistoryMenu(null);
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") close(); };
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("wheel", close, { passive: true });
+    window.addEventListener("blur", close);
+    window.addEventListener("resize", close);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("wheel", close);
+      window.removeEventListener("blur", close);
+      window.removeEventListener("resize", close);
+    };
+  }, [historyMenu]);
   const [modelsTab, setModelsTab] = useState<"Installed" | "Discover" | "Downloads">("Installed");
 
   const [settingsSection, setSettingsSection] = useState("General");
@@ -2353,11 +2371,13 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     const current = savedSessions.find((item) => item.id === currentSessionId);
     const now = new Date().toISOString();
     const title = sessionName === "New chat" || sessionName === "Untitled session" ? conversationTitle(messages, t("New chat")) : sessionName;
-    // Looking at a conversation is not activity: the timestamp only moves when a
-    // message is actually added. Opening a row used to stamp it as "just now".
-    const grew = !current || messages.length > current.count;
-    const stamp = grew ? now : (current.updatedAt || now);
-    const record: LocalChatSession = { id: currentSessionId, name: title, createdAt: current?.createdAt || now, updatedAt: stamp, movedAt: current ? (messages.length > (current.count || 0) ? now : (current.movedAt || current.createdAt)) : now, count: messages.length, model: model || current?.model || "", draft, messages, pinned: current?.pinned || false };
+    // Looking at a conversation is not activity, and neither is a message count: a
+    // regenerated reply replaces content without adding a bubble, and deleting a turn
+    // removes one. The fingerprint covers both, so the time moves when the text does.
+    const fingerprint = transcriptFingerprint(messages);
+    const changed = !current || (current.fingerprint ? current.fingerprint !== fingerprint : messages.length !== current.count);
+    const stamp = changed ? now : (current.updatedAt || now);
+    const record: LocalChatSession = { id: currentSessionId, name: title, createdAt: current?.createdAt || now, updatedAt: stamp, movedAt: current ? (messages.length > (current.count || 0) ? now : (current.movedAt || current.createdAt)) : now, count: messages.length, model: model || current?.model || "", draft, messages, fingerprint, pinned: current?.pinned || false };
     const next = savedSessions.some((item) => item.id === currentSessionId)
       ? savedSessions.map((item) => (item.id === currentSessionId ? record : item))
       : [record, ...savedSessions].slice(0, 200);
@@ -2374,6 +2394,11 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
   function startFreshSession(): void {
     cancel();
     const id = newSessionId();
+    // A new chat is empty. Switching only the id left the previous transcript in place,
+    // so the next message carried a context the user never chose, and the old
+    // conversation reappeared under a second id.
+    setMessages([]); setDraft(""); setEditingMessageIndex(null); setError("");
+    setAttachments([]); setFollowSignal((value) => value + 1);
     setCurrentSessionId(id);
     updatePlan(null); setOpenStepId(null);
     setSessionName(t("New chat"));
@@ -2457,7 +2482,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     forgetPlan(window.localStorage, id);
     setToast({ message: t("Conversation deleted"), action: t("Undo"), undo: () => {
       if (removed) { const back = [removed, ...next.filter((item) => item.id !== removed.id)]; setSavedSessions(back); writeChatSessions(back); }
-      if (wasActive && snapshot) { setSessionName(snapshot.name); setMessages(snapshot.messages); setDraft(snapshot.draft); if (removedPlan) updatePlan(removedPlan); }
+      if (wasActive && snapshot && removed) { setCurrentSessionId(removed.id); setSessionName(snapshot.name); setMessages(snapshot.messages); setDraft(snapshot.draft); if (removedPlan) updatePlan(removedPlan); }
       setToast(null);
     } });
     window.setTimeout(() => setToast((current) => current?.message === t("Conversation deleted") ? null : current), 10000);
@@ -3887,8 +3912,8 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
         const target = savedSessions.find((session) => session.id === historyMenu.id);
         if (!target) return null;
         return <>
-          <div className="history-menu-backdrop" role="presentation" onMouseDown={() => setHistoryMenu(null)} onContextMenu={(event) => { event.preventDefault(); setHistoryMenu(null); }} />
-          <div className="conversation-menu history-menu" role="menu" style={{ left: historyMenu.x, top: historyMenu.y }}>
+                  <div className="history-menu-backdrop" role="presentation" onMouseDown={() => setHistoryMenu(null)} onContextMenu={(event) => { event.preventDefault(); setHistoryMenu(null); }} />
+                  <div className="conversation-menu history-menu" role="menu" style={{ left: Math.min(historyMenu.x, window.innerWidth - 220), top: Math.min(historyMenu.y, window.innerHeight - 150) }} onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); setHistoryMenu(null); } }}>
             <button type="button" role="menuitem" onClick={() => { openSession(historyMenu.id); setHistoryMenu(null); }}>{t("Open")}</button>
             <button type="button" role="menuitem" onClick={() => { void exportConversation(target); setHistoryMenu(null); }}>{t("Export as Markdown")}</button>
             <hr />
@@ -4776,12 +4801,16 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
         {sessionRows.length === 0
           ? <div className="side-empty">{sessions.length === 0 ? t("No sessions yet") : t("No conversations match your search")}</div>
           : <>
-            {sessionRows.slice(0, 40).map((item) => <button type="button" key={item.id} className={"side-session" + (item.id === currentSessionId && chatView ? " active" : "")} onClick={() => openSession(item.id)} title={(item.name || t("New chat")) + " · " + item.count + " " + t("messages")} aria-current={item.id === currentSessionId ? "true" : undefined}>
-              <span className="side-session-title">{item.name || t("New chat")}</span>
-              <span className="side-session-time">{relativeTime(item.at)}</span>
-              {item.pinned && <span className="side-session-pin" aria-hidden="true">✦</span>}
- <span className="side-session-delete" role="button" tabIndex={0} title={t("Delete conversation")} aria-label={t("Delete conversation")} onClick={(event) => { event.stopPropagation(); deleteSession(item.id); }}><svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4h10M6.5 4V2.8h3V4M5 4l.6 9.2h4.8L11 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
-            </button>)}
+            {sessionRows.slice(0, 40).map((item) => <div className="side-session-row" key={item.id}>
+              <button type="button" className={"side-session" + (item.id === currentSessionId && chatView ? " active" : "")} onClick={() => openSession(item.id)} title={(item.name || t("New chat")) + " · " + item.count + " " + t("messages")}>
+                <span className="side-session-title">{item.name || t("New chat")}</span>
+                <span className="side-session-time">{relativeTime(item.at)}</span>
+                {item.pinned && <span className="side-session-pin" aria-hidden="true">✦</span>}
+              </button>
+              <button type="button" className="side-session-delete" title={t("Delete conversation")} aria-label={t("Delete conversation")} onClick={(event) => { event.stopPropagation(); deleteSession(item.id); }}>
+                <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4h10M6.5 4V2.8h3V4M5 4l.6 9.2h4.8L11 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
+              </button>
+            </div>)}
             {sessionRows.length > 40 && <button type="button" className="side-all" onClick={() => setActive("History")}>{tf("Show the other {count}", { count: String(sessionRows.length - 40) })}</button>}
           </>}
       </div>

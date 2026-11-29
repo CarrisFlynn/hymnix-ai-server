@@ -15,9 +15,9 @@
 
 | | |
 |---|---|
-| ![Chat](docs/screenshots/orbit-chat.png) | ![Reasoning](docs/screenshots/orbit-reasoning.png) |
+| ![Dark · Aurora cyan](docs/screenshots/orbit-dark-aurora.png) | ![Light · Soft milk](docs/screenshots/orbit-light-milk.png) |
 | **Orbit chat** — the agent loop, with plan and trace on the same page. | **Terminal** — a real PTY: the built-in agent, PowerShell, Claude Code, Codex, Gemini, Ollama or Git Bash. |
-| ![Terminal](docs/screenshots/orbit-terminal.png) | ![Light](docs/screenshots/orbit-light.png) |
+| ![Dark · Graphite gold](docs/screenshots/orbit-dark-gold.png) | ![Light · Ink green](docs/screenshots/orbit-light-ink.png) |
 | **Models** — local models, downloads and hardware in one place. | **Sharing** — lend your hardware, or connect to someone who does. |
 
 ---

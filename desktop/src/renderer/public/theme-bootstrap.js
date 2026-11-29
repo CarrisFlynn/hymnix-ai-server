@@ -8,20 +8,25 @@
   try {
     const themes = {
       "camellia-white": "light", "deep-sea-blue": "light", "ink-green": "light", "honey-crimson": "light",
-      "cyan-dark": "dark", "orange-dark": "dark", "rog-red-black": "dark", "neon-black": "dark", "graphite-gold": "dark",
+      "aurora-cyan": "dark", "orange-dark": "dark", "rog-red-black": "dark", "neon-black": "dark", "graphite-gold": "dark",
     };
+    // Old ids stay usable: a stored name that no longer exists would leave the
+    // first paint with no colour variables at all.
+    const aliases = { "cyan-dark": "aurora-cyan", "emerald-silver": "aurora-cyan" };
     const saved = JSON.parse(localStorage.getItem("hymnix.appearance.v2") || "null");
     const legacy = localStorage.getItem("hymnix.theme");
     const mode = saved?.mode === "light" || saved?.mode === "dark" || saved?.mode === "auto" ? saved.mode : "auto";
     const system = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
     const activeMode = mode === "auto" ? system : mode;
     const legacyMode = themes[legacy] || "light";
-    const theme = saved
-      ? (activeMode === "dark" ? saved.darkTheme : saved.lightTheme)
-      : activeMode === "dark" ? (legacyMode === "dark" ? legacy : "cyan-dark") : (legacyMode === "light" ? legacy : "camellia-white");
+    const stored = saved ? (activeMode === "dark" ? saved.darkTheme : saved.lightTheme) : null;
+    const resolved = aliases[stored] || stored;
+    const theme = resolved || (activeMode === "dark"
+      ? (legacyMode === "dark" ? legacy : "aurora-cyan")
+      : (legacyMode === "light" ? legacy : "camellia-white"));
     const root = document.documentElement;
     root.dataset.mode = activeMode;
-    root.dataset.theme = themes[theme] === activeMode ? theme : activeMode === "dark" ? "graphite-gold" : "camellia-white";
+    root.dataset.theme = themes[theme] === activeMode ? theme : (activeMode === "dark" ? "aurora-cyan" : "camellia-white");
     root.style.colorScheme = activeMode;
 
     // The same personalisation React applies on mount. Doing it here too means the

@@ -21,7 +21,7 @@ const THEMES = [
   "deep-sea-blue",
   "ink-green",
   "honey-crimson",
-  "cyan-dark",
+  "aurora-cyan",
   "orange-dark",
   "rog-red-black",
   "neon-black",
