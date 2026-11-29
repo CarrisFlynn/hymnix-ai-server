@@ -1582,6 +1582,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
           const plan = await window.hymnix.testPlan({
             path: typeof args.path === "string" ? args.path : undefined,
             command: typeof args.command === "string" ? args.command : undefined,
+            changed: Array.isArray(args.changed) ? args.changed.map(String) : undefined,
           }).catch(() => ({ ok: false as const, command: undefined, error: "plan_unavailable" }));
           reasons.unshift(plan.ok && plan.command ? t("Runs") + ": " + plan.command : t("Runs your project's test script"));
         }
@@ -2439,7 +2440,9 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
   modelRef.current = model;
   async function send(textOverride?: string, historyOverride?: Message[]): Promise<{ ok: boolean; error?: string }> {
     const typed = (textOverride ?? draft).trim();
-    if ((!typed && !attachments.length) || requestRef.current) return { ok: true, error: "skipped" };
+    if (!typed && !attachments.length) return { ok: true, error: "empty" };
+    // Busy is not sent: a scheduled prompt that found the composer occupied was skipped.
+    if (requestRef.current) return { ok: false, error: "busy" };
     if (textOverride === undefined && typed.startsWith("/") && runSlash(typed)) { setDraft(""); return { ok: true }; }
     const usingCloud = source === "cloud";
     const selectedLocal = models.find((item) => item.name === model);

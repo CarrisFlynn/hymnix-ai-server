@@ -21,6 +21,9 @@ registerTool({
 });
 
 test("a tool that never answers is reported instead of stalling the turn", async () => {
+  // The guard unrefs its timer so it never holds the app open; the test therefore has
+  // to keep the loop alive itself, or node would exit before the timer fires.
+  const keepAlive = setTimeout(() => undefined, 5_000);
   const started = Date.now();
   const result = await callLocalTool("probe.hang", {}, { timeoutMs: 1_000 });
   const elapsed = Date.now() - started;
@@ -28,6 +31,7 @@ test("a tool that never answers is reported instead of stalling the turn", async
   assert.equal(result.error, "tool_timeout");
   assert.match(String(result.hint), /probe\.hang/);
   assert.ok(elapsed >= 900 && elapsed < 3_000, "released in about one second, took " + elapsed);
+  clearTimeout(keepAlive);
 });
 
 test("a tool that answers is untouched by the guard", async () => {

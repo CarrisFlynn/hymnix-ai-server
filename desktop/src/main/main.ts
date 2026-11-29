@@ -1133,8 +1133,11 @@ function registerCodeIpc(): void {
     assertSender(event);
     const v = raw && typeof raw === "object" ? raw as Record<string, unknown> : {};
     const root = safePath(typeof v.path === "string" && v.path.trim() ? v.path : ".");
+    // Same inputs as the tool itself, or the drawer shows a narrower command
+    // than the one that ends up running.
+    const changed = Array.isArray(v.changed) ? v.changed.map(String) : undefined;
     const detected = detectTestCommand(root);
-    if (detected) return { ok: true, command: planRelevantRun({ command: detected.command, root }).command || detected.command, source: detected.source };
+    if (detected) return { ok: true, command: planRelevantRun({ command: detected.command, root, ...(changed ? { changed } : {}) }).command || detected.command, source: detected.source };
     const override = typeof v.command === "string" ? v.command.trim() : "";
     return override ? { ok: true, command: override, source: "argument" } : { ok: false, error: "no_test_script" };
   });

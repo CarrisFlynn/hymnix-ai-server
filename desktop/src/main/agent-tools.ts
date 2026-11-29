@@ -352,8 +352,9 @@ registerTool({
       if (count > 1 && !edit.all) fail("find_not_unique");
       const eol = original.includes("\r\n") ? "\r\n" : "\n";
       const replacementRaw = String(edit.replace ?? "");
-      const findHasCrlf = find.includes("\r\n");
-      const replacement = findHasCrlf || !original.includes("\r\n") ? replacementRaw : replacementRaw.replace(/\r?\n/g, eol);
+      // The file decides the endings, not the find string: rewriting a CRLF file
+      // with a bare-LF replacement leaves it mixed, which is worse than a mismatch.
+      const replacement = original.includes("\r\n") ? replacementRaw.replace(/\r?\n/g, "\r\n") : replacementRaw;
       const updated = edit.all ? original.split(find).join(replacement) : original.replace(find, replacement);
       prepared.push({ target, original, updated, before: Buffer.byteLength(original), after: Buffer.byteLength(updated) });
     }

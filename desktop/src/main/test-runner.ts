@@ -46,8 +46,11 @@ const FAILURE = [
   /^\s*[×✗]\s+(.+)$/,
 ];
 const DETAIL = /assert|expected|actual|error:|traceback|at .+\(.+:\d+\)/i;
-const PASSED = [/^ℹ\s*pass\s+(\d+)/m, /(\d+)\s+passed/i];
-const FAILED_COUNT = [/^ℹ\s*fail\s+(\d+)/m, /(\d+)\s+failed/i];
+// Node 24 prints "ℹ pass 292"; Node 22 prints "# pass 292". Both are real output
+// from a user's machine, so both are read: the counts must not depend on which
+// Node happens to be running the project's tests.
+const PASSED = [/^[ℹ#]\s*pass\s+(\d+)/m, /(\d+)\s+passed/i];
+const FAILED_COUNT = [/^[ℹ#]\s*fail\s+(\d+)/m, /(\d+)\s+failed/i];
 
 function firstCount(patterns: RegExp[], text: string): number | null {
   for (const pattern of patterns) {

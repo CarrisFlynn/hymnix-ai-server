@@ -9,7 +9,15 @@ console.log("FIXTURE " + file);
 const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE;
 const app = await electron.launch({ args: ["--user-data-dir=" + mkdtempSync(resolve(tmpdir(), "hx-rn-")), "."], cwd, env });
 const win = await app.firstWindow();
-await win.waitForFunction(() => Boolean(window.__hymnixDev), null, { timeout: 60000 });
+// This probe drives the renderer's own tool entry, which only a development build
+// exposes. A production dist is a skip, not a hang: say so and leave.
+try {
+  await win.waitForFunction(() => Boolean(window.__hymnixDev), null, { timeout: 20000 });
+} catch {
+  console.log("RENAME_UI " + JSON.stringify({ skipped: true, reason: "no dev hook (build with pnpm build:dev)" }));
+  await app.close();
+  process.exit(0);
+}
 await win.evaluate(() => { localStorage.setItem("hymnix.welcome","1"); localStorage.setItem("hymnix.whatsNew", window.__hymnixDev.version); });
 await win.reload();
 await win.waitForFunction(() => Boolean(window.__hymnixDev), null, { timeout: 60000 });

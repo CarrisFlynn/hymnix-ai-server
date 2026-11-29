@@ -104,7 +104,7 @@ const failed = results.filter((row) => !row.ok);
 // A probe that dies can leave its fixture behind (a language server may still hold a
 // handle), and a leftover fixture would show up in search and in git status. Only the
 // fixture names the probes create are removed: a user's own .hx-* file is not ours.
-const FIXTURE = /^\.hx-(?:rename-shadow|rename-fixture|[\.a-z-]*fixture[\.a-z-]*|probe[\.a-z-]*|sample[\.a-z-]*)(?:\.[a-z]+)?$/i;
+const FIXTURE = /^\.hx-(?:rename-shadow|rename-fixture|[\.a-z-]*fixture[\.a-z-]*|probe[\.a-z-]*|sample[\.a-z-]*|rename-sample)(?:\.[a-z]+)?$/i;
 function cleanupFixtures() {
   let removed = 0;
   for (const name of readdirSync(process.cwd())) {

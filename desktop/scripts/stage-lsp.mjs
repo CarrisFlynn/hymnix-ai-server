@@ -1,4 +1,12 @@
 import { cpSync, existsSync, mkdirSync, rmSync, statSync } from "node:fs";
+/**
+ * The bsdtar that ships with Windows understands a drive letter in -C; a GNU tar
+ * earlier on PATH reads C: as a host and fails, so the system one is preferred.
+ */
+function tarBinary() {
+  const system = "C:\\Windows\\System32\\tar.exe";
+  return existsSync(system) ? system : "tar";
+}
 import { execFileSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 
@@ -23,5 +31,5 @@ console.log("stage-lsp: staged " + to);
 // shipped the server with its package.json and no code.
 const archive = resolve(process.cwd(), "build", "lsp-runtime.tar");
 mkdirSync(dirname(archive), { recursive: true });
-execFileSync("tar.exe", ["-cf", archive, "-C", process.cwd(), "lsp-runtime"], { windowsHide: true });
+execFileSync(tarBinary(), ["-cf", archive, "-C", process.cwd(), "lsp-runtime"], { windowsHide: true });
 console.log("stage-lsp: archive " + Math.round(statSync(archive).size / 1048576) + " MB");

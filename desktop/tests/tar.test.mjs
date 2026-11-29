@@ -1,6 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+/**
+ * The bsdtar that ships with Windows understands a drive letter in -C; a GNU tar
+ * earlier on PATH reads C: as a host and fails, so the system one is preferred.
+ */
+function tarBinary() {
+  const system = "C:\\Windows\\System32\\tar.exe";
+  return existsSync(system) ? system : "tar";
+}
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,7 +16,7 @@ import { extractTar } from "../src/main/tar.ts";
 
 function buildArchive(work, relative) {
   const archive = join(work, "bundle.tar");
-  execFileSync("tar.exe", ["-cf", archive, "-C", work, relative], { windowsHide: true });
+  execFileSync(tarBinary(), ["-cf", archive, "-C", work, relative], { windowsHide: true });
   return archive;
 }
 

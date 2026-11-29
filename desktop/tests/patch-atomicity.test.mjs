@@ -57,6 +57,17 @@ test("a write that fails half-way is rolled back", async () => {
   }
 });
 
+test("a patch never leaves a bare LF in a CRLF file", async () => {
+  const dir = workspace({ "a.txt": "abc\r\nfoo\r\nend\r\n" });
+  const result = await callLocalTool("patch.apply", { edits: [
+    { path: "a.txt", find: "foo\r\n", replace: "baz\n" },
+  ] });
+  assert.equal(result.ok, true);
+  const text = readFileSync(join(dir, "a.txt"), "utf8");
+  assert.equal(text, "abc\r\nbaz\r\nend\r\n", "the file keeps one kind of ending");
+  assert.equal(/[^\r]\n/.test(text), false, "no bare LF left behind");
+});
+
 test("a patch never touches a file outside the workspace", async () => {
   const dir = workspace({ "a.txt": "one\n" });
   const result = await callLocalTool("patch.apply", { edits: [{ path: "../escape.txt", find: "x", replace: "y" }] });
