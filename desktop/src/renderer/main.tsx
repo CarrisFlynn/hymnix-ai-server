@@ -665,6 +665,9 @@ function App() {
   const [riskAcknowledged, setRiskAcknowledged] = useState(false);
   /** Where the knob sits while the pointer is down; cleared on release so it snaps to the level. */
   const [effortPos, setEffortPos] = useState<number | null>(null);
+  /** The latest pointer position and the frame that will apply it. */
+  const pendingRatioRef = useRef(0);
+  const frameRef = useRef(0);
   const [modelPopover, setModelPopover] = useState<"closed" | "root" | "models">("closed");
   const [sessionSearchOpen, setSessionSearchOpen] = useState(false);
   const [changelog, setChangelog] = useState<Array<{ version: string; date: string; groups: Array<{ title: string; items: string[] }> }>>([]);
@@ -3094,8 +3097,11 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     // and the starfield follow the knob continuously, the way the Codex slider does.
     // One source of truth: the knob sits on the level, so the fill, the label and
     // aria-valuenow can never disagree. Dragging changes the level itself.
-    const effortPct = Math.min(maxSupported ? 1 : 2 / 3, effortPos ?? effortIndex / 3);
-    const effortPreviewLevel = EFFORT_LEVELS[effortIndex];
+    // The track only spans the levels that exist: two stops when Max is unavailable,
+    // three when it is, so the far right of the bar is always the top usable level.
+    const usableStops = maxSupported ? 4 : 3;
+    const effortPct = Math.min(1, Math.max(0, effortPos ?? effortIndex / (usableStops - 1)));
+    const effortPreviewLevel = EFFORT_LEVELS[Math.min(usableStops - 1, Math.max(0, Math.round(effortPct * (usableStops - 1))))];
     const energy = energyFor(effortPct);
     // The plugin starts its starfield at the second stop, which leaves the default
     // level with an empty track. Some stars from the first stop keep it alive while
@@ -3207,17 +3213,34 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
             </button>
             <div className="mp-row mp-row-slider">
               <div className="mp-slider-head"><span className="mp-label">{t("Reasoning")}</span><strong className="mp-level" data-level={effortLevel.key} style={{ color: effortPct > 0 ? valueColorFor(effortPct) : undefined }}>{effortLevel.label}</strong></div>
-              <div className="effort-slider-wrap" data-level={effortPreviewLevel.key}
-                onPointerDown={(event) => { event.currentTarget.setPointerCapture(event.pointerId); const rect = event.currentTarget.getBoundingClientRect(); const ratio = effortRatioFrom(rect, event.clientX); setEffortPos(ratio); const next = Math.min(EFFORT_LEVELS.length - 1, Math.max(0, Math.round(ratio * 3))); if (next !== 3 || maxSupported) setEffort(EFFORT_LEVELS[next].key); }}
+              <div className="effort-slider-wrap" data-level={effortPreviewLevel.key} data-dragging={effortPos !== null ? "true" : "false"}
+                onPointerDown={(event) => {
+                  event.currentTarget.setPointerCapture(event.pointerId);
+                  const rect = event.currentTarget.getBoundingClientRect();
+                  const ratio = effortRatioFrom(rect, event.clientX);
+                  setEffortPos(ratio);
+                  const level = Math.min(usableStops - 1, Math.max(0, Math.round(ratio * (usableStops - 1))));
+                  if (level !== 3 || maxSupported) setEffort(EFFORT_LEVELS[level].key);
+                }}
                 onPointerMove={(event) => {
                   if (event.buttons !== 1) return;
-                  const ratio = effortRatioFrom(event.currentTarget.getBoundingClientRect(), event.clientX);
-                  setEffortPos(ratio);
-                  const next = Math.min(EFFORT_LEVELS.length - 1, Math.max(0, Math.round(ratio * 3)));
-                  if ((next !== 3 || maxSupported) && EFFORT_LEVELS[next].key !== effort) setEffort(EFFORT_LEVELS[next].key);
+                  const rect = event.currentTarget.getBoundingClientRect();
+                  const ratio = effortRatioFrom(rect, event.clientX);
+                  // One write per frame: a fast drag fires dozens of pointermove events and
+                  // re-rendering the page on each one is what made the thumb feel sticky.
+                  pendingRatioRef.current = ratio;
+                  if (frameRef.current === 0) {
+                    frameRef.current = window.requestAnimationFrame(() => {
+                      frameRef.current = 0;
+                      const next = pendingRatioRef.current;
+                      setEffortPos(next);
+                      const level = Math.min(usableStops - 1, Math.max(0, Math.round(next * (usableStops - 1))));
+                      if (level !== 3 || maxSupported) setEffort(EFFORT_LEVELS[level].key);
+                    });
+                  }
                 }}
-                onPointerUp={() => setEffortPos(null)}
-                onPointerCancel={() => setEffortPos(null)}
+                onPointerUp={() => { if (frameRef.current) { window.cancelAnimationFrame(frameRef.current); frameRef.current = 0; } setEffortPos(null); }}
+                onPointerCancel={() => { if (frameRef.current) { window.cancelAnimationFrame(frameRef.current); frameRef.current = 0; } setEffortPos(null); }}
                 role="slider" tabIndex={0} aria-valuemin={0} aria-valuemax={3} aria-valuenow={effortIndex} aria-valuetext={effortLevel.label} aria-label={t("Reasoning effort")}
                 onKeyDown={(event) => {
                   const current = effortIndex;
@@ -3242,7 +3265,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
                     </span>;
                   })}
                 </div>
-                <span className="effort-ticks" aria-hidden="true">{EFFORT_LEVELS.map((level, index) => <i key={level.key} data-on={index <= effortIndex ? "1" : "0"} style={{ left: (index / 3) * 100 + "%" }} />)}</span>
+                <span className="effort-ticks" aria-hidden="true">{EFFORT_LEVELS.map((level, index) => <i key={level.key} data-on={index <= effortIndex ? "1" : "0"} style={{ left: (index / (usableStops - 1)) * 100 + "%" }} />)}</span>
                 <span className="effort-thumb" style={{ left: knobLeft(effortPct) }} aria-hidden="true" />
               </div>
               <div className="effort-stops">{EFFORT_LEVELS.map((level, index) => <button key={level.key} type="button" data-level={level.key} className={index <= effortIndex ? "on" : ""} data-disabled={level.key === "max" && !maxSupported ? "true" : "false"} onClick={() => { if (index === 3 && !maxSupported) return; setEffort(level.key); }}>{level.label}</button>)}</div>

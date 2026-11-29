@@ -2180,7 +2180,7 @@ kbd { padding: 2px 5px; border: 1px solid var(--border); border-radius: 4px; bac
 }
 .effort-slider-wrap:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .effort-track { position: absolute; inset: 0; border-radius: 999px; pointer-events: none; }
-.effort-fill { position: absolute; top: 0; bottom: 0; left: 0; border-radius: 14px 0 0 14px; pointer-events: none; transition: background .12s linear; }
+.effort-fill { position: absolute; top: 0; bottom: 0; left: 0; border-radius: 14px 0 0 14px; pointer-events: none; transition: width 120ms cubic-bezier(.2,.8,.2,1), background .12s linear; }
 .effort-energy {
   position: absolute; top: 0; bottom: 0; left: 0;
   border-radius: 14px 0 0 14px;
@@ -2253,3 +2253,11 @@ kbd { padding: 2px 5px; border: 1px solid var(--border); border-radius: 4px; bac
 .side-session-delete { display: none; position: absolute; right: 6px; top: 50%; transform: translateY(-50%); padding: 2px; border-radius: 4px; color: var(--faint); cursor: pointer; }
 .side-session:hover .side-session-delete, .side-session-delete:focus-visible { display: inline-flex; color: var(--danger); }
 .side-session:hover .side-session-time { visibility: hidden; }
+
+/* While the pointer is down the knob must track it exactly; the easing is only for
+   the snap when it is released. */
+.effort-slider-wrap[data-dragging="true"] .effort-fill { transition: none; }
+.effort-slider-wrap[data-dragging="true"] .effort-thumb { transition: none; }
+.effort-thumb { transition: left 120ms cubic-bezier(.2,.8,.2,1); }
+.effort-slider-wrap { cursor: grab; }
+.effort-slider-wrap:active { cursor: grabbing; }
