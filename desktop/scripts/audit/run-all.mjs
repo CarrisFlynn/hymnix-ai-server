@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { readdirSync, rmSync } from "node:fs";
+import { readdirSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 /**
@@ -94,6 +94,31 @@ function runOne(name, timeoutMs) {
   });
 }
 
+/**
+ * Electron probes talk to the dev hook. A production build strips it, so a probe run
+ * straight after `pnpm check` (which ends with a production build) times out on a
+ * window that never exposes __hymnixDev — a false failure that reads like a broken
+ * feature. Rebuild the dev bundle once when the hook is missing.
+ */
+async function ensureDevBuild() {
+  const bundle = join(process.cwd(), "dist", "renderer", "assets");
+  let hasHook = false;
+  try {
+    for (const name of readdirSync(bundle)) {
+      if (!name.endsWith(".js")) continue;
+      if (readFileSync(join(bundle, name), "utf8").includes("__hymnixDev")) { hasHook = true; break; }
+    }
+  } catch { hasHook = false; }
+  if (hasHook) return;
+  console.log("audit: dev hook missing from dist, rebuilding the dev bundle first");
+  await new Promise((done, fail) => {
+    const child = spawn(process.platform === "win32" ? "pnpm.cmd" : "pnpm", ["run", "build:dev"], { stdio: "ignore", shell: process.platform === "win32" });
+    child.on("exit", (code) => (code === 0 ? done() : fail(new Error("build:dev exited " + code))));
+  });
+}
+if (plan.some((name) => (readFileSync(join(HERE, name), "utf8")).includes("@playwright/test"))) {
+  await ensureDevBuild();
+}
 console.log("audit: " + plan.length + " probes" + (group ? " (" + group + ")" : ""));
 const results = [];
 for (const name of plan) {
