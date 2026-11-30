@@ -283,6 +283,24 @@ def _checked_base_url(raw):
     return text
 
 
+SHARE_PASSWORD_MIN = 10
+
+
+def share_password_problem(value):
+    """Why a share password cannot be stored, or None when it is fine.
+
+    The desktop UI already refuses to start sharing below this floor; the endpoint
+    enforces it too, so a script or an older client cannot set a one-character
+    password on a machine that is about to be reachable from the network.
+    """
+    text = str(value or "")
+    if not text.strip():
+        return "password_empty"
+    if len(text) < SHARE_PASSWORD_MIN:
+        return "password_too_short"
+    return None
+
+
 def _write_text_atomic(path, text):
     """Replace a file through a fsynced sibling temp file.
 
@@ -1859,6 +1877,9 @@ class Handler(BaseHTTPRequestHandler):
             CFG["host_name"] = payload["host_name"].strip()[:40]
         password = payload.get("host_password")
         if isinstance(password, str) and password.strip():
+            problem = share_password_problem(password)
+            if problem:
+                return self._json(400, {"ok": False, "error": problem, "min_length": SHARE_PASSWORD_MIN})
             CFG["host_password"] = password.strip()[:64]
         if "allow_remote" in payload:
             CFG["allow_remote"] = bool(payload.get("allow_remote"))

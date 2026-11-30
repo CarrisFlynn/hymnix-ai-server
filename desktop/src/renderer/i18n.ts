@@ -1,6 +1,7 @@
 export type Lang = "en" | "zh";
 
 export const zh: Record<string, string> = {
+  "Give this computer a name first.": "先给这台电脑起个名字。",
   "Aurora cyan": "极光青",
   "Runs": "运行",
   "Runs your project's test script": "运行项目的测试脚本",

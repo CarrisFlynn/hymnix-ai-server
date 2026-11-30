@@ -45,6 +45,7 @@ const ASSERTING = [
   "rename-conflict-probe.mjs",
   "rename-strict-probe.mjs",
   "session-title-probe.mjs",
+  "share-steps-probe.mjs",
 ];
 
 /** Probes that run under plain node and finish in about a second: cheap enough for the gate. */
