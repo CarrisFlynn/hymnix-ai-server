@@ -18,6 +18,7 @@ const PROBES = [
   "share-steps-probe.mjs",
   "schedule-tool-probe.mjs",
   "target-probe.mjs",
+  "pin-race-probe.mjs",
 ];
 
 // The probes assume the desktop directory as their working directory: they resolve

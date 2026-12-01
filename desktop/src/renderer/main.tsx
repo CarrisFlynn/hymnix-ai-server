@@ -2228,6 +2228,10 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, [recordingId, shortcuts]);
+  // Pinning changes a conversation's content but not its number or title, so the
+  // auto-save effect would not see it and its pending 350 ms write would land with
+  // the old pinned flag. This derived key is in the dependency list for that reason.
+  const pinnedKey = savedSessions.map((item) => (item.pinned ? "1" : "0")).join("");
   useEffect(() => {
     // A draft is not a conversation: typing a message that could not be sent used
     // to leave an empty row behind. Only an existing conversation, or real
@@ -2246,15 +2250,18 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
         // Keep the row where it is while the user types or reopens it; only a new
         // message (count went up) moves the conversation to the top.
         const moved = !before || record.count > (before.count || 0);
+        // The row being written came from a snapshot; a pin toggled meanwhile is the
+        // truth, so it wins over the snapshot's value.
+        const merged = before ? { ...record, pinned: before.pinned } : record;
         const next = (moved
-          ? [record, ...current.filter((item) => item.id !== currentSessionId)]
-          : current.map((item) => (item.id === currentSessionId ? record : item))).slice(0, 200);
+          ? [merged, ...current.filter((item) => item.id !== currentSessionId)]
+          : current.map((item) => (item.id === currentSessionId ? merged : item))).slice(0, 200);
         writeChatSessions(next);
         return next;
       });
     }, 350);
     return () => window.clearTimeout(timer);
-  }, [messages, draft, model, currentSessionId, sessionName, savedSessions.length]);
+  }, [messages, draft, model, currentSessionId, sessionName, savedSessions.length, pinnedKey]);
   // A conversation that outgrows the model window is folded, not truncated: the
   // older turns become one summary card so the thread survives. The fold is
   // idempotent, so this may run on every change; it never touches a conversation

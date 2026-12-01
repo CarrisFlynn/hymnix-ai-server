@@ -10,14 +10,17 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      # pnpm must exist before setup-node resolves the store path for its cache;
+      # the reverse order is what made the first version of this workflow fail in
+      # setup-node before pnpm check ever ran.
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: pnpm
           cache-dependency-path: desktop/pnpm-lock.yaml
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 10
       - name: Install
         working-directory: desktop
         run: pnpm install --frozen-lockfile
@@ -26,21 +29,21 @@ jobs:
         run: pnpm check
 
   behaviour:
-    # The Electron probes need a UI and a rebuilt dev bundle; pnpm check already
-    # builds one, but this job keeps the two gates independent so a renderer
-    # regression fails on its own line instead of hiding inside a unit run.
+    # The Electron probes need a window and a dev bundle. They run as their own job
+    # so a renderer regression fails on its own line instead of hiding inside the
+    # unit run, and so the two gates can be re-run independently.
     needs: windows
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: pnpm
           cache-dependency-path: desktop/pnpm-lock.yaml
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 10
       - name: Install
         working-directory: desktop
         run: pnpm install --frozen-lockfile
