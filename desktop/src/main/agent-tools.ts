@@ -919,6 +919,17 @@ registerTool({
   },
 });
 
+/**
+ * One search preview line: trimmed, capped, and visibly cut when it was longer.
+ *
+ * A hit is a preview, not the file. The ellipsis and the flag are the difference
+ * between "this is the line" and "this is the start of the line".
+ */
+function previewLine(raw: string, cap: number): { text: string; clipped: boolean } {
+  const trimmed = String(raw ?? "").trim();
+  return trimmed.length > cap ? { text: trimmed.slice(0, cap) + "…", clipped: true } : { text: trimmed, clipped: false };
+}
+
 /** Walk the workspace once, skipping heavy folders. */
 const WALK_SKIP = new Set(["node_modules", ".git", "dist", "release"]);
 /** The one folder no search reads, even when the caller asks for everything. */
@@ -1096,8 +1107,8 @@ registerTool({
     const include = parseInclude(args.include);
     if (include && "error" in include) fail(include.error);
     const pattern = include && "pattern" in include ? include.pattern : "";
-    const results: Array<{ rel: string; line: number; text: string; before?: string[]; after?: string[] }> = [];
-    const blocks: Array<{ rel: string; startLine: number; endLine: number; lines: Array<{ line: number; text: string; hit: boolean }> }> = [];
+    const results: Array<{ rel: string; line: number; text: string; clipped?: boolean; before?: string[]; after?: string[] }> = [];
+    const blocks: Array<{ rel: string; startLine: number; endLine: number; lines: Array<{ line: number; text: string; hit: boolean }>; clipped?: boolean }> = [];
     const from = safePath(args.path ?? ".", "read");
     if (!statSync(from).isDirectory()) fail("not_a_directory");
     const maxFiles = Math.min(Math.max(Number(args.max_files) || SEARCH_FILE_CAP, 1), SEARCH_FILE_MAX);
@@ -1153,11 +1164,20 @@ registerTool({
       if (!merge) {
         for (const index of hits) {
           if (results.length >= limit) break;
-          const hit: { rel: string; line: number; text: string; before?: string[]; after?: string[] } = { rel, line: index + 1, text: rows[index].trim().slice(0, 300) };
+          // A preview that was cut says so, in the text and in a field: a model that
+          // treats a 300-character slice as the whole line concludes the rest of the
+          // code is missing and edits around a line it never saw in full.
+          const preview = previewLine(rows[index], 300);
+          const hit: { rel: string; line: number; text: string; clipped?: boolean; before?: string[]; after?: string[] } = {
+            rel,
+            line: index + 1,
+            text: preview.text,
+            ...(preview.clipped ? { clipped: true } : {}),
+          };
           // The line alone is often not enough to decide whether it matters; a couple
           // of neighbours are what makes a result usable without opening the file.
           if (context > 0) {
-            const slice = (from: number, to: number) => rows.slice(from, to).map((line) => line.trim().slice(0, 160));
+            const slice = (from: number, to: number) => rows.slice(from, to).map((line) => previewLine(line, 160).text);
             hit.before = slice(Math.max(0, index - context), index);
             hit.after = slice(index + 1, Math.min(rows.length, index + 1 + context));
           }
@@ -1168,15 +1188,17 @@ registerTool({
 
       // Two hits in one neighbourhood are one piece of code, not two rows repeating the
       // same neighbours: merge them the way a person reads a search result.
-      let current: { rel: string; startLine: number; endLine: number; lines: Array<{ line: number; text: string; hit: boolean }>; lastIndex: number } | null = null;
-      const flush = () => { if (current) { blocks.push({ rel: current.rel, startLine: current.startLine, endLine: current.endLine, lines: current.lines }); current = null; } };
+      let current: { rel: string; startLine: number; endLine: number; lines: Array<{ line: number; text: string; hit: boolean }>; lastIndex: number; clipped?: boolean } | null = null;
+      const flush = () => { if (current) { blocks.push({ rel: current.rel, startLine: current.startLine, endLine: current.endLine, lines: current.lines, ...(current.clipped ? { clipped: true } : {}) }); current = null; } };
       for (const index of hits) {
         const from = Math.max(0, index - context);
         const to = Math.min(rows.length, index + 1 + context);
         if (current && from <= current.lastIndex + 1) {
           for (let line = current.lastIndex + 1; line < to; line += 1) {
             if (current.lines.length >= 80) break;
-            current.lines.push({ line: line + 1, text: rows[line].trim().slice(0, 160), hit: line === index });
+            const preview = previewLine(rows[line], 160);
+            if (preview.clipped) current.clipped = true;
+            current.lines.push({ line: line + 1, text: preview.text, hit: line === index });
           }
           current.endLine = Math.max(current.endLine, to);
           current.lastIndex = Math.max(current.lastIndex, to - 1);
@@ -1185,8 +1207,13 @@ registerTool({
         if (blocks.length >= limit) break;
         flush();
         const lines: Array<{ line: number; text: string; hit: boolean }> = [];
-        for (let line = from; line < to && lines.length < 80; line += 1) lines.push({ line: line + 1, text: rows[line].trim().slice(0, 160), hit: line === index });
-        current = { rel, startLine: from + 1, endLine: to, lines, lastIndex: to - 1 };
+        let clipped = false;
+        for (let line = from; line < to && lines.length < 80; line += 1) {
+          const preview = previewLine(rows[line], 160);
+          if (preview.clipped) clipped = true;
+          lines.push({ line: line + 1, text: preview.text, hit: line === index });
+        }
+        current = { rel, startLine: from + 1, endLine: to, lines, lastIndex: to - 1, ...(clipped ? { clipped: true } : {}) };
       }
       flush();
     }
