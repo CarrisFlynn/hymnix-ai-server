@@ -4643,10 +4643,17 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     const form = automationForm;
     return <section className="view-page automation-page">
       <div className="page-head"><div><label>{t("DEVELOPER")}</label><h2>{t("Automation")}</h2><p>{t("Scheduled prompts: a task opens a new conversation and sends its prompt on the schedule you pick.")}</p></div>
-        <div className="page-actions"><button type="button" className="btn primary" onClick={() => openAutomationForm()}>{t("New task")}</button></div>
+        <div className="page-actions"><button type="button" className="btn primary" onClick={() => {
+          // Tasks are created by the agent, not by a form: the user states the schedule
+          // in the conversation and the model calls schedule.create.
+          setActive("Chat");
+          startFreshSession();
+          setDraft(t("Create a scheduled task: "));
+          window.setTimeout(() => composerRef.current?.focus(), 0);
+        }}>{t("Ask the agent to create one")}</button></div>
       </div>
       {automationTasks.length === 0
-        ? <div className="card automation-empty"><strong>{t("No scheduled tasks yet.")}</strong><span>{t("A task is a prompt plus a rule: once, every N minutes, daily or weekly.")}</span><button type="button" className="btn" onClick={() => openAutomationForm()}>{t("Create the first task")}</button></div>
+        ? <div className="card automation-empty"><strong>{t("No scheduled tasks yet.")}</strong><span>{t("A task is a prompt plus a rule: once, every N minutes, daily or weekly.")}</span><button type="button" className="btn" onClick={() => { setActive("Chat"); startFreshSession(); setDraft(t("Create a scheduled task: ")); window.setTimeout(() => composerRef.current?.focus(), 0); }}>{t("Ask the agent to create one")}</button></div>
         : <ul className="automation-list">{automationTasks.map((task) => <li key={task.id} className={"automation-row" + (task.enabled ? "" : " paused")}>
             <div className="automation-main">
               <strong>{task.title}</strong>

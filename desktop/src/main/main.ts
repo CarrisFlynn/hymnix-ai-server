@@ -29,6 +29,7 @@ import {listProviderModels,normalizeKind,probeProvider,streamProvider,type Provi
 import {TerminalBridge} from "./terminal-bridge";
 import {JobCenter} from "./job-center";
 import {AutomationCenter} from "./automation";
+import {setScheduleBridge} from "./agent-tools";
 import {scanSkills, readSkill} from "./skills";
 import {outlineFile, findDefinition, findReferences} from "./code-nav";
 import type {AdminClientsResponse,AdminErrorRecord,AdminHistoryQuery,AdminHistoryResponse,AdminStatus,ChatDelta,GatewayHealth,GatewayMessage,GatewayModelsResponse,OllamaControlResult} from "../shared/protocol";
@@ -108,8 +109,17 @@ const automation = new AutomationCenter(
     const target = mainWindow;
     if (!target || target.isDestroyed() || target.webContents.isDestroyed()) return;
     target.webContents.send("automation:update", task);
+
   },
 );
+// The agent creates tasks through these four tools; the page shows and manages them.
+setScheduleBridge({
+  create: (input) => automation.create(input),
+  list: () => automation.list(),
+  view: (id) => automation.list().find((task) => task.id === id) || null,
+  update: (id, patch) => automation.update(id, patch),
+  remove: (id) => automation.remove(id),
+});
 /** Terminal request id → job id, so cancelling one closes the other. */
 const terminalJobs = new Map<string, string>();
 /** An Ollama process this app started, so stopping it never touches someone else's. */

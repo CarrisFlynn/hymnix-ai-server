@@ -309,6 +309,100 @@ export function numberLines(text: string): string {
 
 export function registerTool(def: ToolDef): void { REGISTRY.set(def.name, def); }
 
+/**
+ * The schedule service, injected by main once the automation center exists.
+ *
+ * Scheduled tasks belong to the Host and are created by the agent, not by a form:
+ * the user asks for "every weekday at 09:00", the model calls schedule.create, and
+ * the Automation page shows and manages what exists. Mirrors the DSH schedule
+ * service's four operations.
+ */
+export type ScheduleBridge = {
+  create: (input: { title: unknown; prompt: unknown; rule: unknown; target: unknown }) => { ok: boolean; task?: unknown; error?: string };
+  list: () => unknown[];
+  view: (id: string) => unknown;
+  update: (id: string, patch: { title?: unknown; prompt?: unknown; rule?: unknown; enabled?: unknown; target?: unknown }) => { ok: boolean; task?: unknown; error?: string };
+  remove: (id: string) => { ok: boolean };
+};
+let scheduleBridge: ScheduleBridge | null = null;
+export function setScheduleBridge(bridge: ScheduleBridge | null): void { scheduleBridge = bridge; }
+function needSchedule(): ScheduleBridge {
+  if (!scheduleBridge) fail("schedule_unavailable");
+  return scheduleBridge;
+}
+
+registerTool({
+  name: "schedule.create",
+  description: "Create a scheduled instruction. rule is one of {kind:'cron',expression:'0 9 * * 1-5'} (five-field cron, local time), {kind:'daily',time:'09:00'}, {kind:'weekly',time:'09:00',weekdays:[1,2,3,4,5]}, {kind:'every',seconds:3600}, {kind:'after',seconds:600} or {kind:'at',at:<epoch ms>}. target is {kind:'session'} to deliver to the open conversation, {kind:'new_once'} for one conversation created on the first run and reused, or {kind:'new'} for a new conversation each run (not faster than 60 seconds).",
+  schema: {
+    type: "object",
+    properties: {
+      title: { type: "string", description: "Short name in the user's language, at most 120 characters." },
+      prompt: { type: "string", description: "The instruction delivered at each occurrence." },
+      rule: { type: "object", description: "Timing rule, see the description for the accepted shapes." },
+      target: { type: "object", description: "Delivery destination; defaults to the open conversation." },
+    },
+    required: ["title", "prompt", "rule"],
+  },
+  danger: false,
+  handler: (args) => {
+    const result = needSchedule().create({ title: args.title, prompt: args.prompt, rule: args.rule, target: args.target });
+    if (!result.ok) fail(result.error || "schedule_failed");
+    return result.task;
+  },
+});
+
+registerTool({
+  name: "schedule.list",
+  description: "List the Host's scheduled tasks, newest first: id, title, rule, target, enabled state, next occurrence and the latest delivery.",
+  schema: { type: "object", properties: {} },
+  danger: false,
+  handler: () => needSchedule().list(),
+});
+
+registerTool({
+  name: "schedule.view",
+  description: "Read one scheduled task by id, including its rule, destination and delivery history.",
+  schema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+  danger: false,
+  handler: (args) => {
+    const task = needSchedule().view(String(args.id || ""));
+    if (!task) fail("not_found");
+    return task;
+  },
+});
+
+registerTool({
+  name: "schedule.edit",
+  description: "Change an existing task's title, prompt, rule or target, or pause/resume/delete: pass enabled:false to pause, enabled:true to resume, or action:'delete'. Requires the user's explicit request.",
+  schema: {
+    type: "object",
+    properties: {
+      id: { type: "string" },
+      title: { type: "string" },
+      prompt: { type: "string" },
+      rule: { type: "object" },
+      target: { type: "object" },
+      enabled: { type: "boolean" },
+      action: { type: "string", description: "'delete' removes the task." },
+    },
+    required: ["id"],
+  },
+  danger: true,
+  handler: (args) => {
+    const bridge = needSchedule();
+    const id = String(args.id || "");
+    if (args.action === "delete") {
+      const removed = bridge.remove(id);
+      if (!removed.ok) fail("not_found");
+      return { ok: true, deleted: id };
+    }
+    const result = bridge.update(id, { title: args.title, prompt: args.prompt, rule: args.rule, target: args.target, enabled: args.enabled });
+    if (!result.ok) fail(result.error || "schedule_failed");
+    return result.task;
+  },
+});
+
 registerTool({
   name: "time.now",
   description: "Current local time as an ISO 8601 string.",

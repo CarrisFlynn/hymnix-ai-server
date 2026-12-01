@@ -1,6 +1,8 @@
 export type Lang = "en" | "zh";
 
 export const zh: Record<string, string> = {
+  "Create a scheduled task: ": "创建一个定时任务：",
+  "Ask the agent to create one": "让 Agent 创建一个",
   "Cron {expression}": "表达式 {expression}",
   "New conversation each run": "每次新对话",
   "A new conversation": "每次新对话",
