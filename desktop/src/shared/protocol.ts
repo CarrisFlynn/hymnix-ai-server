@@ -370,7 +370,7 @@ export type ProjectInstructionsResponse = {
 export type FileStatResponse = { ok: boolean; path: string; absolute: string; isDir: boolean; size: number; mtime: number };
 
 export type FilesApi = {
-  image: (path: string) => Promise<{ ok: boolean; mime?: string; data?: string; bytes?: number; path?: string; error?: string }>;
+  image: (path: string) => Promise<{ ok: boolean; mime?: string; data?: string; bytes?: number; path?: string; size?: { width: number; height: number }; original?: { width: number; height: number; bytes: number }; resized?: { width: number; height: number }; error?: string }>;
   stat: (path: string) => Promise<FileStatResponse>;
   tree: (request: FileTreeRequest) => Promise<FileTreeResponse>;
   search: (request: FileSearchRequest) => Promise<FileSearchResponse>;

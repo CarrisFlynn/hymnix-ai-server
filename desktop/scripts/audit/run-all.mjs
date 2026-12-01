@@ -67,6 +67,7 @@ const ASSERTING = [
   "edit-line-block-probe.mjs",
   "access-grant-probe.mjs",
   "skill-catalog-probe.mjs",
+  "image-fit-probe.mjs",
 ];
 
 /** Probes that run under plain node and finish in about a second: cheap enough for the gate. */

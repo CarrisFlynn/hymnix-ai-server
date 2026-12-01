@@ -16,7 +16,7 @@ import "./test-runner.ts";
 import "./agent-lsp.ts";
 import { startAgentBridge, stopAgentBridge } from "./agent-bridge.ts";
 import { closeAllSessions, closeSession, configureAgentCli, defaultCwd, detectProfiles, findNode, listSessions, openSession, recordOutput, replaySession, resizeSession, sessionOf, writeSession } from "./pty-host.ts";
-import {app,BrowserWindow,Menu,Notification,Tray,WebContentsView,dialog,ipcMain,net,nativeTheme,protocol,safeStorage,screen,session,shell} from "electron";
+import {app,BrowserWindow,Menu,Notification,Tray,WebContentsView,dialog,ipcMain,net,nativeImage,nativeTheme,protocol,safeStorage,screen,session,shell} from "electron";
 import {basename,extname,isAbsolute,join,relative,resolve,sep} from "node:path";
 import {pathToFileURL} from "node:url";
 import {DEFAULT_GATEWAY_PORT, GatewayLifecycle} from "./gateway-lifecycle";
@@ -32,6 +32,7 @@ import {JobCenter} from "./job-center";
 import {AutomationCenter} from "./automation";
 import {setScheduleBridge} from "./agent-tools";
 import {scanSkills, readSkill} from "./skills";
+import {fitImageSize} from "./image-fit.ts";
 import {outlineFile, findDefinition, findReferences} from "./code-nav";
 import type {AdminClientsResponse,AdminErrorRecord,AdminHistoryQuery,AdminHistoryResponse,AdminStatus,ChatDelta,GatewayHealth,GatewayMessage,GatewayModelsResponse,OllamaControlResult} from "../shared/protocol";
 
@@ -270,7 +271,28 @@ const IMAGE_MIME: Array<{ mime: string; magic: number[]; marker?: { offset: numb
 ];
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
 
-function readImageForModel(rawPath: unknown): { ok: boolean; mime?: string; data?: string; bytes?: number; path?: string; error?: string } {
+type ImageForModel = {
+  ok: boolean;
+  mime?: string;
+  data?: string;
+  bytes?: number;
+  path?: string;
+  size?: { width: number; height: number };
+  original?: { width: number; height: number; bytes: number };
+  resized?: { width: number; height: number };
+  error?: string;
+};
+
+/**
+ * The bytes a model should see.
+ *
+ * A file on disk is not what a model should be billed for: a 4K screenshot costs
+ * thousands of tokens at full size and some routes refuse it outright. The picture is
+ * decoded, and when it is over the limits it is scaled by one factor and re-encoded in
+ * its own format (PNG stays PNG, JPEG stays JPEG), so proportions survive. A format
+ * this process cannot decode is passed through untouched rather than dropped.
+ */
+function readImageForModel(rawPath: unknown): ImageForModel {
   const { real, rel } = resolveStatPath(rawPath);
   const info = statSync(real);
   if (info.isDirectory()) return { ok: false, error: "is_a_directory" };
@@ -279,7 +301,30 @@ function readImageForModel(rawPath: unknown): { ok: boolean; mime?: string; data
   const match = IMAGE_MIME.find((item) => item.magic.every((byte, index) => bytes[index] === byte)
     && (!item.marker || item.marker.bytes.every((byte, index) => bytes[item.marker!.offset + index] === byte)));
   if (!match) return { ok: false, error: "not_an_image" };
-  return { ok: true, mime: match.mime, data: bytes.toString("base64"), bytes: info.size, path: rel || real };
+  const path = rel || real;
+  const source = nativeImage.createFromBuffer(bytes);
+  if (source.isEmpty()) {
+    // Chromium could not decode it here (some GIF/WebP variants): send the bytes as
+    // they are instead of pretending the picture is unreadable.
+    return { ok: true, mime: match.mime, data: bytes.toString("base64"), bytes: info.size, path };
+  }
+  const measured = source.getSize();
+  const fit = fitImageSize(measured);
+  if (!fit.scaled) {
+    return { ok: true, mime: match.mime, data: bytes.toString("base64"), bytes: info.size, path, size: { width: measured.width, height: measured.height } };
+  }
+  const shrunk = source.resize({ width: fit.width, height: fit.height, quality: "good" });
+  const encoded = match.mime === "image/jpeg" ? shrunk.toJPEG(82) : shrunk.toPNG();
+  return {
+    ok: true,
+    mime: match.mime === "image/jpeg" ? "image/jpeg" : "image/png",
+    data: encoded.toString("base64"),
+    bytes: encoded.length,
+    path,
+    size: { width: fit.width, height: fit.height },
+    original: { width: measured.width, height: measured.height, bytes: info.size },
+    resized: { width: fit.width, height: fit.height },
+  };
 }
 
 function resolveStatPath(raw: unknown): { real: string; rel: string | null } {

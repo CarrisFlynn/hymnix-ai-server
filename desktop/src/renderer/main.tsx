@@ -1370,11 +1370,16 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
       return JSON.stringify({ ok: true, operation: answer.operation, results: answer.results, edits: answer.edits, server: answer.server });
     }
     if (call.name === "read_image") {
-      const image = await window.hymnix.files.image(String(args.path || "")).catch((reason: unknown) => ({ ok: false, mime: undefined as string | undefined, data: undefined as string | undefined, bytes: undefined as number | undefined, path: undefined as string | undefined, error: String(reason) }));
+      const image = await window.hymnix.files.image(String(args.path || "")).catch((reason: unknown) => ({ ok: false, mime: undefined as string | undefined, data: undefined as string | undefined, bytes: undefined as number | undefined, path: undefined as string | undefined, size: undefined as { width: number; height: number } | undefined, original: undefined as { width: number; height: number; bytes: number } | undefined, resized: undefined as { width: number; height: number } | undefined, error: String(reason) }));
       if (!image.ok || !image.data || !image.mime) return JSON.stringify({ ok: false, error: image.error || "image_unreadable" });
       toolImagesRef.current.push({ mime: image.mime, data: image.data, name: String(args.path || "").slice(0, 120) });
-      recordEvidence({ kind: "tool", title: "read_image", detail: String(image.path || "").slice(0, 120), status: "ok", durationMs: Math.round(performance.now() - started) });
-      return JSON.stringify({ ok: true, path: image.path, mime: image.mime, bytes: image.bytes, note: "The image is attached to your next turn." });
+      // A picture over the limits is scaled before it gets here; say so, because the
+      // model is about to reason about coordinates in it.
+      const shrink = image.resized && image.original
+        ? " It was downscaled from " + image.original.width + "x" + image.original.height + " to " + image.resized.width + "x" + image.resized.height + " to keep the turn small."
+        : "";
+      recordEvidence({ kind: "tool", title: "read_image", detail: String(image.path || "").slice(0, 120) + (shrink ? " (downscaled)" : ""), status: "ok", durationMs: Math.round(performance.now() - started) });
+      return JSON.stringify({ ok: true, path: image.path, mime: image.mime, bytes: image.bytes, ...(image.size ? { size: image.size } : {}), ...(image.resized ? { original: image.original, resized: image.resized } : {}), note: "The image is attached to your next turn." + shrink });
     }
     if (call.name === "worktree.list") {
       const listed = await window.hymnix.worktree.list().catch((reason: unknown) => ({ ok: false, worktrees: undefined as undefined | Array<{ path: string; branch: string; head: string; bare: boolean; current: boolean }>, error: String(reason) }));
