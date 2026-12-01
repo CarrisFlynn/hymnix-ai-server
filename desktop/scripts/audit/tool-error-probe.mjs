@@ -20,6 +20,7 @@ const problems = [];
 const check = (name, pass, detail) => { if (!pass) problems.push(name + (detail ? " (" + detail + ")" : "")); };
 const asModel = (raw) => toolFailurePayload(describeToolFailure(raw.error, raw.hint));
 
+await callLocalTool("fs.read", { path: "two.txt" });
 const duplicate = await callLocalTool("fs.edit", { path: "two.txt", find: "same", replace: "once" });
 check("the tool still answers with its code", duplicate.ok === false && duplicate.error === "find_not_unique", String(duplicate.error));
 const duplicatePayload = asModel(duplicate);

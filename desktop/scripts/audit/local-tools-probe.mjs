@@ -16,6 +16,9 @@ console.log("TOOLS_COUNT " + names.length);
 console.log("TOOLS_HAS " + ["fs.read","fs.write","fs.edit","patch.apply","repo.tree","repo.search","time.now","calc","sysinfo"].filter((n) => names.includes(n)).join(","));
 
 const call = (tool, args) => win.evaluate(async ([t, a]) => window.hymnix.tools.call({ requestId: "probe-" + Math.random().toString(36).slice(2), tool: t, args: a }), [tool, args]);
+// A leftover run may have left the fixture behind; reading it first is both the
+// model's required step before a write and a no-op when it does not exist.
+await call("fs.read", { path: ".hx-probe.txt" });
 const write = await call("fs.write", { path: ".hx-probe.txt", content: "alpha\nbeta\ngamma\n" });
 console.log("WRITE " + JSON.stringify(write));
 const read = await call("fs.read", { path: ".hx-probe.txt" });

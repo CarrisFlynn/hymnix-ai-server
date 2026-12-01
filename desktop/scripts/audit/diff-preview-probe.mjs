@@ -23,6 +23,9 @@ await win.waitForFunction(() => Boolean(window.__hymnixDev), null, { timeout: 12
 await win.evaluate(() => window.__hymnixDev.dismissOverlays());
 await win.waitForTimeout(800);
 
+// The fixture is written by the probe, not the app, so the model has not read it yet.
+// Reading it first is what a real edit now requires.
+await win.evaluate(() => window.__hymnixDev.runTool("fs.read", { path: ".hx-diff-fixture.txt" }));
 await win.evaluate(() => { window.__edit = window.__hymnixDev.runTool("fs.edit", { path: ".hx-diff-fixture.txt", find: "const counter = 0;", replace: "const counter = 1;" }); });
 await win.waitForTimeout(1200);
 // The arguments block is behind its own toggle; open it the way a person would.

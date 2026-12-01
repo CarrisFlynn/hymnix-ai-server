@@ -16,8 +16,14 @@ function workspace(files) {
   return dir;
 }
 
+/** patch.apply requires each target to have been read and unchanged. */
+async function observe(...names) {
+  for (const name of names) await callLocalTool("fs.read", { path: name });
+}
+
 test("a patch applies every edit when nothing goes wrong", async () => {
   const dir = workspace({ "a.txt": "one\n", "b.txt": "two\n" });
+  await observe("a.txt", "b.txt");
   const result = await callLocalTool("patch.apply", { edits: [
     { path: "a.txt", find: "one", replace: "ONE" },
     { path: "b.txt", find: "two", replace: "TWO" },
@@ -29,6 +35,7 @@ test("a patch applies every edit when nothing goes wrong", async () => {
 
 test("one edit that does not match writes nothing at all", async () => {
   const dir = workspace({ "a.txt": "one\n", "b.txt": "two\n" });
+  await observe("a.txt", "b.txt");
   const result = await callLocalTool("patch.apply", { edits: [
     { path: "a.txt", find: "one", replace: "ONE" },
     { path: "b.txt", find: "missing", replace: "TWO" },
@@ -43,6 +50,7 @@ test("a write that fails half-way is rolled back", async () => {
   const dir = workspace({ "a.txt": "one\n", "locked.txt": "two\n" });
   // A read-only file makes the second write fail after the first one landed.
   chmodSync(join(dir, "locked.txt"), 0o444);
+  await observe("a.txt", "locked.txt");
   try {
     const result = await callLocalTool("patch.apply", { edits: [
       { path: "a.txt", find: "one", replace: "ONE" },
@@ -59,6 +67,7 @@ test("a write that fails half-way is rolled back", async () => {
 
 test("a patch never leaves a bare LF in a CRLF file", async () => {
   const dir = workspace({ "a.txt": "abc\r\nfoo\r\nend\r\n" });
+  await observe("a.txt");
   const result = await callLocalTool("patch.apply", { edits: [
     { path: "a.txt", find: "foo\r\n", replace: "baz\n" },
   ] });

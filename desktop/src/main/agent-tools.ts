@@ -16,6 +16,7 @@ import { createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, rea
 import { StringDecoder } from "node:string_decoder";
 import { retainItems, retentionNotice } from "./retention.ts";
 import { matchesGlob, parseInclude } from "./glob-match.ts";
+import { checkEdit, checkWrite, clearObservations, observeAbsent, observeVersion } from "./fs-observation.ts";
 import { readFile, stat } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { tmpdir } from "node:os";
@@ -37,6 +38,8 @@ let sandboxRoot = "";
 /** Point every file tool at one folder. Called when the app starts and when the user picks another. */
 export function configureTools(root: string): void {
   sandboxRoot = root && existsSync(root) ? root : "";
+  // A different workspace is a different set of files; nothing here has been read.
+  clearObservations();
 }
 
 export function toolRoot(): string {
@@ -57,13 +60,16 @@ export function hasLocalTool(name: string): boolean {
 
 export class ToolFailure extends Error {
   code: string;
-  constructor(code: string) {
+  /** A recovery note that depends on this call, not on the code alone. */
+  hint?: string;
+  constructor(code: string, hint?: string) {
     super(code);
     this.code = code;
+    if (hint) this.hint = hint;
   }
 }
 
-export function fail(code: string): never { throw new ToolFailure(code); }
+export function fail(code: string, hint?: string): never { throw new ToolFailure(code, hint); }
 
 /**
  * Resolve the real location of a path, following links even when the last part
@@ -480,8 +486,15 @@ registerTool({
     const target = safeReadPath(args.path);
     // Async on purpose: a synchronous read blocks the event loop on a slow disk or a
     // hung network share, and the tool timeout cannot fire while the loop is stuck.
-    const info = await stat(target);
+    // This is also where a file becomes writable: the version being returned is
+    // recorded, and a read that finds nothing records the absence, so a later create
+    // is allowed while a file that appeared in between is not silently replaced.
+    const info = await stat(target).catch((error: unknown) => {
+      if ((error as { code?: string } | null)?.code === "ENOENT") observeAbsent(target);
+      throw error;
+    });
     if (!info.isFile()) fail("not_a_file");
+    observeVersion(target, info);
     const size = info.size;
     // Numbers are opt-in: callers that paste the body into a prompt keep the exact
     // bytes they always got, and callers that cite lines get the numbers they need.
@@ -544,8 +557,15 @@ registerTool({
     if (typeof content !== "string") fail("content_required");
     const bytes = Buffer.byteLength(content, "utf8");
     if (bytes > 256 * 1024) fail("content_too_large");
+    // Creating a file is fine; replacing one requires that its current bytes were read
+    // and have not changed since. Without this a model can erase a file it never saw.
+    const existing = (() => { try { return statSync(target); } catch { return null; } })();
+    if (existing && !existing.isFile()) fail("not_a_file");
+    const verdict = checkWrite(target, existing);
+    if (!verdict.ok) fail(verdict.code, verdict.hint);
     mkdirSync(resolve(target, ".."), { recursive: true });
     writeExact(target, content);
+    observeVersion(target);
     return { path: relPath(target), bytes };
   },
 });
@@ -561,7 +581,12 @@ registerTool({
   danger: true,
   handler: (args) => {
     const target = safePath(args.path);
-    if (!statSync(target).isFile()) fail("not_a_file");
+    const info = statSync(target);
+    if (!info.isFile()) fail("not_a_file");
+    // The anchor matching is not enough on its own: a file that changed since the read
+    // may still contain the anchor while the rest of the replacement is wrong.
+    const verdict = checkEdit(target, info);
+    if (!verdict.ok) fail(verdict.code, verdict.hint);
     const find = String(args.find ?? "");
     const replace = String(args.replace ?? "");
     if (!find) fail("find_required");
@@ -596,6 +621,7 @@ registerTool({
     const body = matched === "exact" ? replace : replace.replace(/\r?\n/g, eol);
     const updated = args.all ? original.split(needle).join(body) : original.replace(needle, body);
     writeExact(target, updated);
+    observeVersion(target);
     return { path: relPath(target), replaced: args.all ? count : 1, before: Buffer.byteLength(original), after: Buffer.byteLength(updated), ...(matched === "exact" ? {} : { matched }) };
   },
 });
@@ -626,7 +652,12 @@ registerTool({
       const target = safePath(edit.path);
       if (seen.has(target)) fail("duplicate_path");
       seen.add(target);
-      if (!statSync(target).isFile()) fail("not_a_file");
+      const info = statSync(target);
+      if (!info.isFile()) fail("not_a_file");
+      // Every target is checked before anything is written: a patch either applies to
+      // files that were read and are unchanged, or it does not apply at all.
+      const verdict = checkEdit(target, info);
+      if (!verdict.ok) fail(verdict.code, verdict.hint);
       const find = String(edit.find ?? "");
       if (!find) fail("find_required");
       const original = readExact(target);
@@ -648,10 +679,15 @@ registerTool({
       for (const row of prepared) {
         writeExact(row.target, row.updated);
         written.push({ target: row.target, original: row.original });
+        observeVersion(row.target);
       }
     } catch {
       for (const row of written.reverse()) {
-        try { writeExact(row.target, row.original); } catch { /* best effort on the way back */ }
+        try {
+          writeExact(row.target, row.original);
+          // The original bytes are back, so a retry starts from what the model read.
+          observeVersion(row.target);
+        } catch { /* best effort on the way back */ }
       }
       fail("write_failed");
     }
@@ -854,8 +890,10 @@ registerTool({
   danger: false,
   handler: (args) => {
     const target = safePath(args.path);
-    if (!statSync(target).isFile()) fail("not_a_file");
-    const size = statSync(target).size;
+    const info = statSync(target);
+    if (!info.isFile()) fail("not_a_file");
+    observeVersion(target, info);
+    const size = info.size;
     return { path: relPath(target), text: readFileSync(target).subarray(0, READ_LIMIT).toString("utf8"), truncated: size > READ_LIMIT, bytes: size };
   },
 });
@@ -900,7 +938,7 @@ export async function callLocalTool(
       try {
         return { ok: true, result: await def.handler(args || {}) };
       } catch (error) {
-        if (error instanceof ToolFailure) return { ok: false, error: error.code };
+        if (error instanceof ToolFailure) return { ok: false, error: error.code, ...(error.hint ? { hint: error.hint } : {}) };
         const text = String(error instanceof Error ? error.message : error).slice(0, 300);
         // The node error codes the file tools actually hit are worth naming: a caller
         // that gets "not_found" can recover, and one that gets "ENOENT: no such file..."

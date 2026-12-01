@@ -60,6 +60,7 @@ test("a legacy string error still reads as a message", () => {
 
 test("a non-unique edit travels end to end without becoming 'Tool failed'", async () => {
   workspace({ "two.txt": "same\nsame\n" });
+  await callLocalTool("fs.read", { path: "two.txt" });
   const raw = await callLocalTool("fs.edit", { path: "two.txt", find: "same", replace: "once" });
   assert.equal(raw.ok, false);
   assert.equal(raw.error, "find_not_unique", "the tool still answers with its stable code");

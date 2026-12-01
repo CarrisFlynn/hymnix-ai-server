@@ -9,6 +9,7 @@ async function edit(name, content, args) {
   const root = mkdtempSync(join(tmpdir(), "hx-eol-"));
   configureTools(root);
   writeFileSync(join(root, name), content);
+  await callLocalTool("fs.read", { path: name });
   const result = await callLocalTool("fs.edit", { path: name, ...args });
   return { result, text: readFileSync(join(root, name), "utf8") };
 }
