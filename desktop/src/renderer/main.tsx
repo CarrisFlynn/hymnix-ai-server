@@ -47,6 +47,7 @@ import { PLAN_STORE_KEY, clearPlans, forgetPlan, loadPlan, savePlan } from "./li
 import { automationRunDecision, automationRunLabel, recentRuns } from "./lib/automation-run.js";
 import { buildWire, compactConversation, forceCompact } from "./lib/compaction.js";
 import { RepeatGuard } from "./lib/loop-guard.js";
+import { timeContextText } from "./lib/time-context.js";
 import { CONTEXT_BUDGET_TOKENS, contextBudgetFor } from "./lib/context-window.js";
 import { sessionToMarkdown } from "./lib/session-export.js";
 import { approvalPreview, previewText } from "./lib/diff.js";
@@ -2573,7 +2574,9 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     setFollowSignal((current) => current + 1);
     const requestId = crypto.randomUUID(); requestRef.current = requestId; setChatBusy(true);
     transport.current = { startedAt: performance.now(), chars: 0, reasoningStartedAt: null, reasoningMs: 0 };
-    const prompt = [systemPrompt.trim(), composerMode === "code" ? t(CODE_MODE_PROMPT) : ""].filter(Boolean).join("\n\n");
+    // The clock belongs to the turn, not the transcript: a model with no clock guesses the
+    // date, and a guess in a changelog or a dated filename is confidently wrong.
+    const prompt = [systemPrompt.trim(), composerMode === "code" ? t(CODE_MODE_PROMPT) : "", timeContextText()].filter(Boolean).join("\n\n");
     // One builder for what the model receives, so a folded summary is on the wire
     // exactly where it sits on screen.
     const wire: WireMessage[] = buildWire(next.slice(0, -1), prompt) as WireMessage[];
