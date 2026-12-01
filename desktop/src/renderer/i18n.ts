@@ -1,6 +1,10 @@
 export type Lang = "en" | "zh";
 
 export const zh: Record<string, string> = {
+  "RELEASE NOTES": "版本记录",
+  "What changed in each version, and what it means for you.": "每一版改了什么，对你意味着什么。",
+  "{count} releases": "{count} 个版本",
+  "Latest": "最新",
   "Give this computer a name first.": "先给这台电脑起个名字。",
   "Aurora cyan": "极光青",
   "Runs": "运行",

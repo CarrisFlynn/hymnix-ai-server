@@ -1686,6 +1686,33 @@ kbd { padding: 2px 5px; border: 1px solid var(--border); border-radius: 4px; bac
 .mp-close:hover { background: var(--highlight); color: var(--text); }
 
 /* Changelog timeline: version on the left, grouped prose on the right, no dots. */
+/* Release notes: a quiet version rail on the left, the story on the right. */
+/* .page carries its own padding later in the sheet, and .main header pads every
+   header inside the panel; both are outranked here. */
+/* .page sets its own padding later in the sheet; this is one class more specific. */
+.page.changelog-page { max-width: 960px; padding: 26px 24px 40px; }
+.changelog-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; padding: 0 0 20px; border-bottom: 1px solid var(--border); margin-bottom: 26px; }
+.changelog-head label { display: block; margin: 0 0 2px; color: var(--faint); font-size: calc(11px * var(--text-scale, 1)); font-weight: 600; letter-spacing: .08em; }
+.changelog-head h2 { margin: 6px 0 6px; color: var(--text); font-size: calc(26px * var(--text-scale, 1)); font-weight: 650; letter-spacing: -.03em; }
+.changelog-head p { margin: 0; color: var(--muted); font-size: calc(13.5px * var(--text-scale, 1)); line-height: 1.6; }
+.changelog-count { flex: 0 0 auto; color: var(--faint); font-size: calc(12px * var(--text-scale, 1)); }
+.release-list { display: flex; flex-direction: column; gap: 14px; }
+.release-card { padding: 22px 24px 20px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+/* Reset: a generic header rule gives this row 12px/24px of its own padding, which
+   doubled the card's inset and pushed every release down. */
+.release-card-head { display: flex; align-items: center; gap: 10px; padding: 0; margin: 0 0 10px; }
+.release-version { padding: 2px 9px; border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border)); border-radius: 999px; color: var(--accent-text); font: calc(12px * var(--text-scale, 1)) var(--font-mono); letter-spacing: .02em; }
+.release-latest { padding: 2px 8px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-size: calc(10.5px * var(--text-scale, 1)); font-weight: 600; letter-spacing: .04em; }
+.release-date { margin-left: auto; color: var(--faint); font-size: calc(12px * var(--text-scale, 1)); font-variant-numeric: tabular-nums; }
+.release-headline { margin: 0 0 14px; color: var(--text); font-size: calc(17px * var(--text-scale, 1)); font-weight: 600; letter-spacing: -.015em; line-height: 1.45; }
+.release-sections { padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 20px 34px; }
+.release-section + .release-section { border-left: 1px solid var(--border); padding-left: 26px; }
+.release-section h4 { margin: 0 0 7px; color: var(--accent-text); font-size: calc(11.5px * var(--text-scale, 1)); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
+.release-section ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 7px; }
+.release-code { display: inline-block; margin-right: 6px; padding: 1px 6px; border-radius: 5px; background: var(--sunken); color: var(--accent-text); font: calc(11.5px * var(--text-scale, 1)) var(--font-mono); }
+.release-section li { position: relative; padding-left: 14px; color: var(--muted); font-size: calc(13px * var(--text-scale, 1)); line-height: 1.6; }
+.release-section li::before { content: ""; position: absolute; left: 0; top: .62em; width: 5px; height: 5px; border-radius: 50%; background: color-mix(in srgb, var(--accent) 70%, var(--faint)); }
+@media (max-width: 720px) { .changelog-head { flex-direction: column; align-items: flex-start; } .release-card { padding: 18px; } }
 .timeline { display: flex; flex-direction: column; }
 .timeline-row { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 28px; padding: 20px 0; border-top: 1px solid var(--border); }
 .timeline-row:first-child { border-top: 0; padding-top: 6px; }

@@ -38,6 +38,7 @@ import { ChatViewport } from "./chat-navigation";
 import { pullErrorMessage, trackDownloadProgress } from "./model-download";
 import { ModelCatalog } from "./ModelCatalog";
 import { DEFAULT_CATALOG_FILTERS, type CatalogFilters } from "./model-catalog";
+import { CHANGELOG } from "./lib/changelog-data";
 import { MODEL_CATALOG } from "./model-catalog-data";
 import { ModelCombobox, PasswordMeter, QrCode, SkeletonList, ErrorPanel, TooltipLayer, passwordStrength } from "./components";
 import { estimateTokens, parseSlashCommand, classifyConnectError, downloadBytes, stripControl } from "./lib/pure.js";
@@ -711,7 +712,7 @@ function App() {
   const [effortPos, setEffortPos] = useState<number | null>(null);
   const [modelPopover, setModelPopover] = useState<"closed" | "root" | "models">("closed");
   const [sessionSearchOpen, setSessionSearchOpen] = useState(false);
-  const [changelog, setChangelog] = useState<Array<{ version: string; date: string; groups: Array<{ title: string; items: string[] }> }>>([]);
+  const [changelog, setChangelog] = useState<Array<{ version: string; date: string; latest: boolean; headline: string; sections: Array<{ title: string; items: Array<{ label: string; text: string }> }> }>>([]);
   const [todayUsage, setTodayUsage] = useState<{ messages: number; tokens: number }>({ messages: 0, tokens: 0 });
   const [modelQuery, setModelQuery] = useState("");
   const [providerForm, setProviderForm] = useState<null | {
@@ -1852,31 +1853,19 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
   }, []);
   useEffect(() => { void loadProviders(); void loadToolPolicy(); }, []);
   useEffect(() => {
-    // The release notes come from the changelog packaged beside the app, in the
-    // interface's own language when one exists.
-    void window.hymnix.changelog.get(lang).then((result) => {
-      if (!result?.ok || !result.text) return;
-      const releases: Array<{ version: string; date: string; groups: Array<{ title: string; items: string[] }> }> = [];
-      let current: (typeof releases)[number] | null = null;
-      let group: { title: string; items: string[] } | null = null;
-      for (const line of result.text.split(/\r?\n/)) {
-        const heading = /^##\s+(.+?)\s*$/.exec(line);
-        if (heading) {
-          const raw = heading[1];
-          if (/^unreleased/i.test(raw)) { current = null; group = null; continue; }
-          const parts = raw.split(/\s+[—-]\s+/);
-          current = { version: parts[0].replace(/^\[|\]$/g, ""), date: parts[1] || "", groups: [] };
-          releases.push(current);
-          group = null;
-          continue;
-        }
-        const sub = /^###\s+(.+?)\s*$/.exec(line);
-        if (sub && current) { group = { title: sub[1], items: [] }; current.groups.push(group); continue; }
-        const item = /^[-*]\s+(.+)$/.exec(line);
-        if (item && group) group.items.push(item[1].replace(/\*\*/g, ""));
-      }
-      setChangelog(releases.filter((release) => release.groups.length > 0).slice(0, 8));
-    }).catch(() => undefined);
+    // The changelog is written for the person using the app and ships with the
+    // renderer, so the page cannot be pulled out of shape by a heading in a
+    // development file. The raw CHANGELOG.md stays in the repository.
+    setChangelog(CHANGELOG.map((release) => ({
+      version: release.version,
+      date: release.date,
+      latest: release.latest === true,
+      headline: lang === "zh" ? release.headline.zh : release.headline.en,
+      sections: release.sections.map((section) => ({
+        title: lang === "zh" ? section.title.zh : section.title.en,
+        items: section.items.map((item) => ({ label: item.label || "", text: lang === "zh" ? item.zh : item.en })),
+      })),
+    })));
   }, [lang]);
   // Any click outside the composer closes the model panel: a popover must never
   // survive a click on the page, a tab switch or a keystroke into the message box.
@@ -4032,18 +4021,27 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
   }
   function renderChangelog() {
     return <section className="page changelog-page">
-      <div className="page-head"><h2>{t("Changelog")}</h2></div>
+      <div className="changelog-head">
+        <div>
+          <label>{t("RELEASE NOTES")}</label>
+          <h2>{t("Changelog")}</h2>
+          <p>{t("What changed in each version, and what it means for you.")}</p>
+        </div>
+        <span className="changelog-count">{tf("{count} releases", { count: String(changelog.length) })}</span>
+      </div>
       {changelog.length === 0
         ? <div className="empty-state"><strong>{t("Nothing to show yet")}</strong><span>{t("The release notes ship with the app.")}</span></div>
-        : <div className="timeline">{changelog.map((release) => <article className="timeline-row" key={release.version}>
-            <div className="timeline-meta">
-              <strong>{release.version}</strong>
-              {release.date && <small>{release.date}</small>}
+        : <div className="release-list">{changelog.map((release) => <article className="release-card" key={release.version}>
+            <div className="release-card-head">
+              <span className="release-version">v{release.version}</span>
+              {release.latest && <span className="release-latest">{t("Latest")}</span>}
+              {release.date && <span className="release-date">{release.date}</span>}
             </div>
-            <div className="timeline-body">
-              {release.groups.map((group) => <section className="timeline-group" key={group.title}>
-                <h4>{t(group.title)}</h4>
-                {group.items.map((item, index) => <p key={index}>{item}</p>)}
+            <h3 className="release-headline">{release.headline}</h3>
+            <div className="release-sections">
+              {release.sections.map((section) => <section className="release-section" key={section.title}>
+                <h4>{section.title}</h4>
+                <ul>{section.items.map((item, index) => <li key={index}>{item.label && <code className="release-code">{item.label}</code>}{item.text}</li>)}</ul>
               </section>)}
             </div>
           </article>)}
