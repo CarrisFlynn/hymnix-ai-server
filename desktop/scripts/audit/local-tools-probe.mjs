@@ -28,6 +28,18 @@ const search = await call("repo.search", { q: "BETA", limit: 3 });
 console.log("SEARCH " + JSON.stringify(search).slice(0, 220));
 const escape = await call("fs.read", { path: "C:\\Windows\\win.ini" });
 console.log("ESCAPE " + JSON.stringify(escape));
+// A failure has to cross IPC as {code, message}, not as a bare code the renderer
+// cannot read: "Tool failed" told the model nothing it could act on.
+const failed = await call("fs.edit", { path: ".hx-probe.txt", find: "a", replace: "A" });
+console.log("FAILED " + JSON.stringify(failed));
+const problems = [];
+const check = (name, pass, detail) => { if (!pass) problems.push(name + (detail ? " (" + detail + ")" : "")); };
+check("a failing edit is still ok:false", failed && failed.ok === false);
+check("the code crosses IPC", failed && failed.error && failed.error.code === "find_not_unique", JSON.stringify(failed && failed.error));
+check("the model gets a sentence", failed && failed.error && /more than once/i.test(String(failed.error.message)), String(failed && failed.error && failed.error.message));
+check("the model gets a way out", failed && failed.error && /all: true/i.test(String(failed.error.hint)), String(failed && failed.error && failed.error.hint));
 const clean = await call("fs.remove", { path: ".hx-probe.txt" });
 console.log("CLEAN " + JSON.stringify(clean));
 await app.close();
+console.log("LOCALTOOLS " + JSON.stringify({ ok: problems.length === 0, problems, count: names.length }));
+process.exit(problems.length ? 1 : 0);

@@ -901,7 +901,17 @@ export async function callLocalTool(
         return { ok: true, result: await def.handler(args || {}) };
       } catch (error) {
         if (error instanceof ToolFailure) return { ok: false, error: error.code };
-        return { ok: false, error: String(error instanceof Error ? error.message : error).slice(0, 300) };
+        const text = String(error instanceof Error ? error.message : error).slice(0, 300);
+        // The node error codes the file tools actually hit are worth naming: a caller
+        // that gets "not_found" can recover, and one that gets "ENOENT: no such file..."
+        // has to read English. The OS text stays as the hint so nothing is lost.
+        const mapped = /ENOENT/.test(text) ? "not_found"
+          : /EACCES|EPERM/.test(text) ? "access_denied"
+          : /EISDIR/.test(text) ? "not_a_file"
+          : /ENOTDIR/.test(text) ? "not_a_directory"
+          : /ENOSPC/.test(text) ? "disk_full"
+          : "";
+        return mapped ? { ok: false, error: mapped, hint: text } : { ok: false, error: text };
       }
     })();
     return await Promise.race([work, timeout]);

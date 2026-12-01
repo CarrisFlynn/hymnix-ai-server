@@ -5,6 +5,7 @@ import { runProgram } from "./run-code.ts";
 import { extractTar } from "./tar.ts";
 import { callLocalTool, configureToolOutputDir, configureTools, hasLocalTool, isDangerousTool, listToolDefs, safePath } from "./agent-tools.ts";
 import { readProjectInstructions } from "./project-instructions.ts";
+import { describeToolFailure } from "./tool-errors.ts";
 // Registers shell.run, term.* and web.fetch alongside the file tools.
 import { createConsoleDecoder, decodeConsole } from "./agent-shell.ts";
 import "./agent-shell.ts";
@@ -730,7 +731,12 @@ function registerToolsIpc(): void {
     const name = typeof request.tool === "string" ? request.tool : "";
     if (name && hasLocalTool(name)) {
       const args = request.args && typeof request.args === "object" && !Array.isArray(request.args) ? request.args as Record<string, unknown> : {};
-      return await callLocalTool(name, args);
+      const outcome = await callLocalTool(name, args);
+      // The protocol has always carried {code, message} for failures; local tools used
+      // to hand back a bare code, which the renderer could not read, so the model saw
+      // "Tool failed" for every one of them. One shape for both paths now.
+      if (outcome.ok) return outcome;
+      return { ok: false, error: describeToolFailure(outcome.error || "tool_failed", outcome.hint) };
     }
     return await forwardToolCall(request);
   });

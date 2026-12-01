@@ -60,6 +60,7 @@ const ASSERTING = [
   "schedule-tool-probe.mjs",
   "pin-race-probe.mjs",
   "readonly-approval-probe.mjs",
+  "tool-error-probe.mjs",
 ];
 
 /** Probes that run under plain node and finish in about a second: cheap enough for the gate. */
@@ -67,7 +68,7 @@ const ASSERTING = [
  *  and seven of them back to back made the group flaky (a launch would fail under load and
  *  take the gate red with a probe that passes on its own). The Electron probes still run in
  *  the full sweep: `node scripts/audit/run-all.mjs`. */
-const FAST = ["lsp-rename-probe.mjs", "lsp-rename-apply-probe.mjs", "rename-conflict-probe.mjs", "rename-strict-probe.mjs", "shell-spill-probe.mjs", "fs-read-window-probe.mjs", "tool-retention-probe.mjs", "repo-search-filter-probe.mjs"];
+const FAST = ["lsp-rename-probe.mjs", "lsp-rename-apply-probe.mjs", "rename-conflict-probe.mjs", "rename-strict-probe.mjs", "shell-spill-probe.mjs", "fs-read-window-probe.mjs", "tool-retention-probe.mjs", "repo-search-filter-probe.mjs", "tool-error-probe.mjs"];
 
 const args = process.argv.slice(2);
 const onlyIndex = args.indexOf("--only");

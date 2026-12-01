@@ -63,6 +63,7 @@ import { allSkipped, buildAnswers, normalizeQuestions, type AskQuestion } from "
 import { leafName, normalizeDeliverables, type Deliverable } from "./lib/deliverables.js";
 import { listSessionsView, searchSessions } from "./lib/session-view.js";
 import { createToolCallCollector } from "./lib/tool-stream.js";
+import { toolFailurePayload } from "./lib/tool-failure.js";
 import { TerminalPane } from "./TerminalPane";
 
 declare const __DEV_BUILD__: boolean;
@@ -1648,9 +1649,17 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
       recordEvidence({ kind: "tool", title: call.name, detail: JSON.stringify(response.result ?? null).slice(0, 800), status: "ok", durationMs: millis });
       return JSON.stringify({ ok: true, result: response.result ?? null });
     }
-    const message = response.error?.message || t("Tool failed");
-    recordEvidence({ kind: "tool", title: call.name, detail: message, status: "error", durationMs: millis });
-    return JSON.stringify({ ok: false, error: message.slice(0, 400) });
+    // A gateway failure already carries {code, message}; a local failure now does too.
+    // The code and the hint ride along, because "Tool failed" told the model nothing
+    // it could act on.
+    const failure = toolFailurePayload(response.error, t("Tool failed"));
+    recordEvidence({ kind: "tool", title: call.name, detail: failure.error, status: "error", durationMs: millis });
+    return JSON.stringify({
+      ok: false,
+      error: failure.error.slice(0, 400),
+      ...(failure.code ? { code: failure.code } : {}),
+      ...(failure.hint ? { hint: failure.hint.slice(0, 300) } : {}),
+    });
   }
   /** Start a command from the Jobs page and jump to its output. */
   async function startJob(): Promise<void> {

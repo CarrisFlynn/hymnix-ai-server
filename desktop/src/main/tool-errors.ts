@@ -1,0 +1,89 @@
+/**
+ * The sentence a local tool failure carries to the model.
+ *
+ * Tools answer with a stable code ("find_not_unique"), not prose. The gateway has
+ * always sent {code, message}; local tools sent the bare code, and the renderer only
+ * knew how to read {message} — so every local failure reached the model as the four
+ * words "Tool failed", with no way to tell a stale path from a non-unique edit.
+ * This module is the one place that turns a code into something the model can act on.
+ */
+
+export type ToolFailureInfo = { code: string; message: string; hint?: string };
+
+/** Codes are lower_snake_case; anything else is already a human-readable message. */
+export function isToolFailureCode(value: string): boolean {
+  return /^[a-z][a-z0-9_]*$/.test(value);
+}
+
+const MESSAGES: Record<string, string> = {
+  path_required: "This tool needs a path.",
+  out_of_scope: "That path is outside the workspace, so nothing was touched.",
+  not_a_file: "That path is not a file.",
+  not_a_directory: "That path is not a folder.",
+  not_found: "No such file or folder.",
+  access_denied: "The operating system denied access to that path.",
+  disk_full: "The disk is full, so nothing was written.",
+  content_required: "fs.write needs \"content\".",
+  content_too_large: "The content is larger than the 256 KB write limit; nothing was written.",
+  file_too_large: "That file is larger than this tool opens.",
+  find_required: "\"find\" must be a non-empty string.",
+  find_not_present: "The text to replace is not in the file, so nothing changed.",
+  find_not_unique: "The text to replace appears more than once, so nothing changed.",
+  edits_required: "patch.apply needs at least one edit.",
+  too_many_edits: "patch.apply accepts at most 20 edits in one call.",
+  duplicate_path: "Two edits in the patch target the same file.",
+  invalid_edit: "One edit is missing a path, a find string or a replacement.",
+  write_failed: "A write failed; the edits already applied were rolled back.",
+  command_required: "shell.run needs a command.",
+  command_too_long: "The command is longer than the 4,000 character limit.",
+  no_session: "That terminal session no longer exists.",
+  too_many_sessions: "Too many terminal sessions are open; close one first.",
+  no_test_script: "This project has no test script to run.",
+  query_required: "A search query is required.",
+  invalid_url: "That URL is not an absolute http or https URL.",
+  host_not_allowed: "That host is not on this deployment\u2019s allow list.",
+  private_destination: "That address is on a private network, so the fetch was refused.",
+  resolve_failed: "That host name could not be resolved.",
+  redirect_invalid: "The server sent a redirect without a usable Location header.",
+  too_many_redirects: "The request was redirected too many times.",
+  include_negated: "repo.search takes one positive glob; \"!\" exclusions are not supported.",
+  include_list: "repo.search takes a single glob, not a comma-separated list.",
+  include_whitespace: "The include glob is empty or only whitespace.",
+  tool_not_found: "No tool with that name exists.",
+  tool_timeout: "The tool did not answer in time; it may still be running in the background.",
+  new_name_required: "A rename needs a new name.",
+  schedule_unavailable: "The scheduler is not available in this build.",
+};
+
+const HINTS: Record<string, string> = {
+  out_of_scope: "Paths are relative to the workspace root; to work elsewhere, open that folder as the workspace.",
+  not_found: "Check the path with fs.list, or create the file with fs.write.",
+  access_denied: "Another program may be holding the file open.",
+  disk_full: "Free some space, then retry the write.",
+  content_too_large: "Write the file in smaller pieces, or keep it under 256 KB.",
+  find_not_present: "Read the file again and copy the exact text, including indentation and line endings.",
+  find_not_unique: "Add surrounding lines so the match is unique, or pass all: true to replace every occurrence.",
+  edits_required: "Each edit is { path, find, replace }.",
+  duplicate_path: "Combine the edits for one file into a single entry.",
+  write_failed: "Nothing needs undoing; the files that had already been written were restored.",
+  include_negated: "Pass one positive glob such as \"*.ts\" or \"src/**/*.md\".",
+  include_list: "Pass one glob; run the search again for the next pattern.",
+  not_a_file: "Use fs.list or repo.tree to see what is at that path.",
+  private_destination: "Only public addresses are fetched unless the host is named in HX_HTTP_ALLOW.",
+  tool_not_found: "Available tools are listed in the request, or call repo.tree to inspect the workspace.",
+};
+
+/**
+ * A model-facing failure. An unknown code keeps the code in the message rather than
+ * inventing a meaning; a raw message (an OS error, a thrown exception) passes through.
+ */
+export function describeToolFailure(codeOrMessage: string, hint?: string): ToolFailureInfo {
+  const raw = String(codeOrMessage || "").trim() || "tool_failed";
+  if (!isToolFailureCode(raw)) {
+    const extra = String(hint || "").trim();
+    return { code: "tool_failed", message: raw, ...(extra ? { hint: extra } : {}) };
+  }
+  const message = MESSAGES[raw] || "The tool failed with code \"" + raw + "\".";
+  const extra = String(hint || "").trim() || HINTS[raw];
+  return { code: raw, message, ...(extra ? { hint: extra } : {}) };
+}
