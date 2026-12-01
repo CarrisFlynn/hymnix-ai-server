@@ -160,6 +160,8 @@ const CODE_REFERENCES_SPEC = { type: "function", function: { name: "code.referen
  * sequential loop pays the sum for calls that never had to be ordered.
  */
 const PARALLEL_SAFE_TOOLS = new Set(["fs.read", "fs.list", "fs.stat", "repo.read", "repo.tree", "repo.glob", "repo.search", "web.fetch", "time.now", "calc", "sysinfo"]);
+/** How many of those may be in flight at once; DSH bounds the same fan-out. */
+const PARALLEL_SAFE_LIMIT = 8;
 
 /** Evidence kept per conversation: enough to explain a turn, not a transcript. */
 const MAX_EVIDENCE = 80;
@@ -2730,7 +2732,26 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
         // pushed in the order the model asked for, but the waiting overlaps.
         const inflight = new Map<string, Promise<string>>();
         if (turn.calls.length > 1 && turn.calls.every((call) => PARALLEL_SAFE_TOOLS.has(call.name))) {
-          for (const call of turn.calls) inflight.set(call.id, runToolCall(call, round + 1));
+          // A message with twenty reads should not open twenty at once: the first
+          // eight start together and the rest wait for a slot. Order of results is
+          // still the order the model asked for.
+          let running = 0;
+          const waiting: Array<() => void> = [];
+          const slot = () => new Promise<void>((resolve) => {
+            if (running < PARALLEL_SAFE_LIMIT) { running += 1; resolve(); return; }
+            waiting.push(() => { running += 1; resolve(); });
+          });
+          const free = () => {
+            running -= 1;
+            const next = waiting.shift();
+            if (next) next();
+          };
+          for (const call of turn.calls) {
+            inflight.set(call.id, (async () => {
+              await slot();
+              try { return await runToolCall(call, round + 1); } finally { free(); }
+            })());
+          }
         }
         const repeatReminders: string[] = [];
         for (const call of turn.calls) {

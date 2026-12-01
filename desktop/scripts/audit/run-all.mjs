@@ -85,6 +85,7 @@ const ASSERTING = [
   "mcp-spec-refresh-probe.mjs",
   "storage-full-probe.mjs",
   "ask-timeout-probe.mjs",
+  "parallel-cap-probe.mjs",
 ];
 
 /** Probes that run under plain node and finish in about a second: cheap enough for the gate. */
