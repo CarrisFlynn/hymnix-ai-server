@@ -83,6 +83,7 @@ const ASSERTING = [
   "search-depth-probe.mjs",
   "parallel-tools-probe.mjs",
   "mcp-spec-refresh-probe.mjs",
+  "storage-full-probe.mjs",
 ];
 
 /** Probes that run under plain node and finish in about a second: cheap enough for the gate. */

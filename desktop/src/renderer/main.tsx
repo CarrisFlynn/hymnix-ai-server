@@ -465,7 +465,8 @@ function conversationTitle(messages: Message[], fallback: string): string {
   return first ? first.replace(/\s+/g, " ").slice(0, 48) : fallback;
 }
 
-function writeChatSessions(sessions: LocalChatSession[]): void {
+/** Write the conversations; false means the browser refused (storage is full). */
+function writeChatSessions(sessions: LocalChatSession[]): boolean {
   try {
     const ordered = [...sessions].sort((a, b) => Number(b.pinned) - Number(a.pinned) || String(b.movedAt || b.createdAt).localeCompare(String(a.movedAt || a.createdAt))).slice(0, 200);
     localStorage.setItem("hymnix.chat.sessions.v2", JSON.stringify(ordered));
@@ -473,7 +474,12 @@ function writeChatSessions(sessions: LocalChatSession[]): void {
     const latest = ordered[0];
     if (latest) localStorage.setItem("hymnix.chat.saved", JSON.stringify({ id: latest.id, name: latest.name, at: latest.updatedAt, model: latest.model, messages: latest.messages }));
     else localStorage.removeItem("hymnix.chat.saved");
-  } catch { /* Keep in-memory sessions available if storage is full. */ }
+    return true;
+  } catch {
+    // In-memory sessions keep working, but the next launch will not have this turn.
+    // The caller says so out loud instead of losing the work quietly.
+    return false;
+  }
 }
 
 const WEEKDAY_KEYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -548,6 +554,14 @@ function App() {
   const [terminalSearch, setTerminalSearch] = useState("");
   const [monitorAutoRefresh, setMonitorAutoRefresh] = useState(false);
   const [toast, setToast] = useState<{ message: string; action?: string; undo?: () => void } | null>(null);
+  /** A full store is announced once, not on every keystroke that fails to save. */
+  const storageWarnedRef = useRef(false);
+  function warnStorageFull(): void {
+    if (storageWarnedRef.current) return;
+    storageWarnedRef.current = true;
+    setToast({ message: t("Storage is full, so this conversation is not being saved. Export it and delete old conversations.") });
+    window.setTimeout(() => setToast(null), 14000);
+  }
   const [conversationMenuOpen, setConversationMenuOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState("");
@@ -2295,6 +2309,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
       const previous = savedSessions.find((item) => item.id === currentSessionId);
       const record = sessionRecordFor(previous);
       if (record.name !== sessionName) setSessionName(record.name);
+      let stored = true;
       setSavedSessions((current) => {
         const before = current.find((item) => item.id === currentSessionId);
         // Keep the row where it is while the user types or reopens it; only a new
@@ -2306,9 +2321,12 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
         const next = (moved
           ? [merged, ...current.filter((item) => item.id !== currentSessionId)]
           : current.map((item) => (item.id === currentSessionId ? merged : item))).slice(0, 200);
-        writeChatSessions(next);
+        stored = writeChatSessions(next);
         return next;
       });
+      // A full disk is not a silent state: the user has to know the next launch
+      // will not have this turn, while there is still time to export it.
+      if (!stored) warnStorageFull();
     }, 350);
     return () => window.clearTimeout(timer);
   }, [messages, draft, model, currentSessionId, sessionName, savedSessions.length, pinnedKey]);

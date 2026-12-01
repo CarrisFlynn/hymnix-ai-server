@@ -29,6 +29,7 @@ export const zh: Record<string, string> = {
   "Changes files or runs a command inside the workspace": "会改动工作区里的文件，或执行一条命令",
   "Access outside the workspace": "访问工作区之外的文件夹",
   "Runs a tool on an MCP server": "在 MCP 服务器上运行一个工具",
+  "Storage is full, so this conversation is not being saved. Export it and delete old conversations.": "存储已满，这条对话不会被保存。请先导出，再删除一些旧对话。",
   "Read access": "只读访问",
   "Write access": "读写访问",
   "Terminal mode": "终端模式",
