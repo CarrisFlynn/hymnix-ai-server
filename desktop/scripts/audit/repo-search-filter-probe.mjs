@@ -38,6 +38,16 @@ const stoppedResult = stopped.ok ? stopped.result : {};
 check("a cut search says it stopped", stoppedResult.truncated === true && stoppedResult.scanned === 1 && stoppedResult.candidates === 5, JSON.stringify({ truncated: stoppedResult.truncated, scanned: stoppedResult.scanned, candidates: stoppedResult.candidates }));
 check("and says how to see more", /stopped after 1 of 5 matching files/.test(String(stoppedResult.notice || "")) && /raise limit/.test(String(stoppedResult.notice || "")), String(stoppedResult.notice || "").slice(0, 90));
 
+const scoped = await callLocalTool("repo.search", { q: "needle", path: "src" });
+const scopedResult = scoped.ok ? scoped.result : {};
+check("path searches one folder", JSON.stringify(scopedResult.results ? scopedResult.results.map((hit) => hit.rel) : null) === JSON.stringify(["src/deep/mod.ts", "src/notes.md"]), JSON.stringify(scopedResult.results && scopedResult.results.map((hit) => hit.rel)));
+check("and says which folder", scopedResult.from === "src", String(scopedResult.from));
+
+const cappedList = await callLocalTool("repo.search", { q: "needle", max_files: 2 });
+const cappedResult = cappedList.ok ? cappedList.result : {};
+check("a file list that fills up is admitted", cappedResult.filesCapped === true && cappedResult.truncated === true, JSON.stringify({ filesCapped: cappedResult.filesCapped, truncated: cappedResult.truncated }));
+check("it names the limit and the way out", /file list stopped at 2 paths under \./.test(String(cappedResult.notice || "")) && /raise max_files/.test(String(cappedResult.notice || "")), String(cappedResult.notice || "").slice(0, 110));
+
 const whole = await callLocalTool("repo.search", { q: "needle", limit: 50, include: "many/*.ts" });
 const wholeResult = whole.ok ? whole.result : {};
 check("a finished search says nothing extra", wholeResult.truncated === false && wholeResult.notice === undefined && wholeResult.scanned === 5, JSON.stringify({ truncated: wholeResult.truncated, notice: wholeResult.notice, scanned: wholeResult.scanned }));
@@ -48,6 +58,8 @@ console.log("SEARCHFILTER " + JSON.stringify({
   ok: problems.length === 0,
   problems,
   typed: typedResult.results && typedResult.results.length,
+  scoped: scopedResult.results && scopedResult.results.length,
   stopped: { truncated: stoppedResult.truncated, scanned: stoppedResult.scanned, candidates: stoppedResult.candidates },
+  cappedList: { filesCapped: cappedResult.filesCapped, truncated: cappedResult.truncated },
 }));
 process.exit(problems.length ? 1 : 0);

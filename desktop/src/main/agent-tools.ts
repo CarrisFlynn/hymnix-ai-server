@@ -195,6 +195,9 @@ const TREE_MAX = 20000;
 const TREE_COUNT_CAP = 50000;
 /** One folder listing: enough for any real directory, and what happens after is reported. */
 const LIST_LIMIT = 1000;
+/** How many files one search will gather before it starts without the rest, and how many it may be asked for. */
+const SEARCH_FILE_CAP = 4000;
+const SEARCH_FILE_MAX = 20000;
 
 /**
  * Lines [start, start + count) of a file, found by streaming it instead of loading it.
@@ -642,8 +645,8 @@ registerTool({
 
 registerTool({
   name: "repo.search",
-  description: "Find a literal string in the workspace and return file, line and the matching text. Ask for context lines to see the neighbours, and for blocks when several hits belong together. include narrows the search to one glob (\"*.ts\", \"src/**/*.md\"); when the answer stops at limit it says so and how much was not scanned.",
-  schema: { type: "object", properties: { q: { type: "string" }, limit: { type: "number" }, include: { type: "string", description: "Only files whose path matches this glob, e.g. *.ts or src/**/*.md (one positive glob: no negation, no comma lists)" }, context: { type: "number", description: "Lines around each hit, 0-3, default 0" }, blocks: { type: "boolean", description: "Merge hits that sit in one neighbourhood into a single block (needs context)" } }, required: ["q"] },
+  description: "Find a literal string in the workspace and return file, line and the matching text. Ask for context lines to see the neighbours, and for blocks when several hits belong together. path searches one folder, include narrows it to one glob (\"*.ts\", \"src/**/*.md\"); when the answer stops at limit or the file list fills up, it says so and how much was not scanned.",
+  schema: { type: "object", properties: { q: { type: "string" }, path: { type: "string", description: "Folder to search inside, workspace-relative; default the whole workspace" }, max_files: { type: "number", description: "Stop collecting files after this many, 1-20000, default 4000" }, limit: { type: "number" }, include: { type: "string", description: "Only files whose path matches this glob, e.g. *.ts or src/**/*.md (one positive glob: no negation, no comma lists)" }, context: { type: "number", description: "Lines around each hit, 0-3, default 0" }, blocks: { type: "boolean", description: "Merge hits that sit in one neighbourhood into a single block (needs context)" } }, required: ["q"] },
   danger: false,
   handler: async (args) => {
     const needle = String(args.q || "");
@@ -656,8 +659,14 @@ registerTool({
     const pattern = include && "pattern" in include ? include.pattern : "";
     const results: Array<{ rel: string; line: number; text: string; before?: string[]; after?: string[] }> = [];
     const blocks: Array<{ rel: string; startLine: number; endLine: number; lines: Array<{ line: number; text: string; hit: boolean }> }> = [];
+    const from = safePath(args.path ?? ".");
+    if (!statSync(from).isDirectory()) fail("not_a_directory");
+    const maxFiles = Math.min(Math.max(Number(args.max_files) || SEARCH_FILE_CAP, 1), SEARCH_FILE_MAX);
     const files: string[] = [];
-    walk(resolve(toolRoot()), 8, files, 4000);
+    walk(from, 8, files, maxFiles);
+    // A list that filled up is not the whole tree: searching it and saying nothing would
+    // answer "not found" about files that were never opened.
+    const filesCapped = files.length >= maxFiles;
     const searchable = files.filter((rel) => !rel.endsWith("/"));
     const candidates = pattern ? searchable.filter((rel) => matchesGlob(rel, pattern)) : searchable;
     // A search that stops at its limit is not an answer to "where is this used": say how
@@ -728,11 +737,16 @@ registerTool({
     // How much of the tree this answer actually covers: `scanned` is files whose text was
     // read, and a scan that stopped at the limit says so rather than letting the cut read
     // as "nothing else matched".
+    const notices: string[] = [];
+    if (filesCapped) notices.push("The file list stopped at " + maxFiles + " paths under " + relPath(from) + ", so anything beyond it was never searched; narrow path, or raise max_files.");
+    if (stoppedEarly) notices.push("The scan stopped after " + scanned + " of " + candidates.length + " matching files once " + limit + (limit === 1 ? " hit was" : " hits were") + " found, so more may exist. Narrow the query (a longer literal or a narrower include) or raise limit.");
     const coverage = {
+      from: relPath(from),
       scanned,
       candidates: candidates.length,
-      truncated: stoppedEarly,
-      ...(stoppedEarly ? { notice: "The scan stopped after " + scanned + " of " + candidates.length + " matching files once " + limit + (limit === 1 ? " hit was" : " hits were") + " found, so more may exist. Narrow the query (a longer literal, or a narrower include) or raise limit." } : {}),
+      filesCapped,
+      truncated: stoppedEarly || filesCapped,
+      ...(notices.length ? { notice: notices.join(" ") } : {}),
     };
     if (merge) return { blocks: blocks.slice(0, limit), blockCount: blocks.length, context, merged: true, ...coverage };
     return { results, count: results.length, context, merged: false, ...coverage };

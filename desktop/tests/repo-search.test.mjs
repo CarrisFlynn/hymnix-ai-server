@@ -130,3 +130,38 @@ test("a scan that stops at the limit says how much it never read", async () => {
   assert.equal(whole.result.notice, undefined);
   assert.equal(whole.result.scanned, 5, "a finished scan does not claim to have skipped anything");
 });
+
+test("path keeps the search inside one folder", async () => {
+  workspace({
+    "a.ts": "needle a\n",
+    "src/b.ts": "needle b\n",
+    "src/deep/c.ts": "needle c\n",
+  });
+  const inside = await callLocalTool("repo.search", { q: "needle", path: "src" });
+  assert.equal(inside.ok, true);
+  assert.deepEqual(inside.result.results.map((hit) => hit.rel).sort(), ["src/b.ts", "src/deep/c.ts"]);
+  assert.equal(inside.result.from, "src", "the answer says which folder it searched");
+  const file = await callLocalTool("repo.search", { q: "needle", path: "a.ts" });
+  assert.equal(file.ok, false);
+  assert.equal(file.error, "not_a_directory");
+  const escape = await callLocalTool("repo.search", { q: "needle", path: "../.." });
+  assert.equal(escape.ok, false);
+  assert.equal(escape.error, "out_of_scope", "a folder outside the workspace is still refused");
+});
+
+test("a file list that fills up is reported, not hidden", async () => {
+  const files = {};
+  for (let index = 0; index < 5; index += 1) files["f" + index + ".ts"] = "needle\n";
+  workspace(files);
+  const capped = await callLocalTool("repo.search", { q: "needle", max_files: 2 });
+  assert.equal(capped.result.filesCapped, true);
+  assert.equal(capped.result.truncated, true, "an answer about part of the tree must not read as the whole tree");
+  assert.match(capped.result.notice, /file list stopped at 2 paths under \./);
+  assert.match(capped.result.notice, /raise max_files/);
+  assert.ok(capped.result.scanned <= 2);
+  const whole = await callLocalTool("repo.search", { q: "needle", max_files: 100 });
+  assert.equal(whole.result.filesCapped, false);
+  assert.equal(whole.result.truncated, false);
+  assert.equal(whole.result.notice, undefined);
+  assert.equal(whole.result.scanned, 5);
+});

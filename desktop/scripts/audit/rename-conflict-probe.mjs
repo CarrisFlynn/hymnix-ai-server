@@ -16,4 +16,5 @@ const result = applyRangeEdits(source, [
   { line: 1, character: 2, endLine: 9, endCharacter: 2, newText: "X" }, // overlaps both
 ]);
 console.log("CONFLICT " + JSON.stringify({ applied: result.applied, skipped: result.skipped, text: result.text }));
-rmSync(root, { recursive: true, force: true });
+// Same reason as rename-strict: a held temp folder must not turn a correct answer red.
+try { rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* still held by the server */ }

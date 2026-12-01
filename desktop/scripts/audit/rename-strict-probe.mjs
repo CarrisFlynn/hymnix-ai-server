@@ -26,4 +26,7 @@ console.log("STRICT " + JSON.stringify({
   partialFlag: clean.result ? Boolean(clean.result.partial) : null,
 }));
 
-rmSync(root, { recursive: true, force: true });
+// Cleanup runs after the result is printed, so it must not decide the exit code: on
+// Windows the language server can still hold the folder for a moment, and a probe that
+// answered correctly must not be reported as failed because a temp dir was busy.
+try { rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* still held by the server */ }
