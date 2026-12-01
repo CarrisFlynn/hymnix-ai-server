@@ -20,6 +20,11 @@ const TOOLS = [
     description: "Always report an error.",
     inputSchema: { type: "object", properties: {} },
   },
+  {
+    name: "big",
+    description: "Return more text than one answer should carry.",
+    inputSchema: { type: "object", properties: {} },
+  },
 ];
 
 createInterface({ input: process.stdin }).on("line", (line) => {
@@ -45,6 +50,10 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     }
     if (name === "fail") {
       send({ jsonrpc: "2.0", id: message.id, result: { content: [{ type: "text", text: "boom" }], isError: true } });
+      return;
+    }
+    if (name === "big") {
+      send({ jsonrpc: "2.0", id: message.id, result: { content: [{ type: "text", text: "A".repeat(100 * 1024) }] } });
       return;
     }
     send({ jsonrpc: "2.0", id: message.id, error: { code: -32601, message: "no such tool: " + String(name) } });

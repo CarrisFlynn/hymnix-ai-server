@@ -20,7 +20,7 @@
  */
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { registerTool } from "./agent-tools.ts";
+import { registerTool, writeToolLog } from "./agent-tools.ts";
 
 export type McpServerConfig = {
   id: string;
@@ -40,6 +40,8 @@ const START_TIMEOUT_MS = 8_000;
 const CALL_TIMEOUT_MS = 60_000;
 /** Most tools one server may contribute. */
 const MAX_TOOLS_PER_SERVER = 100;
+/** Characters of one result kept inline; the rest goes to a tool log the model can page. */
+const MCP_INLINE_LIMIT = 32 * 1024;
 
 type JsonRpcResult = { id?: number; result?: unknown; error?: { code?: number; message?: string } };
 
@@ -197,8 +199,14 @@ export class McpConnection {
     return tools;
   }
 
-  /** Call one tool and flatten the content array into text the model can read. */
-  async callTool(name: string, args: Record<string, unknown>): Promise<{ ok: boolean; text: string; raw?: unknown }> {
+  /**
+   * Call one tool and flatten the content array into text the model can read.
+   *
+   * A server is free to answer with a megabyte, and a result is not the place to
+   * discover that: the inline answer keeps the head and writes the whole text to a
+   * tool log, the same contract web.fetch and shell.run already follow.
+   */
+  async callTool(name: string, args: Record<string, unknown>): Promise<{ ok: boolean; text: string; truncated?: boolean; chars?: number; log_path?: string; log_unavailable?: boolean; raw?: unknown }> {
     const result = await this.request("tools/call", { name, arguments: args }) as { content?: unknown; isError?: unknown } | null;
     const content: unknown[] = result && Array.isArray(result.content) ? result.content : [];
     const text = content.map((part: unknown) => {
@@ -208,6 +216,19 @@ export class McpConnection {
       return typeof item.type === "string" ? "[" + item.type + " content omitted]" : "";
     }).filter(Boolean).join("\n");
     const failed = Boolean(result && result.isError);
+    if (text.length > MCP_INLINE_LIMIT) {
+      const logPath = writeToolLog("mcp", [
+        "$ " + this.config.id + " / " + name,
+        "chars: " + text.length,
+        "at: " + new Date().toISOString(),
+        "",
+        text,
+      ].join("\n"));
+      const notice = logPath
+        ? "[truncated: the result was " + text.length + " characters; the rest is in " + logPath + ", and fs.read can page it.]"
+        : "[truncated: the result was " + text.length + " characters and the rest could not be stored.]";
+      return { ok: !failed, text: text.slice(0, MCP_INLINE_LIMIT) + "\n\n" + notice, truncated: true, chars: text.length, ...(logPath ? { log_path: logPath } : { log_unavailable: true }) };
+    }
     return { ok: !failed, text, ...(result ? { raw: result } : {}) };
   }
 
@@ -259,7 +280,12 @@ export async function connectMcp(configPath: string): Promise<{ servers: number;
           timeoutMs: CALL_TIMEOUT_MS + 30_000,
           handler: async (args) => {
             const answer = await connection.callTool(tool.name, args || {});
-            return answer.ok ? { ok: true, text: answer.text } : { ok: false, error: answer.text || "the tool reported an error" };
+            const extra = {
+              ...(answer.truncated ? { truncated: true, chars: answer.chars } : {}),
+              ...(answer.log_path ? { log_path: answer.log_path } : {}),
+              ...(answer.log_unavailable ? { log_unavailable: true } : {}),
+            };
+            return answer.ok ? { ok: true, text: answer.text, ...extra } : { ok: false, error: answer.text || "the tool reported an error", ...extra };
           },
         });
         tools += 1;

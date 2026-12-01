@@ -18,10 +18,11 @@ const problems = [];
 const check = (name, pass, detail) => { if (!pass) problems.push(name + (detail ? " (" + detail + ")" : "")); };
 
 let connected = { servers: 0, tools: 0, errors: [] };
+let bigResult = null;
 try {
   connected = await connectMcp(config);
   check("the server connected", connected.servers === 1, JSON.stringify(connected.errors));
-  check("both tools were registered", connected.tools === 2, String(connected.tools));
+  check("the tools were registered", connected.tools === 3, String(connected.tools));
 
   const names = listToolDefs().map((tool) => tool.name);
   check("the tools are named after the server", names.includes("mcp__echo__echo") && names.includes("mcp__echo__fail"), names.filter((name) => name.startsWith("mcp__")).join(","));
@@ -31,6 +32,14 @@ try {
 
   const failed = await callLocalTool("mcp__echo__fail", {});
   check("a server-side error is reported, not thrown", failed.ok && failed.result && failed.result.ok === false && failed.result.error === "boom", JSON.stringify(failed));
+
+  // A megabyte answer must not become a megabyte prompt.
+  const big = await callLocalTool("mcp__echo__big", {});
+  bigResult = big && big.result ? big.result : null;
+  check("a huge result is bounded", big.ok && big.result && big.result.truncated === true && big.result.text.length < 40 * 1024, JSON.stringify(big.ok ? { chars: big.result.chars, inline: big.result.text.length } : big));
+  check("and the rest is in a log", Boolean(big.result && big.result.log_path), JSON.stringify(big.result && big.result.log_path));
+  const spilled = big.result && big.result.log_path ? await callLocalTool("fs.read", { path: big.result.log_path }) : { ok: false };
+  check("the log holds the real text", spilled.ok === true, String(spilled.error));
 } finally {
   closeMcpConnections();
 }
@@ -45,6 +54,7 @@ console.log("MCPPROBE " + JSON.stringify({
   problems,
   servers: connected.servers,
   tools: connected.tools,
+  big: bigResult ? { chars: bigResult.chars, inline: bigResult.text.length, logged: Boolean(bigResult.log_path) } : null,
   errors: connected.errors,
   after: String(after.error || "").slice(0, 60),
 }));
