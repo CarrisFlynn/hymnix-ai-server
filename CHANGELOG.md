@@ -2,25 +2,46 @@
 
 ## 1.5.3
 
-A pass over the places where a tool told the model something that was not true.
+A release in two halves: automation your agent can create and you can audit, and tool output that stops claiming more than it has.
+
+### Automation
+
+- **The agent creates scheduled tasks.** `schedule.create`, `schedule.list`, `schedule.view` and `schedule.edit` are offered to the model, backed by the host's own task store. The Automation page shows and manages what exists; its primary action opens a conversation instead of a form.
+- **Six timing kinds and RRULE.** One-off instants, fixed intervals, daily and weekly wall-clock times, five-field cron expressions, relative delays, and a DTSTART + RRULE recurrence (DAILY, WEEKLY, MONTHLY, YEARLY with INTERVAL, COUNT, UNTIL, BYDAY including ordinals, BYMONTHDAY, BYMONTH, BYHOUR, BYMINUTE). Anything outside that set is refused rather than approximated.
+- **Three delivery destinations.** The open conversation, one conversation created on the first run and reused afterwards, or a new conversation for every run — the last of these cannot be scheduled faster than once a minute.
+- **Delivery receipts.** Each task keeps the last 200 attempts over 30 days, and a dialog lists every one with its status, time and detail.
+
+### Changelog
+
+- **A release record instead of a summary.** The in-app changelog is built from the 139 records of the requirement base, grouped by the date each item finished, then extended with the versions the base does not cover yet. Ten versions, newest first, each listing only what it shipped.
+- **A page that reads like a product document.** Version label, date and headline, with the technical subject of every item set in mono and the description in running text.
 
 ### Tools
 
-- **shell.run keeps the tail of each stream** and spills the full log to disk, so a long build is readable after the fact.
-- **fs.read reaches deep into a large file** window by window, and reports `totalLines` once the read reaches the end.
-- **web.fetch stops calling a truncated page complete.** The ceiling is 2 MB, a capped body says so, and the HTML is converted to text with its title kept.
-- **repo.search narrows by `include` and `path`**, and reports `filesCapped` and `candidates` when the file list hits its ceiling.
+- **`shell.run` keeps the tail of each stream** and spills the full log to disk, so a long build is still readable afterwards.
+- **`fs.read` reaches deep into a large file** window by window, and reports `totalLines` once the read reaches the end.
+- **`web.fetch` stops calling a truncated page complete.** The ceiling is 2 MB, a capped body says so, and HTML is converted to text with its title kept.
+- **`repo.search` narrows by `include` and `path`**, and reports `filesCapped` and `candidates` when the file list hits its ceiling.
 - **Workspace instruction files enter the system prompt** — AGENTS.md and its three counterparts at the workspace root, bounded and attributed.
 
-### Context
+### Fixed
 
-- Every turn carries the local time and zone instead of the model guessing the date.
-- `/compact` folds on demand and is idempotent.
-- Repeated identical tool calls are flagged once at three, five and eight repetitions.
+- **A pin no longer disappears under a pending save.** Toggling a pin while a message was queued for auto-save used to lose the pin to the older snapshot within a few hundred milliseconds.
+- **A saved destination stays saved.** `new_once` recorded the previous conversation's id, so every run opened a new one; the binding now names the conversation the run actually landed in.
+- **A read-only tool no longer asks for permission.** Listing scheduled tasks sat in the dangerous set and popped an approval drawer that could block for five minutes.
+- **Sharing enforces one password floor.** The checklist, the Start button and the gateway now all require at least ten characters.
+- **A finite recurrence ends.** `COUNT` was parsed but never enforced, and `COUNT` with `UNTIL` is now refused as the specification requires.
+- **A leap-day expression fires.** The cron search window was a single year, so `29 February` returned nothing; it now looks five years ahead.
+
+### Release engineering
+
+- **The gate covers the interface again.** `pnpm check` ends with six Electron behaviour probes — header title, sharing checklist, agent-created schedule, delivery target, pin under a pending save, read-only tool approval — on their own line in CI.
+- **CI runs the whole gate on Windows**, and the behaviour probes run as a second job so a renderer regression fails on its own line.
+- **One line ending per file.** A `.gitattributes` policy ends the whole-file diffs caused by CRLF/LF churn.
 
 ### Verification
 
-- 390 JavaScript tests, 22 Python tests, typecheck, design tokens, 279/279 contrast across nine themes, 56 tools, 8/8 fast probes, 5/5 Electron behaviour probes, nine pages.
+- 396 JavaScript tests, 22 Python tests, typecheck, design tokens, 279/279 contrast across nine themes, 56 tools, 8/8 fast probes, 6/6 behaviour probes, nine pages rendered.
 
 ## 1.5.2
 

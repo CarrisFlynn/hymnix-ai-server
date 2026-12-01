@@ -24,60 +24,99 @@ export const CHANGELOG: ChangelogRelease[] = [
     "date": "2026-12-01",
     "latest": true,
     "headline": {
-      "zh": "工具输出：完整、可追溯、不虚报",
-      "en": "Tool output that is complete, traceable and honest"
+      "zh": "自动化交给 Agent，工具输出不再虚报",
+      "en": "Automation your agent creates, and tool output that stops overclaiming"
     },
     "sections": [
       {
         "title": {
-          "zh": "本次更新",
-          "en": "In this release"
+          "zh": "自动化",
+          "en": "Automation"
         },
         "items": [
           {
-            "label": "shell.run",
-            "zh": "输出按尾部保留（每流 64 KB），完整 stdout/stderr 落盘；返回体携带 stdout_bytes、stderr_bytes 与溢出偏移。",
-            "en": "Keeps the tail per stream and spills the full log."
+            "label": "schedule.*",
+            "zh": "四个调度工具交给模型，任务由 Agent 创建；自动化页只负责展示与管理。",
+            "en": "Four schedule tools reach the model; the page shows and manages tasks."
           },
           {
-            "label": "web.fetch",
-            "zh": "HTML 响应经 htmlToText 归一化为纯文本并保留 title，降低上下文占用。",
-            "en": "HTML is normalised to text with the title kept."
+            "label": "cron / RRULE",
+            "zh": "六种定时与 RRULE 递归，集合之外的写法直接拒绝。",
+            "en": "Six timing kinds plus RRULE; anything outside the set is refused."
           },
           {
-            "label": "AGENTS.md",
-            "zh": "工作区根目录的指令文件纳入 system prompt：读取 AGENTS.md 等四个已知文件，长度截断并标注来源。",
-            "en": "Workspace instruction files reach the system prompt."
+            "label": "target",
+            "zh": "三种投递目标：当前对话、复用同一个新对话、每次新对话（不低于一分钟）。",
+            "en": "Three destinations, with a one-minute floor for a new conversation per run."
           },
           {
-            "label": "fs.read",
-            "zh": "区间读取按行窗口推进，大文件深行可达；读到文件末尾时返回 totalLines。",
-            "en": "Ranged reads walk windows so deep lines are reachable."
+            "label": "receipts",
+            "zh": "每任务保留 200 次投递、30 天，可逐条查看状态与细节。",
+            "en": "Two hundred receipts over thirty days, each with status and detail."
+          }
+        ]
+      },
+      {
+        "title": {
+          "zh": "更新日志",
+          "en": "Changelog"
+        },
+        "items": [
+          {
+            "label": "data",
+            "zh": "由需求底表 139 条记录按完成日期构建，十个版本、最新在前。",
+            "en": "Built from 139 requirement records grouped by completion date."
+          }
+        ]
+      },
+      {
+        "title": {
+          "zh": "修复",
+          "en": "Fixed"
+        },
+        "items": [
+          {
+            "label": "pin",
+            "zh": "置顶不再被几百毫秒内的待保存写入覆盖。",
+            "en": "A pin survives a pending auto-save."
           },
           {
-            "label": "web.fetch",
-            "zh": "响应上限提升至 2 MB；触顶显式返回 capped 与原始字节数，正文同时落盘。",
-            "en": "Ceiling raised to 2 MB, with an explicit capped flag."
+            "label": "new_once",
+            "zh": "固定会话记录本次实际落点，不再记上一个会话。",
+            "en": "A saved destination names the conversation the run landed in."
           },
           {
-            "label": "repo.search",
-            "zh": "新增 include（单 glob）与 path（子树）过滤；文件列表触顶时返回 filesCapped 与 candidates。",
-            "en": "Narrows by include and path; reports filesCapped and candidates when the file list hits its ceiling."
+            "label": "approval",
+            "zh": "只读调度工具不再弹审批、不再阻塞五分钟。",
+            "en": "Read-only schedule tools no longer prompt for approval."
           },
           {
-            "label": "time context",
-            "zh": "每轮注入本地时间与时区，替代模型自行推断日期。",
-            "en": "Each turn carries the local time and zone."
+            "label": "sharing",
+            "zh": "共享密码前后端统一为至少 10 个字符。",
+            "en": "Sharing enforces one ten-character floor on both ends."
           },
           {
-            "label": "/compact",
-            "zh": "按需触发上下文折叠，不再等待预算耗尽；折叠幂等。",
-            "en": "Compaction runs on demand and is idempotent."
+            "label": "rrule",
+            "zh": "COUNT 生效、COUNT 与 UNTIL 并存被拒、闰日表达式能触发。",
+            "en": "COUNT ends the series, COUNT with UNTIL is refused, and 29 February fires."
+          }
+        ]
+      },
+      {
+        "title": {
+          "zh": "发布工程",
+          "en": "Release engineering"
+        },
+        "items": [
+          {
+            "label": "gate",
+            "zh": "6 个 Electron 行为探针进 pnpm check，CI 单独一条 job。",
+            "en": "Six behaviour probes in the gate, on their own CI job."
           },
           {
-            "label": "RepeatGuard",
-            "zh": "同一工具调用重复 3/5/8 次时各提示一次，抑制无效循环。",
-            "en": "Repeated calls are flagged once per threshold."
+            "label": ".gitattributes",
+            "zh": "每个文件一种行尾，终结整文件假 diff。",
+            "en": "One line ending per file, ending whole-file diffs."
           }
         ]
       }
