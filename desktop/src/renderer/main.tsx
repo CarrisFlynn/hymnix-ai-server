@@ -129,7 +129,7 @@ const SESSION_SEARCH_SPEC = { type: "function", function: { name: "session_searc
 const AGENT_WAIT_SPEC = { type: "function", function: { name: "agent.wait", description: "Wait for delegated agents to finish and collect their replies. Call it after agent.send when you need the result. Returns still_running for anything that outlasted the timeout.", parameters: { type: "object", properties: { names: { type: "array", items: { type: "string" }, description: "Agent names; omit to wait for every running agent" }, timeoutSeconds: { type: "number", description: "1-600, default 120" } }, additionalProperties: false } } };
 const AGENT_INTERRUPT_SPEC = { type: "function", function: { name: "agent.interrupt", description: "Stop a running agent and discard its answer. Use it when the task changed, not to retry.", parameters: { type: "object", properties: { name: { type: "string" } }, required: ["name"], additionalProperties: false } } };
 const AGENT_FANOUT_SPEC = { type: "function", function: { name: "agent.fanout", description: "Run several named agents at the same time and collect every answer in one call. Each task gets its own agent; the call waits for all of them under one deadline and returns the answers together. Use it instead of agent.send in a loop when the tasks do not depend on each other. Max 8 tasks.", parameters: { type: "object", properties: { tasks: { type: "array", items: { type: "object", properties: { name: { type: "string" }, task: { type: "string" } }, required: ["task"] } }, system: { type: "string", description: "Shared instructions for every agent" }, waitSeconds: { type: "number", description: "1-600, default 120 for all of them together" }, maxParallel: { type: "number", description: "How many run at once, 1-8, default 3" } }, required: ["tasks"] } } };
-const ASK_USER_SPEC = { type: "function", function: { name: "ask_user_question", description: "Ask the user up to 4 questions and wait for the answer. Use it when a choice changes what you do next and you cannot decide it from the code. Each question may offer options (multi_select allows several); the user can always answer in their own words instead.", parameters: { type: "object", properties: { questions: { type: "array", items: { type: "object", properties: { id: { type: "string" }, question: { type: "string" }, header: { type: "string", description: "Short label, 1-3 words" }, options: { type: "array", items: { type: "object", properties: { label: { type: "string" }, description: { type: "string" } }, required: ["label"] } }, multi_select: { type: "boolean" } }, required: ["question"] } } }, required: ["questions"], additionalProperties: false } } };
+const ASK_USER_SPEC = { type: "function", function: { name: "ask_user_question", description: "Ask the user up to 4 questions and wait for the answer. Use it when a choice changes what you do next and you cannot decide it from the code. Each question may offer options (multi_select allows several); the user can always answer in their own words instead. timeout_s (default 300, -1 waits forever) keeps an unattended run from waiting for a person who is not there; a timeout skips the questions and is not consent.", parameters: { type: "object", properties: { questions: { type: "array", items: { type: "object", properties: { id: { type: "string" }, question: { type: "string" }, header: { type: "string", description: "Short label, 1-3 words" }, options: { type: "array", items: { type: "object", properties: { label: { type: "string" }, description: { type: "string" } }, required: ["label"] } }, multi_select: { type: "boolean" } }, required: ["question"] } }, timeout_s: { type: "number", description: "Seconds to wait for an answer, 1-3600, default 300; -1 waits forever. A timeout skips the questions and is never consent." } }, required: ["questions"], additionalProperties: false } } };
 const PRESENT_SPEC = { type: "function", function: { name: "present", description: "Declare up to 4 files as the finished deliverables of this turn, so the user can open them. Paths may be workspace-relative or absolute and must already exist. Use it once at the end instead of listing files in prose.", parameters: { type: "object", properties: { files: { type: "array", items: { type: "object", properties: { path: { type: "string" }, description: { type: "string" } }, required: ["path"] } } }, required: ["files"], additionalProperties: false } } };
 const WEB_SEARCH_SPEC = { type: "function", function: { name: "web.search", description: "Search the web and get titles, URLs and snippets. Use it when you do not already know the address; follow up with web.fetch for a full page. Bing is tried first, Baidu second.", parameters: { type: "object", properties: { query: { type: "string" }, count: { type: "number", description: "1-20, default 8" }, provider: { type: "string", enum: ["auto", "bing", "baidu"] } }, required: ["query"], additionalProperties: false } } };
 const JOB_START_SPEC = { type: "function", function: { name: "job.start", description: "Run a shell command in the background and return a job id. The user must approve the command before it runs. Read the log with job.output and stop it with job.kill; the Jobs page shows the same rows.", parameters: { type: "object", properties: { command: { type: "string" }, title: { type: "string", description: "Short label for the Jobs page" }, cwd: { type: "string" } }, required: ["command"], additionalProperties: false } } };
@@ -654,6 +654,11 @@ function App() {
   const [askPicked, setAskPicked] = useState<Record<string, string[]>>({});
   const [askCustom, setAskCustom] = useState<Record<string, string>>({});
   const askResolver = useRef<((answers: ReturnType<typeof buildAnswers>) => void) | null>(null);
+  /** The deadline for the current question, and whether it fired instead of the user. */
+  const askTimerRef = useRef<number | null>(null);
+  const askTimedOutRef = useRef(false);
+  /** The questions of the open dialog: a timer must answer them even before state commits. */
+  const askQuestionsRef = useRef<ReturnType<typeof normalizeQuestions>>([]);
   /** One in-flight delegated completion per agent, so wait and interrupt have a target. */
   const agentRunsRef = useRef(new Map<string, { requestId: string; said: string; run: Promise<{ ok: boolean; text?: string; error?: string }> }>());
   /** Images a tool just produced, attached to the next round so the model can see them. */
@@ -1122,10 +1127,12 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
    */
   /** Close the question dialog and hand the verdict back to the waiting turn. */
   function finishAsk(skipped: boolean): void {
-    const questions = askOpen || [];
+    const questions = askQuestionsRef.current.length ? askQuestionsRef.current : (askOpen || []);
+    askQuestionsRef.current = [];
     const answers = skipped ? questions.map((item) => ({ id: item.id, selected: [] as string[] })) : buildAnswers(questions, askPicked, askCustom);
     const resolve = askResolver.current;
     askResolver.current = null;
+    if (askTimerRef.current != null) { window.clearTimeout(askTimerRef.current); askTimerRef.current = null; }
     setAskOpen(null); setAskPicked({}); setAskCustom({});
     resolve?.(answers);
   }
@@ -1447,12 +1454,27 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
       const questions = normalizeQuestions(args.questions);
       if (!questions.length) return JSON.stringify({ ok: false, error: "questions_required" });
       setAskPicked({}); setAskCustom({});
+      // A question with no deadline can hold the turn until the app closes: an
+      // overnight run waits for a person who is asleep. DSH's ask tool has a timed
+      // mode for exactly this, and a timeout is never approval — the answers come
+      // back empty and the model is told why.
+      const requested = Number(args.timeout_s);
+      const seconds = Number.isFinite(requested) && requested < 0 ? Number.POSITIVE_INFINITY : Math.min(Math.max(Number.isFinite(requested) ? requested : 300, 1), 3600);
+      askTimedOutRef.current = false;
+      askQuestionsRef.current = questions;
       const answers = await new Promise<ReturnType<typeof buildAnswers>>((resolve) => {
         askResolver.current = resolve;
         setAskOpen(questions);
+        if (Number.isFinite(seconds)) {
+          askTimerRef.current = window.setTimeout(() => {
+            askTimedOutRef.current = true;
+            finishAsk(true);
+          }, seconds * 1000);
+        }
       });
-      recordEvidence({ kind: "tool", title: "ask_user_question", detail: questions.map((item) => item.question).join(" · ").slice(0, 140), status: "ok", durationMs: Math.round(performance.now() - started) });
-      return JSON.stringify({ ok: true, answers });
+      const timedOut = askTimedOutRef.current;
+      recordEvidence({ kind: "tool", title: "ask_user_question", detail: questions.map((item) => item.question).join(" · ").slice(0, 140) + (timedOut ? " (no answer in time)" : ""), status: "ok", durationMs: Math.round(performance.now() - started) });
+      return JSON.stringify({ ok: true, answers, ...(timedOut ? { timed_out: true, note: "No answer arrived within " + seconds + "s, so the questions were skipped. A timeout is not consent: do not treat it as a yes." } : {}) });
     }
     if (call.name === "present") {
       const rows = normalizeDeliverables(args.files);
