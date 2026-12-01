@@ -46,6 +46,7 @@ import { activeStep, applyTodos, attachEvidence, createPlan, formatDuration as f
 import { PLAN_STORE_KEY, clearPlans, forgetPlan, loadPlan, savePlan } from "./lib/plan-store.js";
 import { automationRunDecision, automationRunLabel, recentRuns } from "./lib/automation-run.js";
 import { buildWire, compactConversation } from "./lib/compaction.js";
+import { RepeatGuard } from "./lib/loop-guard.js";
 import { CONTEXT_BUDGET_TOKENS, contextBudgetFor } from "./lib/context-window.js";
 import { sessionToMarkdown } from "./lib/session-export.js";
 import { approvalPreview, previewText } from "./lib/diff.js";
@@ -2549,6 +2550,9 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     // One builder for what the model receives, so a folded summary is on the wire
     // exactly where it sits on screen.
     const wire: WireMessage[] = buildWire(next.slice(0, -1), prompt) as WireMessage[];
+    // Loop hygiene for this turn only: a nudge after an identical call repeats, never a
+    // block, and never a saved message — the wire is thrown away when the turn ends.
+    const repeatGuard = new RepeatGuard();
     // Tools belong to Orbit: a plain chat turn stays a plain chat turn, and a
     // model that does not speak tool calls still answers normally.
     let specs = composerMode === "code" ? toolSpecs : undefined;
@@ -2586,11 +2590,17 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
           break;
         }
         wire.push({ role: "assistant", content: turn.text, tool_calls: turn.calls.map((call) => ({ id: call.id, type: "function" as const, function: { name: call.name, arguments: call.arguments } })) });
+        const repeatReminders: string[] = [];
         for (const call of turn.calls) {
           if (requestRef.current !== requestId) return { ok: false, error: "cancelled" };
           setLoopState({ round: round + 1, waitingFor: "" });
           wire.push({ role: "tool", tool_call_id: call.id, content: await runToolCall(call, round + 1) });
+          // Advisory only: the call still ran, and the nudge arrives after every tool
+          // result of this round so the assistant/tool sequence stays intact.
+          const verdict = repeatGuard.observe(call.name, call.arguments);
+          if (verdict.reminder) repeatReminders.push(verdict.reminder);
         }
+        for (const reminder of repeatReminders) wire.push({ role: "user", content: reminder });
         if (requestRef.current !== requestId) return { ok: false, error: "cancelled" };
         if (toolImagesRef.current.length) {
           const shots = toolImagesRef.current.splice(0, 4);
