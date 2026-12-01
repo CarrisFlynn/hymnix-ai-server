@@ -51,6 +51,7 @@ import { RepeatGuard } from "./lib/loop-guard.js";
 import { timeContextText } from "./lib/time-context.js";
 import { buildInstructionsBlock } from "./lib/project-instructions.js";
 import { buildSkillCatalog } from "./lib/skill-catalog.js";
+import { needsApproval } from "./lib/approval-gate.js";
 import { CONTEXT_BUDGET_TOKENS, contextBudgetFor } from "./lib/context-window.js";
 import { sessionToMarkdown } from "./lib/session-export.js";
 import { approvalPreview, previewText } from "./lib/diff.js";
@@ -1615,7 +1616,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     let response;
     try {
       // A local tool runs in this app, so the gateway's approval queue cannot see it.
-      if (DANGER_LOCAL_TOOLS.has(call.name) || call.name.startsWith("mcp__")) {
+      if (needsApproval(call.name, tools, DANGER_LOCAL_TOOLS)) {
         // An MCP tool runs outside this app entirely, so its card says which server.
         const reasons = [call.name.startsWith("mcp__") ? t("Runs a tool on an MCP server") : t("Changes files or runs a command inside the workspace")];
         if (call.name === "access.request") {

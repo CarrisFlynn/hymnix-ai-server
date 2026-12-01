@@ -14,7 +14,9 @@
  * built-in tools.
  *
  * The config file is the one Claude Desktop and Codex use, so a server definition can
- * be copied from either:
+ * be copied from either. A server's tools ask the user before every call unless its
+ * entry says "trusted": true — writing that key is the consent, and everything else
+ * prompts. Example:
  *
  *   { "mcpServers": { "files": { "command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "D:\\\\work"], "env": {} } } }
  */
@@ -28,6 +30,8 @@ export type McpServerConfig = {
   args: string[];
   cwd?: string;
   env?: Record<string, string>;
+  /** When true, this server's tools run without asking first. Default false. */
+  trusted?: boolean;
 };
 
 export type McpTool = { name: string; description?: string; inputSchema?: Record<string, unknown> };
@@ -78,6 +82,7 @@ export function parseMcpConfig(text: string): { servers: McpServerConfig[]; erro
       args,
       ...(typeof entry.cwd === "string" && entry.cwd.trim() ? { cwd: entry.cwd.trim() } : {}),
       ...(Object.keys(env).length ? { env } : {}),
+      ...(entry.trusted === true ? { trusted: true } : {}),
     });
   }
   return { servers, errors };
@@ -276,7 +281,9 @@ export async function connectMcp(configPath: string): Promise<{ servers: number;
           name,
           description: (tool.description || ("Tool " + tool.name + " from the MCP server " + config.id + ".")).slice(0, 900),
           schema: tool.inputSchema && typeof tool.inputSchema === "object" ? tool.inputSchema : { type: "object", properties: {} },
-          danger: true,
+          // Approval is per server, decided in the config file the user wrote: a
+          // trusted server runs its tools directly, everything else asks first.
+          danger: config.trusted !== true,
           timeoutMs: CALL_TIMEOUT_MS + 30_000,
           handler: async (args) => {
             const answer = await connection.callTool(tool.name, args || {});
