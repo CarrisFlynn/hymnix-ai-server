@@ -7,7 +7,7 @@ import { callLocalTool, configureToolOutputDir, configureTools, hasLocalTool, is
 import { readProjectInstructions } from "./project-instructions.ts";
 import { describeToolFailure } from "./tool-errors.ts";
 // Registers shell.run, term.* and web.fetch alongside the file tools.
-import { createConsoleDecoder, decodeConsole } from "./agent-shell.ts";
+import { createConsoleDecoder, decodeConsole, setShellJobCenter } from "./agent-shell.ts";
 import "./agent-shell.ts";
 // Registers test.run.
 import { detectTestCommand, planRelevantRun } from "./test-runner.ts";
@@ -96,6 +96,9 @@ const jobCenter = new JobCenter((channel, payload) => {
   if (!target || target.isDestroyed() || target.webContents.isDestroyed()) return;
   target.webContents.send(channel, payload);
 });
+// shell.run hands a timed-out command to this registry instead of killing it; the
+// registry publishes to the window like any other background job.
+setShellJobCenter(jobCenter);
 /**
  * Scheduled tasks. Delivery only counts when a window actually took it; with no
  * window the task stays due and the next launch delivers it once.

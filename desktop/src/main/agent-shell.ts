@@ -14,6 +14,20 @@ import { isIP } from "node:net";
 import { fail, registerTool, relPath, safePath, toolRoot, writeToolLog } from "./agent-tools.ts";
 import { encodeConsoleText } from "./gbk.ts";
 import { htmlTitle, htmlToText, looksLikeHtml } from "./html-text.ts";
+import type { JobCenter } from "./job-center.ts";
+
+/**
+ * Where a timed-out command goes instead of dying.
+ *
+ * DSH's bash tool keeps a foreground command that reaches its timeout running as a
+ * background job (its promoteOnTimeout setting, default true): a build that needs four
+ * minutes should not be killed at two and asked to start over. The registry lives in
+ * the main process, so it is handed in here rather than imported (main.ts owns it).
+ */
+let shellJobs: JobCenter | null = null;
+export function setShellJobCenter(center: JobCenter | null): void {
+  shellJobs = center;
+}
 
 /* ------------------------------------------------------------------ decoding */
 
@@ -99,7 +113,7 @@ export function killTree(pid: number): void {
 
 registerTool({
   name: "shell.run",
-  description: "Run one shell command inside the workspace. A timeout kills the whole process tree so nothing keeps running in the background. Long output keeps its tail — where a build says what failed — and the complete log is written to a file whose path is returned; fs.read can open that path.",
+  description: "Run one shell command inside the workspace. If it is still running at timeout_s (default 30, max 120) it is kept as a background job and the answer names job_id, so a long build is not killed and restarted; job.output reads it and job.kill stops it. Long output keeps its tail — where a build says what failed — and the complete log is written to a file whose path is returned; fs.read can open that path.",
   schema: {
     type: "object",
     properties: { command: { type: "string" }, cwd: { type: "string" }, timeout_s: { type: "number" } },
@@ -128,8 +142,12 @@ registerTool({
     // whole build log in memory, so the copy stops at CAPTURE_LIMIT and the log admits it.
     const seen = { stdout: 0, stderr: 0 };
     const kept = { stdout: 0, stderr: 0 };
+    let timedOut = false;
+    let promoted = "";
     const keep = (bucket: Buffer[], stream: "stdout" | "stderr") => (chunk: Buffer) => {
       seen[stream] += chunk.length;
+      // After promotion the job page is the only place the rest of the output can go.
+      if (promoted && shellJobs) { try { shellJobs.append(promoted, stream, decodeConsole(chunk)); } catch { /* registry gone */ } }
       if (kept[stream] >= CAPTURE_LIMIT) return;
       const room = CAPTURE_LIMIT - kept[stream];
       const part = chunk.length > room ? chunk.subarray(0, room) : chunk;
@@ -138,13 +156,7 @@ registerTool({
     };
     child.stdout?.on("data", keep(out, "stdout"));
     child.stderr?.on("data", keep(err, "stderr"));
-    let timedOut = false;
-    const timer = setTimeout(() => { timedOut = true; killTree(child.pid ?? 0); }, seconds * 1000);
-    let done = false;
-    const finish = (code: number | null) => {
-      if (done) return;
-      done = true;
-      clearTimeout(timer);
+    const answer = (code: number | null) => {
       const fullOut = decodeConsole(Buffer.concat(out));
       const fullErr = decodeConsole(Buffer.concat(err));
       // A long answer keeps its tail, not its head: a failing build prints the reason
@@ -169,7 +181,7 @@ registerTool({
         fullErr,
         ...(dropped > 0 ? ["[log capped at " + CAPTURE_LIMIT + " bytes per stream; " + dropped + " bytes were not stored]"] : []),
       ].join("\n")) : "";
-      settle({
+      return {
         exit_code: code,
         timed_out: timedOut,
         stdout,
@@ -181,9 +193,38 @@ registerTool({
         // Always name the log when the answer was trimmed: when the write failed the
         // answer has to say the rest is gone, not leave the model to guess it is not.
         ...(cut ? { log_path: logPath, ...(logPath ? {} : { log_unavailable: true }) } : {}),
+        ...(promoted
+          ? {
+              promoted: true,
+              job_id: promoted,
+              note: "The command was still running at " + seconds + "s, so it was kept as job " + promoted + " instead of being killed; job.output reads it and job.kill stops it.",
+            }
+          : {}),
         duration_ms: Date.now() - started,
-      });
+      };
     };
+    let done = false;
+    const finish = (code: number | null) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      settle(answer(code));
+    };
+    const timer = setTimeout(() => {
+      timedOut = true;
+      // No registry (a test harness, or a build without one): the old contract.
+      if (!shellJobs) { killTree(child.pid ?? 0); return; }
+      const job = shellJobs.create({ kind: "shell", title: "shell: " + command.slice(0, 80), command });
+      promoted = job.id;
+      shellJobs.append(job.id, "log", "promoted after " + seconds + "s; still running");
+      shellJobs.append(job.id, "stdout", decodeConsole(Buffer.concat(out)));
+      shellJobs.append(job.id, "stderr", decodeConsole(Buffer.concat(err)));
+      shellJobs.attachKill(job.id, () => killTree(child.pid ?? 0));
+      child.once("exit", (exitCode: number | null) => {
+        try { shellJobs?.finish(job.id, exitCode === 0 ? "done" : "failed", exitCode); } catch { /* registry gone */ }
+      });
+      if (!done) { done = true; clearTimeout(timer); settle(answer(null)); }
+    }, seconds * 1000);
     child.once("error", (error: Error) => { done = true; clearTimeout(timer); reject(error); });
     child.once("exit", (code: number | null) => finish(code));
   }),
