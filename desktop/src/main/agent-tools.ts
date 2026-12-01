@@ -12,7 +12,8 @@
  * the whole file with exact bytes so a large file cannot be truncated and its
  * line endings cannot be rewritten.
  */
-import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { StringDecoder } from "node:string_decoder";
 import { readFile, stat } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { tmpdir } from "node:os";
@@ -186,6 +187,74 @@ function displayPath(target: string): string {
 const MAX_EDIT_BYTES = 4 * 1024 * 1024;
 const READ_LIMIT = 200 * 1024;
 
+/**
+ * Lines [start, start + count) of a file, found by streaming it instead of loading it.
+ *
+ * A range read used to be cut out of the first READ_LIMIT bytes, so every line past
+ * that point was unreachable: a 3 MB build log could only ever be read from the top,
+ * and an answer that said "ask for a range" could not deliver one. Counting newlines
+ * while streaming keeps memory flat and keeps the line numbers honest, because they
+ * are the real lines of the file, not the lines of a truncated copy.
+ *
+ * The window also stops at a character budget, so a slice with no count cannot pull a
+ * whole 3 MB file into one answer; a single line longer than the budget is returned
+ * clipped and reported as such.
+ */
+async function readLineWindow(path: string, start: number, count: number, budget: number): Promise<{ lines: string[]; totalLines: number | null; clipped: boolean }> {
+  const lines: string[] = [];
+  let lineNo = 0;
+  let chars = 0;
+  let clipped = false;
+  let stopped = false;
+  let pending = "";
+  const decoder = new StringDecoder("utf8");
+  /** Returns false once nothing more can be taken. */
+  const take = (raw: string): boolean => {
+    lineNo += 1;
+    if (lineNo < start) return true;
+    if (lines.length >= count) { stopped = true; return false; }
+    const line = raw.endsWith("\r") ? raw.slice(0, -1) : raw;
+    const room = budget - chars;
+    if (room <= 0) { stopped = true; return false; }
+    if (line.length > room) {
+      // A single line longer than the whole budget: return its head and stop, so one
+      // minified file cannot become the answer.
+      lines.push(line.slice(0, room));
+      clipped = true;
+      stopped = true;
+      return true;
+    }
+    lines.push(line);
+    chars += line.length + 1;
+    return true;
+  };
+  const stream = createReadStream(path, { highWaterMark: 64 * 1024 });
+  try {
+    for await (const chunk of stream) {
+      pending += decoder.write(chunk as Buffer);
+      let newline = pending.indexOf("\n");
+      while (newline >= 0) {
+        const raw = pending.slice(0, newline);
+        pending = pending.slice(newline + 1);
+        const more = take(raw);
+        if (!more) break;
+        newline = pending.indexOf("\n");
+      }
+      if (stopped) break;
+    }
+  } finally {
+    stream.destroy();
+  }
+  // Reaching the end of the file is the only way to know how many lines it has; a
+  // window that filled up first says "unknown" rather than paying for a second pass.
+  let totalLines: number | null = null;
+  if (!stopped) {
+    if (pending.length) take(pending);
+    totalLines = lineNo;
+  }
+  return { lines, totalLines, clipped };
+}
+
 function readExact(path: string): string {
   if (statSync(path).size > MAX_EDIT_BYTES) fail("file_too_large");
   const bytes = readFileSync(path);
@@ -293,7 +362,7 @@ registerTool({
 
 registerTool({
   name: "fs.read",
-  description: "Read a UTF-8 text file. Reports truncated and the real byte size instead of trimming silently. Ask for numbers when you need to cite or edit exact lines.",
+  description: "Read a UTF-8 text file. Reports truncated and the real byte size instead of trimming silently. Ask for numbers when you need to cite or edit exact lines. start/lines read a range of a file of any size, so a line deep inside a big log is reachable instead of only the first 200 KB.",
   schema: { type: "object", properties: { path: { type: "string" }, numbered: { type: "boolean", description: "Prefix every line with its 1-based number" }, start: { type: "number", description: "First line to return, 1-based; omit for the whole file" }, lines: { type: "number", description: "How many lines to return from start" } }, required: ["path"] },
   danger: false,
   handler: async (args) => {
@@ -303,11 +372,37 @@ registerTool({
     const info = await stat(target);
     if (!info.isFile()) fail("not_a_file");
     const size = info.size;
-    const text = (await readFile(target)).subarray(0, READ_LIMIT).toString("utf8");
     // Numbers are opt-in: callers that paste the body into a prompt keep the exact
     // bytes they always got, and callers that cite lines get the numbers they need.
     const numbered = args.numbered === true;
     const wantsSlice = args.start !== undefined || args.lines !== undefined;
+    // A range over a big file is streamed. Slicing the first READ_LIMIT bytes works
+    // only for files that fit in that window; for anything larger the caller asked for
+    // a line it can never reach, so the range comes from the file itself.
+    if (wantsSlice && size > READ_LIMIT) {
+      const windowStart = Math.max(1, Math.floor(Number(args.start) || 1));
+      const windowCount = args.lines === undefined ? Number.POSITIVE_INFINITY : Math.max(0, Math.floor(Number(args.lines) || 0));
+      const window = await readLineWindow(target, windowStart, windowCount, READ_LIMIT);
+      const width = String(Math.max(windowStart + window.lines.length - 1, 1)).length;
+      const windowBody = numbered
+        ? window.lines.map((row, index) => String(windowStart + index).padStart(width, " ") + "\t" + row).join("\n")
+        : window.lines.join("\n");
+      const more = window.clipped || window.totalLines === null || windowStart - 1 + window.lines.length < window.totalLines;
+      return {
+        path: displayPath(target),
+        text: windowBody,
+        truncated: more,
+        bytes: size,
+        start: windowStart,
+        returned: window.lines.length,
+        totalLines: window.totalLines,
+        sliced: true,
+        windowed: true,
+        ...(window.clipped ? { clipped: true } : {}),
+        ...(numbered ? { numbered: true } : {}),
+      };
+    }
+    const text = (await readFile(target)).subarray(0, READ_LIMIT).toString("utf8");
     if (!wantsSlice) {
       const body = numbered ? numberLines(text) : text;
       const totalLines = countLines(text);
