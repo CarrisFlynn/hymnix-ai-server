@@ -136,9 +136,11 @@ export function nextOccurrence(rule: unknown, after: number = Date.now()): numbe
     // the whole five-year window (~240 ms) before proving there is no match. Five
     // years is the horizon so a rare but valid expression such as 29 February fires.
     const limit = after + 5 * 365 * 24 * 60 * 60 * 1000;
+    // Start at today 00:00, not tomorrow: "every day at 18:00" created at noon has
+    // to fire this evening, and the candidate > after check below already skips the
+    // hours that have passed.
     const day = new Date(after);
     day.setHours(0, 0, 0, 0);
-    day.setDate(day.getDate() + 1);
     while (day.getTime() <= limit) {
       const month = day.getMonth() + 1;
       // Skip a whole month when neither its date nor its month can match, and skip a
