@@ -1,14 +1,18 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { callLocalTool, configureTools } from "../src/main/agent-tools.ts";
 
 /** repo.search, through the real handler, over real files in a temporary workspace. */
 function workspace(files) {
   const dir = mkdtempSync(join(tmpdir(), "hx-search-"));
-  for (const [name, body] of Object.entries(files)) writeFileSync(join(dir, name), body, "utf8");
+  for (const [name, body] of Object.entries(files)) {
+    const target = join(dir, name);
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, body, "utf8");
+  }
   configureTools(dir);
   return dir;
 }
@@ -80,4 +84,49 @@ test("a block never grows past its line cap", async () => {
   workspace({ "big.ts": rows });
   const merged = await callLocalTool("repo.search", { q: "needle", context: 3, blocks: true, limit: 3 });
   for (const block of merged.result.blocks) assert.ok(block.lines.length <= 80, "a block stays readable");
+});
+
+test("include keeps the search to the files the caller meant", async () => {
+  workspace({
+    "app.ts": "const needle = 1;\n",
+    "readme.md": "needle in prose\n",
+    "src/deep/mod.ts": "const needle = 2;\n",
+    "src/notes.md": "needle in notes\n",
+  });
+  const typed = await callLocalTool("repo.search", { q: "needle", include: "*.ts" });
+  assert.equal(typed.ok, true);
+  assert.deepEqual(typed.result.results.map((hit) => hit.rel).sort(), ["app.ts", "src/deep/mod.ts"], "a pattern with no slash matches at any depth");
+  const subtree = await callLocalTool("repo.search", { q: "needle", include: "src/**/*.md" });
+  assert.deepEqual(subtree.result.results.map((hit) => hit.rel), ["src/notes.md"], "** spans directories, and the slash anchors the pattern");
+  assert.equal(subtree.result.truncated, false);
+});
+
+test("an include that would be silently misread is refused instead", async () => {
+  workspace({ "a.ts": "needle\n" });
+  const negated = await callLocalTool("repo.search", { q: "needle", include: "!*.ts" });
+  assert.equal(negated.ok, false);
+  assert.equal(negated.error, "include_negated");
+  const list = await callLocalTool("repo.search", { q: "needle", include: "*.ts,*.tsx" });
+  assert.equal(list.error, "include_list");
+  const spaced = await callLocalTool("repo.search", { q: "needle", include: "*.ts *.tsx" });
+  assert.equal(spaced.error, "include_whitespace");
+  const blank = await callLocalTool("repo.search", { q: "needle", include: "   " });
+  assert.equal(blank.ok, true, "a blank include is no filter, not an error");
+});
+
+test("a scan that stops at the limit says how much it never read", async () => {
+  const files = {};
+  for (let index = 0; index < 5; index += 1) files["file-" + index + ".ts"] = "const needle = " + index + ";\n";
+  workspace(files);
+  const stopped = await callLocalTool("repo.search", { q: "needle", limit: 1 });
+  assert.equal(stopped.result.count, 1);
+  assert.equal(stopped.result.truncated, true, "a cut answer must not read as a complete one");
+  assert.equal(stopped.result.scanned, 1);
+  assert.equal(stopped.result.candidates, 5);
+  assert.match(stopped.result.notice, /stopped after 1 of 5 matching files once 1 hit was found/);
+  assert.match(stopped.result.notice, /raise limit/);
+  const whole = await callLocalTool("repo.search", { q: "needle", limit: 50 });
+  assert.equal(whole.result.truncated, false);
+  assert.equal(whole.result.notice, undefined);
+  assert.equal(whole.result.scanned, 5, "a finished scan does not claim to have skipped anything");
 });

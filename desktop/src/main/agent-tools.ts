@@ -15,6 +15,7 @@
 import { createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { StringDecoder } from "node:string_decoder";
 import { retainItems, retentionNotice } from "./retention.ts";
+import { matchesGlob, parseInclude } from "./glob-match.ts";
 import { readFile, stat } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { tmpdir } from "node:os";
@@ -641,8 +642,8 @@ registerTool({
 
 registerTool({
   name: "repo.search",
-  description: "Find a literal string in the workspace and return file, line and the matching text. Ask for context lines to see the neighbours, and for blocks when several hits belong together.",
-  schema: { type: "object", properties: { q: { type: "string" }, limit: { type: "number" }, context: { type: "number", description: "Lines around each hit, 0-3, default 0" }, blocks: { type: "boolean", description: "Merge hits that sit in one neighbourhood into a single block (needs context)" } }, required: ["q"] },
+  description: "Find a literal string in the workspace and return file, line and the matching text. Ask for context lines to see the neighbours, and for blocks when several hits belong together. include narrows the search to one glob (\"*.ts\", \"src/**/*.md\"); when the answer stops at limit it says so and how much was not scanned.",
+  schema: { type: "object", properties: { q: { type: "string" }, limit: { type: "number" }, include: { type: "string", description: "Only files whose path matches this glob, e.g. *.ts or src/**/*.md (one positive glob: no negation, no comma lists)" }, context: { type: "number", description: "Lines around each hit, 0-3, default 0" }, blocks: { type: "boolean", description: "Merge hits that sit in one neighbourhood into a single block (needs context)" } }, required: ["q"] },
   danger: false,
   handler: async (args) => {
     const needle = String(args.q || "");
@@ -650,13 +651,28 @@ registerTool({
     const limit = Math.min(Math.max(Number(args.limit) || 50, 1), 500);
     const context = Math.min(Math.max(Number(args.context) || 0, 0), 3);
     const merge = Boolean(args.blocks) && context > 0;
+    const include = parseInclude(args.include);
+    if (include && "error" in include) fail(include.error);
+    const pattern = include && "pattern" in include ? include.pattern : "";
     const results: Array<{ rel: string; line: number; text: string; before?: string[]; after?: string[] }> = [];
     const blocks: Array<{ rel: string; startLine: number; endLine: number; lines: Array<{ line: number; text: string; hit: boolean }> }> = [];
     const files: string[] = [];
     walk(resolve(toolRoot()), 8, files, 4000);
-    for (const rel of files) {
+    const searchable = files.filter((rel) => !rel.endsWith("/"));
+    const candidates = pattern ? searchable.filter((rel) => matchesGlob(rel, pattern)) : searchable;
+    // A search that stops at its limit is not an answer to "where is this used": say how
+    // much of the tree it never looked at instead of letting the caller read the cut as
+    // "there is nothing else" (the same mistake the capped listings made).
+    let scanned = 0;
+    let stoppedEarly = false;
+    for (const rel of candidates) {
       if (rel.endsWith("/")) continue;
-      if (results.length >= limit && blocks.length >= limit) break;
+      // Only the mode that is actually collecting decides when there is enough: asking
+      // blocks for a limit in plain mode never fires, so the scan used to read every file
+      // of the tree and could never admit it had stopped early.
+      const enough = merge ? blocks.length >= limit : results.length >= limit;
+      if (enough) { stoppedEarly = true; break; }
+      scanned += 1;
       const full = join(resolve(toolRoot()), rel);
       let text: string;
       // Yield to the loop between files: the timeout timer has to be able to run.
@@ -709,8 +725,17 @@ registerTool({
       }
       flush();
     }
-    if (merge) return { blocks: blocks.slice(0, limit), blockCount: blocks.length, context, merged: true };
-    return { results, count: results.length, context, merged: false };
+    // How much of the tree this answer actually covers: `scanned` is files whose text was
+    // read, and a scan that stopped at the limit says so rather than letting the cut read
+    // as "nothing else matched".
+    const coverage = {
+      scanned,
+      candidates: candidates.length,
+      truncated: stoppedEarly,
+      ...(stoppedEarly ? { notice: "The scan stopped after " + scanned + " of " + candidates.length + " matching files once " + limit + (limit === 1 ? " hit was" : " hits were") + " found, so more may exist. Narrow the query (a longer literal, or a narrower include) or raise limit." } : {}),
+    };
+    if (merge) return { blocks: blocks.slice(0, limit), blockCount: blocks.length, context, merged: true, ...coverage };
+    return { results, count: results.length, context, merged: false, ...coverage };
   },
 });
 

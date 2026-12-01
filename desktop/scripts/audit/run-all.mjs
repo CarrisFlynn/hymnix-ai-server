@@ -51,10 +51,11 @@ const ASSERTING = [
   "repeat-reminder-probe.mjs",
   "tool-retention-probe.mjs",
   "compact-command-probe.mjs",
+  "repo-search-filter-probe.mjs",
 ];
 
 /** Probes that run under plain node and finish in about a second: cheap enough for the gate. */
-const FAST = ["lsp-rename-probe.mjs", "lsp-rename-apply-probe.mjs", "rename-conflict-probe.mjs", "rename-strict-probe.mjs", "session-title-probe.mjs", "shell-spill-probe.mjs", "fs-read-window-probe.mjs", "repeat-reminder-probe.mjs", "tool-retention-probe.mjs", "compact-command-probe.mjs"];
+const FAST = ["lsp-rename-probe.mjs", "lsp-rename-apply-probe.mjs", "rename-conflict-probe.mjs", "rename-strict-probe.mjs", "session-title-probe.mjs", "shell-spill-probe.mjs", "fs-read-window-probe.mjs", "repeat-reminder-probe.mjs", "tool-retention-probe.mjs", "compact-command-probe.mjs", "repo-search-filter-probe.mjs"];
 
 const args = process.argv.slice(2);
 const onlyIndex = args.indexOf("--only");
