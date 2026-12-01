@@ -973,20 +973,27 @@ function walk(root: string, depth: number, out: string[], limit = 2000, tally?: 
 
 registerTool({
   name: "repo.tree",
-  description: "List the workspace as indented paths, skipping node_modules, .git, dist and release. Says how many paths it left out when the list does not fit.",
+  description: "List the workspace as indented paths, skipping node_modules, .git, dist and release — and naming the ones it skipped. Says how many paths it left out when the list does not fit.",
   schema: { type: "object", properties: { depth: { type: "number" }, limit: { type: "number", description: "How many paths to show, 1-20000, default 2000" } } },
   danger: false,
   handler: (args) => {
     const depth = Math.min(Math.max(Number(args.depth) || 3, 1), 8);
     const limit = Math.min(Math.max(Number(args.limit) || TREE_LIMIT, 1), TREE_MAX);
+    const root = resolve(toolRoot());
+    const hidden = skippedFolders(root, WALK_SKIP);
     const out: string[] = [];
     // Count a bounded way past the window so the answer can say how much it left out.
     const tally = { seen: 0, cap: TREE_COUNT_CAP };
-    walk(resolve(toolRoot()), depth, out, limit, tally);
+    walk(root, depth, out, limit, tally);
     const omitted = Math.max(0, tally.seen - out.length);
     const exact = tally.seen < tally.cap;
-    const notice = retentionNotice({ what: "paths", retention: { kept: out.length, omitted, exact }, hint: "Raise limit, lower depth, or ask for a sub-path." });
-    return { entries: out, truncated: omitted > 0, omitted, exact, ...(notice ? { notice } : {}) };
+    // The same disclosure search and glob already make: a tree with no node_modules
+    // in it is not a tree without dependencies, and the model has to know which.
+    const notes = [
+      retentionNotice({ what: "paths", retention: { kept: out.length, omitted, exact }, hint: "Raise limit, lower depth, or ask for a sub-path." }),
+      hidden.length ? hidden.join(", ") + " " + (hidden.length === 1 ? "was" : "were") + " not listed (.git is never read)." : "",
+    ].filter(Boolean);
+    return { entries: out, truncated: omitted > 0, omitted, exact, ...(hidden.length ? { skipped_dirs: hidden } : {}), ...(notes.length ? { notice: notes.join(" ") } : {}) };
   },
 });
 
