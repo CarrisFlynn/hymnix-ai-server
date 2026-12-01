@@ -30,8 +30,8 @@ export const CHANGELOG: ChangelogRelease[] = [
     "sections": [
       {
         "title": {
-          "zh": "新增",
-          "en": "New"
+          "zh": "本次更新",
+          "en": "In this release"
         },
         "items": [
           {
@@ -48,15 +48,7 @@ export const CHANGELOG: ChangelogRelease[] = [
             "label": "AGENTS.md",
             "zh": "工作区指令文件纳入 system prompt：按目录层级合并、长度截断、来源标注。",
             "en": "Workspace instruction files reach the system prompt."
-          }
-        ]
-      },
-      {
-        "title": {
-          "zh": "改进",
-          "en": "Improved"
-        },
-        "items": [
+          },
           {
             "label": "fs.read",
             "zh": "区间读取按行窗口推进，大文件深行可达；返回真实总行数。",
@@ -101,8 +93,8 @@ export const CHANGELOG: ChangelogRelease[] = [
     "sections": [
       {
         "title": {
-          "zh": "修复",
-          "en": "Fixed"
+          "zh": "本次更新",
+          "en": "In this release"
         },
         "items": [
           {
@@ -129,28 +121,12 @@ export const CHANGELOG: ChangelogRelease[] = [
             "label": "shortcuts",
             "zh": "Ctrl+1..5 与页面表一一对应；网关监控页补侧栏入口。",
             "en": "Shortcuts match the page table; the monitor gets an entry."
-          }
-        ]
-      },
-      {
-        "title": {
-          "zh": "安全",
-          "en": "Security"
-        },
-        "items": [
+          },
           {
             "label": "sharing",
             "zh": "启动共享与三步校验同源；网关侧强制 password ≥ 10 字符。",
             "en": "Starting a share obeys the checklist; the gateway enforces ten characters."
-          }
-        ]
-      },
-      {
-        "title": {
-          "zh": "改进",
-          "en": "Improved"
-        },
-        "items": [
+          },
           {
             "label": "usage",
             "zh": "折叠卡携带被替换轮次的用量，sessionUsage 参与累加，会话总量单调不倒退。",
@@ -171,8 +147,8 @@ export const CHANGELOG: ChangelogRelease[] = [
     "sections": [
       {
         "title": {
-          "zh": "新增",
-          "en": "New"
+          "zh": "本次更新",
+          "en": "In this release"
         },
         "items": [
           {
@@ -184,15 +160,7 @@ export const CHANGELOG: ChangelogRelease[] = [
             "label": "history",
             "zh": "历史行内删除按钮与侧栏删除控件，均为可聚焦的真实按钮。",
             "en": "History and sidebar rows carry real, focusable delete buttons."
-          }
-        ]
-      },
-      {
-        "title": {
-          "zh": "修复",
-          "en": "Fixed"
-        },
-        "items": [
+          },
           {
             "label": "menu",
             "zh": "右键菜单支持 Esc、滚轮、失焦与缩放关闭，并在视口内收敛。",
@@ -218,8 +186,8 @@ export const CHANGELOG: ChangelogRelease[] = [
     "sections": [
       {
         "title": {
-          "zh": "新增",
-          "en": "New"
+          "zh": "本次更新",
+          "en": "In this release"
         },
         "items": [
           {
@@ -231,15 +199,7 @@ export const CHANGELOG: ChangelogRelease[] = [
             "label": "CLI",
             "zh": "内置命令行 agent，经 loopback 桥接调用模型与工具，危险工具在终端内逐次确认。",
             "en": "A built-in CLI agent reaches models and tools through a loopback bridge."
-          }
-        ]
-      },
-      {
-        "title": {
-          "zh": "改进",
-          "en": "Improved"
-        },
-        "items": [
+          },
           {
             "label": "tools",
             "zh": "22 个文件、补丁、命令与抓取工具迁入主进程，网关停止时仍可用。",
@@ -265,8 +225,8 @@ export const CHANGELOG: ChangelogRelease[] = [
     "sections": [
       {
         "title": {
-          "zh": "关键交付",
-          "en": "Key"
+          "zh": "本次更新",
+          "en": "In this release"
         },
         "items": [
           {
@@ -296,15 +256,7 @@ export const CHANGELOG: ChangelogRelease[] = [
           {
             "zh": "新增会话面板：对话页右侧多一个浮层，放当前目录、模型、正在干活的子代理和跑着的任务；点开关打开，按 Esc 或点外面关掉。",
             "en": "新增会话面板"
-          }
-        ]
-      },
-      {
-        "title": {
-          "zh": "常规交付",
-          "en": "Standard"
-        },
-        "items": [
+          },
           {
             "zh": "「总是允许」不再是切换：以前同一个按钮既加又删：已经自动放行的工具再点一次会被移出白名单，当前这条请求却照样被批准，等于静默失效。现在拆成两个动作——未允许时点「总是允许」需要先勾选风险确认；已允许时按钮变为「撤销总是允许」，点击只撤销，不会顺带决策任何请求",
             "en": "「总是允许」不再是切换"
@@ -408,8 +360,8 @@ export const CHANGELOG: ChangelogRelease[] = [
     "sections": [
       {
         "title": {
-          "zh": "关键交付",
-          "en": "Key"
+          "zh": "本次更新",
+          "en": "In this release"
         },
         "items": [
           {
@@ -475,15 +427,7 @@ export const CHANGELOG: ChangelogRelease[] = [
           {
             "zh": "版本与文档升 1.4.0：NSIS + 便携版产出 Hymnix-Orbit-1.4.0-Setup.exe / Hymnix-Orbit-1.4.0-Portable.exe",
             "en": "版本与文档升 1.4.0"
-          }
-        ]
-      },
-      {
-        "title": {
-          "zh": "常规交付",
-          "en": "Standard"
-        },
-        "items": [
+          },
           {
             "zh": "“推理强度”选择值没有传到主进程修复：聊天调用确实传了 `reasoningEffort`（`desktop/src/renderer/main.tsx:446`），主进程也读取该值（`desktop/src/main/main.ts:235`），但 preload 的 IPC 参数对象没有转发该字段（`desktop/src/preload/preload.ts:96-104`）。因此低/中/高按钮只是界面状态，切换后不会改变请求参数。",
             "en": "“推理强度”选择值没有传到主进程修复"
@@ -623,8 +567,8 @@ export const CHANGELOG: ChangelogRelease[] = [
     "sections": [
       {
         "title": {
-          "zh": "关键交付",
-          "en": "Key"
+          "zh": "本次更新",
+          "en": "In this release"
         },
         "items": [
           {
@@ -670,15 +614,7 @@ export const CHANGELOG: ChangelogRelease[] = [
           {
             "zh": "OpenClaw 适配：默认 127.0.0.1:18789，模型写成 openclaw/<agent>，带 x-openclaw-agent-id，未开启时提示配置键",
             "en": "OpenClaw 适配"
-          }
-        ]
-      },
-      {
-        "title": {
-          "zh": "常规交付",
-          "en": "Standard"
-        },
-        "items": [
+          },
           {
             "zh": "个性化主题增加：增加暗亮各色主题",
             "en": "个性化主题增加"
@@ -736,16 +672,32 @@ export const CHANGELOG: ChangelogRelease[] = [
     "version": "1.3.2",
     "date": "2026-11-20",
     "headline": {
-      "zh": "会话、共享与配额",
-      "en": "会话、共享与配额"
+      "zh": "主题系统、对话跟随、下载暂停与启动提速",
+      "en": "Themes, chat follow, pausable downloads and a faster start"
     },
     "sections": [
       {
         "title": {
-          "zh": "关键交付",
-          "en": "Key"
+          "zh": "本次更新",
+          "en": "In this release"
         },
         "items": [
+          {
+            "zh": "新增主题系统：纯白与纯黑两套基准主题，按主题着色的滑块与更新日志时间线。",
+            "en": "Adds the theme system with pure white and pure black baselines."
+          },
+          {
+            "zh": "对话自动跟随与下载暂停：长回复滚动跟随，模型下载可暂停续传。",
+            "en": "Chat follow and pausable downloads."
+          },
+          {
+            "zh": "终端桥接：渲染层可经主进程与终端会话通信。",
+            "en": "A terminal bridge from the renderer to the main process."
+          },
+          {
+            "zh": "启动优化：窗口 42 ms 可见，取消 9.7 s 的端口预检，网关健康结果缓存。",
+            "en": "Startup: the window shows in 42 ms, the 9.7 s port preflight is gone, health is cached."
+          },
           {
             "zh": "应用退出后台占用完全解决：退出后后台内存占用留存问题",
             "en": "应用退出后台占用完全解决"
@@ -761,15 +713,7 @@ export const CHANGELOG: ChangelogRelease[] = [
           {
             "zh": "复现本机服务调用失败BUG并修复：网关造成的逻辑错误修复",
             "en": "复现本机服务调用失败BUG并修复"
-          }
-        ]
-      },
-      {
-        "title": {
-          "zh": "常规交付",
-          "en": "Standard"
-        },
-        "items": [
+          },
           {
             "zh": "模型下载优化：可视化进度条",
             "en": "模型下载优化"
@@ -787,16 +731,32 @@ export const CHANGELOG: ChangelogRelease[] = [
     "version": "1.3.1",
     "date": "2026-11-18",
     "headline": {
-      "zh": "首个修复批次",
-      "en": "首个修复批次"
+      "zh": "网关安全与启动加固：固定端口移除，网关故障不再拖垮应用",
+      "en": "Gateway security and startup hardening"
     },
     "sections": [
       {
         "title": {
-          "zh": "常规交付",
-          "en": "Standard"
+          "zh": "本次更新",
+          "en": "In this release"
         },
         "items": [
+          {
+            "zh": "移除固定网关端口：改为回环地址上的动态端口分配，启动时探测空闲端口，消除端口冲突与固定端口暴露面。",
+            "en": "Removes the fixed gateway port in favour of a dynamic loopback port chosen at startup."
+          },
+          {
+            "zh": "主进程与网关解耦：建窗不再等待网关，网关不可用时应用照常启动并给出可操作提示，而不是退出。",
+            "en": "The window no longer waits for the gateway; the app starts even when the gateway is unavailable."
+          },
+          {
+            "zh": "网关故障降级：启动失败不再触发进程退出，改为错误态呈现并提供重启入口。",
+            "en": "A failed gateway surfaces as an error state with a restart action instead of terminating the app."
+          },
+          {
+            "zh": "新增无头网关入口，供 CI 与无界面环境拉起同一套网关。",
+            "en": "Adds a headless gateway entry for CI and other windowless environments."
+          },
           {
             "zh": "新版界面语言适配：5 种语言收缩为 2 种，法／俄／西界面暂时缺失。",
             "en": "新版界面语言适配"
@@ -816,8 +776,8 @@ export const CHANGELOG: ChangelogRelease[] = [
     "sections": [
       {
         "title": {
-          "zh": "关键交付",
-          "en": "Key"
+          "zh": "本次更新",
+          "en": "In this release"
         },
         "items": [
           {
@@ -827,10 +787,6 @@ export const CHANGELOG: ChangelogRelease[] = [
           {
             "zh": "客户端与服务端合并：取消双程序发布，单应用承载 Host／Guest／Local。",
             "en": "客户端与服务端合并"
-          },
-          {
-            "zh": "网关无界面化：新增 headless_gateway.py，网关作为被监护子进程运行。",
-            "en": "网关无界面化"
           },
           {
             "zh": "宿主分享与公网隧道：共享名称／密码加一键隧道，无密码拒绝启动。",
@@ -857,33 +813,13 @@ export const CHANGELOG: ChangelogRelease[] = [
             "en": "构建与 CI 切换"
           },
           {
-            "zh": "网关端口动态化：废弃固定端口，于回环地址动态分配空闲端口并注入网关进程。",
-            "en": "网关端口动态化"
-          },
-          {
-            "zh": "网关故障降级运行：启动失败不再触发进程退出，改为错误态呈现并暴露重启入口。",
-            "en": "网关故障降级运行"
-          },
-          {
-            "zh": "首屏时延优化：建窗与网关启动解耦，首屏可见耗时由 9.7 s 降至 42 ms。",
-            "en": "首屏时延优化"
-          },
-          {
             "zh": "本地模式鉴权缺省值：未配置密钥时回退本机网关密钥，恢复模型列表与对话可用性。",
             "en": "本地模式鉴权缺省值"
           },
           {
             "zh": "网关地址可视化与重启：bootstrap 回传实际监听地址与端口，提供重启能力。",
             "en": "网关地址可视化与重启"
-          }
-        ]
-      },
-      {
-        "title": {
-          "zh": "常规交付",
-          "en": "Standard"
-        },
-        "items": [
+          },
           {
             "zh": "模型目录：30+ 可下载条目、搜索、与已安装列表分离。",
             "en": "模型目录"
