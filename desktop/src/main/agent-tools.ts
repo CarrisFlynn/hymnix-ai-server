@@ -662,7 +662,7 @@ registerTool({
 
 registerTool({
   name: "patch.apply",
-  description: "Apply several exact-string edits as one transaction. Every edit is checked first; one mismatch and no file is written.",
+  description: "Apply several edits as one transaction. Each edit replaces an exact string, or — when the exact text is not there — the whole lines it names after ignoring trailing spaces, indentation and typographic punctuation (the answer names the pass). Every edit is checked first; one mismatch and no file is written.",
   schema: {
     type: "object",
     properties: {
@@ -679,7 +679,7 @@ registerTool({
     if (!edits.length) fail("edits_required");
     if (edits.length > 20) fail("too_many_edits");
     const seen = new Set<string>();
-    const prepared: Array<{ target: string; original: string; updated: string; before: number; after: number }> = [];
+    const prepared: Array<{ target: string; original: string; updated: string; before: number; after: number; matched?: string; pass?: string }> = [];
     for (const raw of edits) {
       if (!raw || typeof raw !== "object") fail("invalid_edit");
       const edit = raw as Record<string, unknown>;
@@ -696,10 +696,19 @@ registerTool({
       if (!find) fail("find_required");
       const original = readExact(target);
       const count = original.split(find).length - 1;
-      if (count === 0) fail("find_not_present");
-      if (count > 1 && !edit.all) fail("find_not_unique");
-      const eol = original.includes("\r\n") ? "\r\n" : "\n";
       const replacementRaw = String(edit.replace ?? "");
+      if (count === 0) {
+        // The bytes are not there. Use the same line-block passes fs.edit uses (the
+        // four passes DSH's patch applier takes from Codex): a difference in trailing
+        // spaces, indentation or typographic punctuation should not fail a whole
+        // multi-file patch. The block replaces whole lines, and one ambiguous or
+        // missing block still fails the patch before anything is written.
+        const block = replaceLineBlock(original, find, replacementRaw, Boolean(edit.all));
+        if (!block.ok) fail(block.code);
+        prepared.push({ target, original, updated: block.text, before: Buffer.byteLength(original), after: Buffer.byteLength(block.text), matched: "line_block", pass: block.pass });
+        continue;
+      }
+      if (count > 1 && !edit.all) fail("find_not_unique");
       // The file decides the endings, not the find string: rewriting a CRLF file
       // with a bare-LF replacement leaves it mixed, which is worse than a mismatch.
       const replacement = original.includes("\r\n") ? replacementRaw.replace(/\r?\n/g, "\r\n") : replacementRaw;
@@ -725,7 +734,7 @@ registerTool({
       }
       fail("write_failed");
     }
-    return { applied: prepared.map((row) => ({ path: relPath(row.target), before: row.before, after: row.after })) };
+    return { applied: prepared.map((row) => ({ path: relPath(row.target), before: row.before, after: row.after, ...(row.matched ? { matched: row.matched, pass: row.pass } : {}) })) };
   },
 });
 
