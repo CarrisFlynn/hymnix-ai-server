@@ -1,0 +1,605 @@
+[
+ {
+  "version": "1.5.2",
+  "name": "New chat actually starts empty. The bu…",
+  "description": "[1.5.2] New chat actually starts empty. The button only switched the session id, so the previous transcript stayed on screen and was saved under a second id — and the next message carried a context the user never chose.",
+  "status": "已完成",
+  "priority": "P2",
+  "start": "2026/11/30",
+  "end": "2026/11/30"
+ },
+ {
+  "version": "1.5.2",
+  "name": "Undo restores the conversation it dele…",
+  "description": "[1.5.2] Undo restores the conversation it deleted. Deleting the active conversation replaced its id, and undo restored the messages without it, so the next autosave created a duplicate.",
+  "status": "已完成",
+  "priority": "P2",
+  "start": "2026/11/30",
+  "end": "2026/11/30"
+ },
+ {
+  "version": "1.5.2",
+  "name": "The header title follows the conversat…",
+  "description": "[1.5.2] The header title follows the conversation. The title landed in storage but not in the window, so a fresh chat kept saying \"New chat\" until a reload.",
+  "status": "已完成",
+  "priority": "P2",
+  "start": "2026/11/30",
+  "end": "2026/11/30"
+ },
+ {
+  "version": "1.5.2",
+  "name": "The history timestamp moves when the t…",
+  "description": "[1.5.2] The history timestamp moves when the text does. It compared message counts, so regenerating a reply or deleting a turn — both real changes — left the old time.",
+  "status": "已完成",
+  "priority": "P2",
+  "start": "2026/11/30",
+  "end": "2026/11/30"
+ },
+ {
+  "version": "1.5.2",
+  "name": "A draft is not a conversation. Typing …",
+  "description": "[1.5.2] A draft is not a conversation. Typing a message that could not be sent used to leave an empty row in history; only real messages or an existing conversation may create one.",
+  "status": "已完成",
+  "priority": "P2",
+  "start": "2026/11/30",
+  "end": "2026/11/30"
+ },
+ {
+  "version": "1.5.2",
+  "name": "The first paint has a theme. The scrip…",
+  "description": "[1.5.2] The first paint has a theme. The script that runs before React still named the retired dark theme, so a fresh dark start and an upgrade from 1.5.0 painted with no colour variables until React mounted.",
+  "status": "已完成",
+  "priority": "P2",
+  "start": "2026/11/30",
+  "end": "2026/11/30"
+ },
+ {
+  "version": "1.5.2",
+  "name": "Shortcuts land where the sheet says. C…",
+  "description": "[1.5.2] Shortcuts land where the sheet says. Ctrl+4 opened the terminal and Ctrl+5 opened Jobs, while the page they promised — the gateway monitor — existed with no way in. The list and the sidebar now agree, and the monitor has an entry.",
+  "status": "已完成",
+  "priority": "P2",
+  "start": "2026/11/30",
+  "end": "2026/11/30"
+ },
+ {
+  "version": "1.5.2",
+  "name": "The sharing checklist is enforced. \"Se…",
+  "description": "[1.5.2] The sharing checklist is enforced. \"Set a share password\" was marked undone below a strength score, but Start sharing only required a non-empty field, so a one-character password could put a machine on the network. The button now requires what the list shows and says which step is missing; the gateway refuses anything shorter than ten characters on save.",
+  "status": "已完成",
+  "priority": "P2",
+  "start": "2026/11/30",
+  "end": "2026/11/30"
+ },
+ {
+  "version": "1.5.2",
+  "name": "The sidebar delete is a real button, r…",
+  "description": "[1.5.2] The sidebar delete is a real button, reachable with Tab while it is faded out.",
+  "status": "已完成",
+  "priority": "P2",
+  "start": "2026/11/30",
+  "end": "2026/11/30"
+ },
+ {
+  "version": "1.5.2",
+  "name": "The history context menu can be dismis…",
+  "description": "[1.5.2] The history context menu can be dismissed with Escape, a wheel scroll, a blur or a resize, and it no longer opens off-screen.",
+  "status": "已完成",
+  "priority": "P2",
+  "start": "2026/11/30",
+  "end": "2026/11/30"
+ },
+ {
+  "version": "1.5.2",
+  "name": "The terminal header shows local time i…",
+  "description": "[1.5.2] The terminal header shows local time instead of an ISO/UTC string that read like a wrong clock.",
+  "status": "已完成",
+  "priority": "P2",
+  "start": "2026/11/30",
+  "end": "2026/11/30"
+ },
+ {
+  "version": "1.5.2",
+  "name": "No reasoning level is claimed while no…",
+  "description": "[1.5.2] No reasoning level is claimed while no model answers, and the send button is disabled with the reason instead of inviting a click that can only fail.",
+  "status": "已完成",
+  "priority": "P2",
+  "start": "2026/11/30",
+  "end": "2026/11/30"
+ },
+ {
+  "version": "1.5.2",
+  "name": "Folding no longer lowers the usage fig…",
+  "description": "[1.5.2] Folding no longer lowers the usage figure. A folded card recorded the turns it replaced and usage adds them back, so the total does not fall when a conversation is folded — and folding twice does not double count.",
+  "status": "已完成",
+  "priority": "P2",
+  "start": "2026/11/30",
+  "end": "2026/11/30"
+ },
+ {
+  "version": "1.5.2",
+  "name": "A folded card no longer changes a comp…",
+  "description": "[1.5.2] A folded card no longer changes a component's hook count. The early return sat above useState; a reused instance would have thrown. The hook is declared first.",
+  "status": "已完成",
+  "priority": "P2",
+  "start": "2026/11/30",
+  "end": "2026/11/30"
+ },
+ {
+  "version": "1.5.2",
+  "name": "Tool timeouts work on slow disks. fs.r…",
+  "description": "[1.5.2] Tool timeouts work on slow disks. fs.read and repo.search were synchronous reads that parked the event loop, so the timeout could not fire. Both are async, and the search loop yields between files.",
+  "status": "已完成",
+  "priority": "P2",
+  "start": "2026/11/30",
+  "end": "2026/11/30"
+ },
+ {
+  "version": "1.5.2",
+  "name": "A timed-out command dies on POSIX too.…",
+  "description": "[1.5.2] A timed-out command dies on POSIX too. shell.run and test.run spawned without a process group, so the group kill had nothing to kill outside Windows.",
+  "status": "已完成",
+  "priority": "P2",
+  "start": "2026/11/30",
+  "end": "2026/11/30"
+ },
+ {
+  "version": "1.5.2",
+  "name": "Tar extraction resolves the destinatio…",
+  "description": "[1.5.2] Tar extraction resolves the destination. The escape check was a string prefix test, so a link planted inside the destination could carry a write outside it. Extraction resolves the parent directory and refuses when it leaves the root.",
+  "status": "已完成",
+  "priority": "P2",
+  "start": "2026/11/30",
+  "end": "2026/11/30"
+ },
+ {
+  "version": "1.5.2",
+  "name": "Reattaching a terminal cannot steal a …",
+  "description": "[1.5.2] Reattaching a terminal cannot steal a session. A chain of awaits could finish after the user started a new one and attach the old session over it; it is cancelled by a generation counter, and only the on-screen session may clear the pane.",
+  "status": "已完成",
+  "priority": "P2",
+  "start": "2026/11/30",
+  "end": "2026/11/30"
+ },
+ {
+  "version": "1.5.2",
+  "name": "316 JavaScript tests, 22 Python tests,…",
+  "description": "[1.5.2] 316 JavaScript tests, 22 Python tests, typecheck, design tokens, 279/279 contrast across nine themes, 56 advertised tools, six browser probes, nine sidebar pages.",
+  "status": "已完成",
+  "priority": "P0",
+  "start": "2026/11/30",
+  "end": "2026/11/30"
+ },
+ {
+  "version": "1.5.2",
+  "name": "The data-layer regressions and the key…",
+  "description": "[1.5.2] The data-layer regressions and the keyboard path were checked in a running build, not only in unit tests: New chat leaves no bubbles and no second session, delete-then-undo leaves exactly one session with its original id, the header follows the first message, and all four sharing states behave.",
+  "status": "已完成",
+  "priority": "P2",
+  "start": "2026/11/30",
+  "end": "2026/11/30"
+ },
+ {
+  "version": "1.5.2",
+  "name": "CI now runs the whole gate on Windows …",
+  "description": "[1.5.2] CI now runs the whole gate on Windows for every push and pull request.",
+  "status": "已完成",
+  "priority": "P2",
+  "start": "2026/11/30",
+  "end": "2026/11/30"
+ },
+ {
+  "version": "1.5.0",
+  "name": "The terminal page keeps its look and g…",
+  "description": "[1.5.0] The terminal page keeps its look and gains COMMAND / TERMINAL tabs. TERMINAL is a real PTY through node-pty's ConPTY prebuilds, 147x33, with a launcher that is discovered rather than assumed: Hymnix Agent, PowerShell, Claude Code, Codex, Gemini, Ollama and Git Bash, each shown as available or not.",
+  "status": "已完成",
+  "priority": "P2",
+  "start": "2026/11/28",
+  "end": "2026/11/28"
+ },
+ {
+  "version": "1.5.0",
+  "name": "Hymnix Agent is this app's own kernel …",
+  "description": "[1.5.0] Hymnix Agent is this app's own kernel in CLI form. It holds no tools and no provider logic; a loopback bridge with a per-run token owns both, so the model can be local, cloud or shared without the CLI knowing. Dangerous tools ask y/N in the terminal.",
+  "status": "已完成",
+  "priority": "P0",
+  "start": "2026/11/28",
+  "end": "2026/11/28"
+ },
+ {
+  "version": "1.5.0",
+  "name": "node.exe is bundled with the app, beca…",
+  "description": "[1.5.0] node.exe is bundled with the app, because a PTY child cannot run Electron as node and asking every user to install Node first is a trap.",
+  "status": "已完成",
+  "priority": "P2",
+  "start": "2026/11/28",
+  "end": "2026/11/28"
+ },
+ {
+  "version": "1.5.0",
+  "name": "All 22 file, patch, repository, comman…",
+  "description": "[1.5.0] All 22 file, patch, repository, command, terminal and fetch tools moved from the Python gateway into the main process. They answer with the gateway stopped, which is the normal case: the gateway exists for sharing only.",
+  "status": "已完成",
+  "priority": "P2",
+  "start": "2026/11/28",
+  "end": "2026/11/28"
+ },
+ {
+  "version": "1.5.0",
+  "name": "Ported with their boundaries, not just…",
+  "description": "[1.5.0] Ported with their boundaries, not just their features: paths resolve through realpath before the containment test (a junction cannot escape the workspace), web.fetch refuses private destinations including IPv4-mapped addresses and pins the checked IP, timed-out commands are killed as a whole process tree, console bytes are decoded with the console code page.",
+  "status": "已完成",
+  "priority": "P2",
+  "start": "2026/11/28",
+  "end": "2026/11/28"
+ },
+ {
+  "version": "1.5.0",
+  "name": "The model runs on the host, the hands …",
+  "description": "[1.5.0] The model runs on the host, the hands belong to the caller. /api/tools and /api/files refuse anything that is not a naked loopback call, so a guest cannot ask the host to read the host's own disk.",
+  "status": "已完成",
+  "priority": "P2",
+  "start": "2026/11/28",
+  "end": "2026/11/28"
+ },
+ {
+  "version": "1.5.0",
+  "name": "A shared session switches to Orbit at …",
+  "description": "[1.5.0] A shared session switches to Orbit at once and cannot switch back; disconnecting restores the previous choice.",
+  "status": "已完成",
+  "priority": "P2",
+  "start": "2026/11/28",
+  "end": "2026/11/28"
+ },
+ {
+  "version": "1.5.0",
+  "name": "POST /v1/messages speaks Anthropic Mes…",
+  "description": "[1.5.0] POST /v1/messages speaks Anthropic Messages, so Claude Code or an Anthropic SDK can use a model this machine shares. Reasoning is forwarded as a thinking block. The endpoint counts failed keys toward the ban, honours the daily quota, and answers malformed bodies with 400 instead of 500.",
+  "status": "已完成",
+  "priority": "P2",
+  "start": "2026/11/28",
+  "end": "2026/11/28"
+ },
+ {
+  "version": "1.5.0",
+  "name": "A self-referencing CSS custom property…",
+  "description": "[1.5.0] A self-referencing CSS custom property (.term-shell * { --term-fg: var(--term-fg) }) invalidated the token inside the terminal and made the selected tab's label invisible.",
+  "status": "已完成",
+  "priority": "P0",
+  "start": "2026/11/28",
+  "end": "2026/11/28"
+ },
+ {
+  "version": "1.5.0",
+  "name": "PTY sessions and the agent bridge are …",
+  "description": "[1.5.0] PTY sessions and the agent bridge are closed on quit; a failed atomic write no longer leaves a full copy of the file behind.",
+  "status": "已完成",
+  "priority": "P2",
+  "start": "2026/11/28",
+  "end": "2026/11/28"
+ },
+ {
+  "version": "1.4.2",
+  "name": "An approved fs.write sent with data/te…",
+  "description": "[1.4.2] An approved fs.write sent with data/text still failed. 1.4.1 normalised the alias after the approval digest was taken, so the callback compared a digest the gateway never stored. Normalisation now happens before the digest at both layers; a real approval of {\"path\",\"data\"} executes and returns its result.",
+  "status": "已完成",
+  "priority": "P2",
+  "start": "2026/11/27",
+  "end": "2026/11/27"
+ },
+ {
+  "version": "1.4.2",
+  "name": "The proxy-trust flag was persisted. A …",
+  "description": "[1.4.2] The proxy-trust flag was persisted. A crash while a tunnel ran left it True on disk, so a later launch trusted CF-Connecting-IP without a tunnel. It is runtime-only now: _save_cfg strips it and startup forces it off.",
+  "status": "已完成",
+  "priority": "P2",
+  "start": "2026/11/27",
+  "end": "2026/11/27"
+ },
+ {
+  "version": "1.4.2",
+  "name": "A malformed single Content-Length (non…",
+  "description": "[1.4.2] A malformed single Content-Length (non-numeric) used to be read as zero and left the connection open. It is rejected with 400 invalid_content_length and the connection closes; _read_body no longer silently falls back to zero.",
+  "status": "已完成",
+  "priority": "P2",
+  "start": "2026/11/27",
+  "end": "2026/11/27"
+ },
+ {
+  "version": "1.4.2",
+  "name": "Removed the dead translateText / ATTRS…",
+  "description": "[1.4.2] Removed the dead translateText / ATTRS / observer leftovers from i18n.ts.",
+  "status": "已完成",
+  "priority": "P2",
+  "start": "2026/11/27",
+  "end": "2026/11/27"
+ },
+ {
+  "version": "1.4.2",
+  "name": "HANDOFF no longer claims the tool loop…",
+  "description": "[1.4.2] HANDOFF no longer claims the tool loop is read-only or that jobs are memory-only.",
+  "status": "已完成",
+  "priority": "P2",
+  "start": "2026/11/27",
+  "end": "2026/11/27"
+ },
+ {
+  "version": "1.4.1",
+  "name": "\"Always allow\" could silently revoke i…",
+  "description": "[1.4.1] \"Always allow\" could silently revoke itself. The confirm button ran a toggle, so a tool that was already auto-approved was removed from the allowlist while the current request was approved. Adding and removing are separate actions now: an allowed tool shows Revoke always-allow and clicking it only revokes, without deciding anything.",
+  "status": "已完成",
+  "priority": "P2",
+  "start": "2026/11/27",
+  "end": "2026/11/27"
+ },
+ {
+  "version": "1.4.1",
+  "name": "The approval row never disabled while …",
+  "description": "[1.4.1] The approval row never disabled while answering. The in-flight state was declared but never set, so a double click could decide the same request twice. It is set and cleared around the decision now.",
+  "status": "已完成",
+  "priority": "P2",
+  "start": "2026/11/27",
+  "end": "2026/11/27"
+ },
+ {
+  "version": "1.4.1",
+  "name": "Plugin handlers could run their side e…",
+  "description": "[1.4.1] Plugin handlers could run their side effects twice. If a handler raised TypeError/ValueError after doing work, the wrapper retried it without arguments. The calling convention is decided by the signature only; exceptions propagate.",
+  "status": "已完成",
+  "priority": "P2",
+  "start": "2026/11/27",
+  "end": "2026/11/27"
+ },
+ {
+  "version": "1.4.1",
+  "name": "automation.update() mutated before val…",
+  "description": "[1.4.1] automation.update() mutated before validating. A rejected rule left the live task half-edited. Values are validated into locals first, then applied.",
+  "status": "已完成",
+  "priority": "P2",
+  "start": "2026/11/27",
+  "end": "2026/11/27"
+ },
+ {
+  "version": "1.4.1",
+  "name": "Duplicate Content-Length headers are r…",
+  "description": "[1.4.1] Duplicate Content-Length headers are rejected with 400 conflicting_content_length and the connection is closed (verified with a raw socket: one response).",
+  "status": "已完成",
+  "priority": "P2",
+  "start": "2026/11/27",
+  "end": "2026/11/27"
+ },
+ {
+  "version": "1.4.1",
+  "name": "GET / HEAD / DELETE with a body are re…",
+  "description": "[1.4.1] GET / HEAD / DELETE with a body are rejected with 400 body_not_allowed; previously the unread bytes could be parsed as the next request on a keep-alive connection.",
+  "status": "已完成",
+  "priority": "P2",
+  "start": "2026/11/27",
+  "end": "2026/11/27"
+ },
+ {
+  "version": "1.4.1",
+  "name": "_save_cfg() did not exist. Tunnel code…",
+  "description": "[1.4.1] _save_cfg() did not exist. Tunnel code called it inside try/except: pass, so the forwarded-header flag never persisted; it now writes the configuration atomically.",
+  "status": "已完成",
+  "priority": "P2",
+  "start": "2026/11/27",
+  "end": "2026/11/27"
+ },
+ {
+  "version": "1.4.1",
+  "name": "Tunnel trust no longer switches on bef…",
+  "description": "[1.4.1] Tunnel trust no longer switches on before the tunnel works. The flag is set only after cloudflared spawns, and a failed start leaves it off.",
+  "status": "已完成",
+  "priority": "P2",
+  "start": "2026/11/27",
+  "end": "2026/11/27"
+ },
+ {
+  "version": "1.4.1",
+  "name": "fs.write names one contract. data/text…",
+  "description": "[1.4.1] fs.write names one contract. data/text are normalised to content before validation, and the schema requires path + content, so the model no longer sees a contract it cannot satisfy.",
+  "status": "已完成",
+  "priority": "P2",
+  "start": "2026/11/27",
+  "end": "2026/11/27"
+ },
+ {
+  "version": "1.4.0",
+  "name": "Automation. A scheduled-prompt page: o…",
+  "description": "[1.4.0] Automation. A scheduled-prompt page: once, every N minutes, daily or weekly. When a task is due the app opens a fresh conversation and sends its prompt; missed runs collapse into a single catch-up delivery instead of replaying a backlog (the same rule-plus-next-occurrence model DSH uses).",
+  "status": "已完成",
+  "priority": "P2",
+  "start": "2026/11/26",
+  "end": "2026/11/26"
+ },
+ {
+  "version": "1.4.0",
+  "name": "Plan tab. A fourth conversation view. …",
+  "description": "[1.4.0] Plan tab. A fourth conversation view. Orbit publishes steps through a todo_write tool call and the tab renders them with live status, per-step duration and the evidence behind each step (tool calls, approvals, plan rewrites). Any step can also be marked done or skipped by hand, and the tab badge tracks done/total.",
+  "status": "已完成",
+  "priority": "P2",
+  "start": "2026/11/26",
+  "end": "2026/11/26"
+ },
+ {
+  "version": "1.4.0",
+  "name": "Approval inbox. The title-bar badge (C…",
+  "description": "[1.4.0] Approval inbox. The title-bar badge (Ctrl+Shift+A) opens a drawer: pending requests sorted by risk, each row expanding its redacted arguments, batch allow/deny, and per-tool \"always allow\" (persisted) or \"allow this session\". Decisions are archived; a request that arrives while the window is in the background raises an OS notification.",
+  "status": "已完成",
+  "priority": "P2",
+  "start": "2026/11/26",
+  "end": "2026/11/26"
+ },
+ {
+  "version": "1.4.0",
+  "name": "Background jobs. Long commands, model …",
+  "description": "[1.4.0] Background jobs. Long commands, model downloads and gateway restarts share one Jobs page: streamed output, elapsed time, exit code, and a cancel that kills the whole process tree.",
+  "status": "已完成",
+  "priority": "P2",
+  "start": "2026/11/26",
+  "end": "2026/11/26"
+ },
+ {
+  "version": "1.4.0",
+  "name": "Editable shortcuts. Ctrl+/ opens a ref…",
+  "description": "[1.4.0] Editable shortcuts. Ctrl+/ opens a reference sheet; Settings → Shortcuts records a new combination inline, names the command that already owns a duplicate (fixed keys included), and stores only the changes.",
+  "status": "已完成",
+  "priority": "P2",
+  "start": "2026/11/26",
+  "end": "2026/11/26"
+ },
+ {
+  "version": "1.4.0",
+  "name": "Four provider dialects. Native Ollama …",
+  "description": "[1.4.0] Four provider dialects. Native Ollama /api/chat (frame-by-frame streaming, structured tool_calls, no key), OpenAI-compatible /v1/chat/completions, Anthropic /v1/messages with tool_use/tool_result blocks, and OpenClaw with its agent header. A pasted address is recognised by shape, and all four carry tool calls.",
+  "status": "已完成",
+  "priority": "P2",
+  "start": "2026/11/26",
+  "end": "2026/11/26"
+ },
+ {
+  "version": "1.4.0",
+  "name": "Risk acknowledgements. Turning on full…",
+  "description": "[1.4.0] Risk acknowledgements. Turning on full access, or \"always allow\" for a tool, opens a dialog that names the blast radius and requires a tick.",
+  "status": "已完成",
+  "priority": "P2",
+  "start": "2026/11/26",
+  "end": "2026/11/26"
+ },
+ {
+  "version": "1.4.0",
+  "name": "Sharing carries the monitor. Service d…",
+  "description": "[1.4.0] Sharing carries the monitor. Service details, connected clients and recent activity moved into the Sharing page; the rail drops to eight entries.",
+  "status": "已完成",
+  "priority": "P2",
+  "start": "2026/11/26",
+  "end": "2026/11/26"
+ },
+ {
+  "version": "1.4.0",
+  "name": "The gateway is optional. Health, model…",
+  "description": "[1.4.0] The gateway is optional. Health, model list, load/unload/delete, Ollama start and a local chat turn all talk to Ollama directly, so stopping the gateway no longer stops the app.",
+  "status": "已完成",
+  "priority": "P2",
+  "start": "2026/11/26",
+  "end": "2026/11/26"
+ },
+ {
+  "version": "1.4.0",
+  "name": "\"Always allow\" answers the request. It…",
+  "description": "[1.4.0] \"Always allow\" answers the request. It now approves the pending call and remembers the preference in one action, the way the approval card does; the row disables while the answer is in flight.",
+  "status": "已完成",
+  "priority": "P2",
+  "start": "2026/11/26",
+  "end": "2026/11/26"
+ },
+ {
+  "version": "1.4.0",
+  "name": "Language switching is reversible. The …",
+  "description": "[1.4.0] Language switching is reversible. The DOM-rewriting translator is gone; every string goes through t().",
+  "status": "已完成",
+  "priority": "P2",
+  "start": "2026/11/26",
+  "end": "2026/11/26"
+ },
+ {
+  "version": "1.4.0",
+  "name": "Docs state the truth about signing. RE…",
+  "description": "[1.4.0] Docs state the truth about signing. README and docs/SIGNING.md say the builds are unsigned.",
+  "status": "已完成",
+  "priority": "P2",
+  "start": "2026/11/26",
+  "end": "2026/11/26"
+ },
+ {
+  "version": "1.4.0",
+  "name": "A 1.4.0 build could not start its own …",
+  "description": "[1.4.0] A 1.4.0 build could not start its own gateway. The readiness gate only accepted 1.3.x, so every 1.4.0 install failed with an invalid readiness record. Fixed, with a regression test.",
+  "status": "已完成",
+  "priority": "P2",
+  "start": "2026/11/26",
+  "end": "2026/11/26"
+ },
+ {
+  "version": "1.4.0",
+  "name": "Approving a tool call never worked. Th…",
+  "description": "[1.4.0] Approving a tool call never worked. The shell sent a different verdict word than the gateway accepts and parsed the reply as another shape; fs.write was also missing import tempfile, so approved writes raised an exception. The full loop now runs and returns the tool result.",
+  "status": "已完成",
+  "priority": "P2",
+  "start": "2026/11/26",
+  "end": "2026/11/26"
+ },
+ {
+  "version": "1.4.0",
+  "name": "The gateway's auto-approve branch was …",
+  "description": "[1.4.0] The gateway's auto-approve branch was if True:, so every tool ran unattended and the approval queue was dead code.",
+  "status": "已完成",
+  "priority": "P2",
+  "start": "2026/11/26",
+  "end": "2026/11/26"
+ },
+ {
+  "version": "1.4.0",
+  "name": "Local turns sent reasoning_effort, a p…",
+  "description": "[1.4.0] Local turns sent reasoning_effort, a picked model had to be preloaded, and a tool call written as text was not recognised.",
+  "status": "已完成",
+  "priority": "P2",
+  "start": "2026/11/26",
+  "end": "2026/11/26"
+ },
+ {
+  "version": "1.4.0",
+  "name": "Starting Ollama when it is not install…",
+  "description": "[1.4.0] Starting Ollama when it is not installed no longer takes the main process down.",
+  "status": "已完成",
+  "priority": "P2",
+  "start": "2026/11/26",
+  "end": "2026/11/26"
+ },
+ {
+  "version": "1.4.0",
+  "name": "An English session sent the literal CO…",
+  "description": "[1.4.0] An English session sent the literal CODE_MODE_PROMPT key instead of a real system prompt.",
+  "status": "已完成",
+  "priority": "P2",
+  "start": "2026/11/26",
+  "end": "2026/11/26"
+ },
+ {
+  "version": "1.4.0",
+  "name": "The approval window was 90 s against a…",
+  "description": "[1.4.0] The approval window was 90 s against a 60 s gateway TTL; it is 55 s now.",
+  "status": "已完成",
+  "priority": "P2",
+  "start": "2026/11/26",
+  "end": "2026/11/26"
+ },
+ {
+  "version": "1.4.0",
+  "name": "Shortcut conflicts ignored fixed keys;…",
+  "description": "[1.4.0] Shortcut conflicts ignored fixed keys; an empty batch selection approved everything; a stopped reply showed no marker; restart skipped cleanup.",
+  "status": "已完成",
+  "priority": "P2",
+  "start": "2026/11/26",
+  "end": "2026/11/26"
+ },
+ {
+  "version": "1.4.0",
+  "name": "Security (three review rounds). Plugin…",
+  "description": "[1.4.0] Security (three review rounds). Plugin sandbox escape through exception tracebacks (and type/object removed inside it); admin-API bypass through encoded paths, now decoded repeatedly with the normalised path forwarded; chunked and OPTIONS request smuggling, now rejected at the door with the connection closed; error responses that corrupted the next keep-alive request; cloudflared hashed over the…",
+  "status": "已完成",
+  "priority": "P0",
+  "start": "2026/11/26",
+  "end": "2026/11/26"
+ },
+ {
+  "version": "1.4.0",
+  "name": "Legacy Tk console listens on 127.0.0.1…",
+  "description": "[1.4.0] Legacy Tk console listens on 127.0.0.1, not 0.0.0.0.",
+  "status": "已完成",
+  "priority": "P2",
+  "start": "2026/11/26",
+  "end": "2026/11/26"
+ }
+]

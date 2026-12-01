@@ -1,0 +1,82 @@
+[
+ {
+  "version": "1.3.0",
+  "name": "1.3.0 版本更新：基础能力与界面重构",
+  "status": "已完成",
+  "priority": "P1",
+  "description": "1. Integrated host/guest mode: one app can host a model server for friends or connect to a friend’s machine.\r\n2. Share identity: host name, share password, and a public tunnel with a one-click start, restart and ready state.\r\n3. Connection screen: address, share name and connection password; model list and chat follow the connected machine.\r\n4. Cloud API as a second chat source, with saved endpoint, model and key (key is masked after saving).\r\n5. Downloadable model catalog (30+ entries) with search, next to the installed model list.\r\n6. Terminal console: status strip, live tunnel log, and commands for status, models, loading, tunnel control, hardware info and gateway config.\r\n7. Chat: markdown rendering, code blocks with copy, and a collapsible thinking-process panel for reasoning models.\r\n8. Right control panel: model picker, reasoning effort, conversation save/load/export, GPU, VRAM, AI and RAM telemetry.\r\n9. In-app preview pane (Chromium) for local files and URLs, or open in the default browser instead.\r\n10. Settings: beta channel flag, run at startup, fullscreen start, display scaling, smooth scrolling, GPU acceleration, cache location and preview mode.\r\n11. Star banner linking to the repository.\r\n12. Window uses a custom title bar; the native menu bar is removed.\r\n13. Gateway tab is now a first-class page instead of being buried in settings.\r\n14. History shows saved conversations rather than gateway request logs.\r\n15. The “Logs” page was replaced by this changelog.\r\n16. Language switching now also covers theme names and settings labels.\r\n17. Enter sends the message; Shift+Enter inserts a newline.\r\n18. The model no longer receives an injected timestamp, so a plain greeting is answered as a greeting.\r\n19. The tunnel cannot start without a share password, and its state stays consistent with the buttons.\r\n20. Ollama can be started from the UI when the model service is offline.\r\n21. Status dots render at the intended size.\r\n22. Sponsor and mail links open correctly, and e-mail addresses copy to the clipboard.\r\n23. Empty placeholder pages (projects, files, tools, approvals, plugins) are no longer in the navigation.\r\n24. The unused settings tab strip was removed.\r",
+  "start": "2026/11/17",
+  "end": "2026/11/17",
+  "count": 24
+ },
+ {
+  "version": "1.4.0",
+  "name": "1.4.0 版本更新：全面审计修复与自动化",
+  "status": "已完成",
+  "priority": "P0",
+  "description": "1. 自动化任务。 新增定时提示页：一次、每隔 N 分钟、每天、每周。到点自动新开一个对话并发送提示词；错过的任务只补最近一次，不会成串重放（采用「规则 + 下次触发时刻」的模型）。\n2. 计划标签页。 对话的第四个视图。Orbit 通过 todo_write 工具调用发布步骤，界面显示实时状态、每步耗时，以及每一步背后的证据（调用过哪些工具、审批等了多久、计划被重写过几次）。任何一步也可以手动标记完成或跳过，标签徽标显示 完成/总数。\n3. 审批收件箱。 标题栏徽标（Ctrl+Shift+A）打开右侧抽屉：按危险等级排序，可展开脱敏参数，支持批量允许/拒绝，以及对某个工具「总是允许」（持久化）或「本次会话允许」。处理过的记录会归档；窗口在后台时新到的审批会发系统通知。\n4. 后台任务。 长命令、模型下载、网关重启统一进「任务」页：实时输出、耗时、退出码，取消会清掉整棵进程树。\n5. 可改快捷键。 Ctrl+/ 打开全部全局命令的参考表；设置 → 快捷键可就地录制新组合，重复的组合会指出已被哪条命令占用（含固定键），并且只保存改动。\n6. 四套模型接口。 Ollama 原生 /api/chat（逐帧流式、结构化 tool_calls、无需 Key）、OpenAI 兼容 /v1/chat/completions、Anthropic /v1/messages（tool_use/tool_result 块）、OpenClaw（带 agent 头）。粘贴地址会按形态自动识别，四套都支持工具调用。\n7. 风险确认。 开启「完全权限」或对某个工具「总是允许」时，先弹确认框说明影响面，勾选后才生效。\n8. 监控并入共享。 服务详情、已连接客户端、最近活动移到「共享」页；导航从 9 项减为 8 项。\n9. 网关变成可选项。 健康检查、模型列表、加载/卸载/删除、启动 Ollama、本地聊天全部直连 Ollama，停掉网关不再影响应用。\n10. 「总是允许」改为对当前请求的一次回答。 它同时批准待审调用并记住偏好，与审批卡一致；处理期间该行按钮禁用。\n11. 语言切换可逆。 删除了改写 DOM 的翻译器，所有文案都走 t()。\n12. 文档如实描述签名状态。 README 与 docs/SIGNING.md 明确写明当前构建未签名。\n13. 1.4.0 的构建起不来自己的网关。 就绪闸门只认 1.3.x，任何 1.4.0 安装都会报无效的就绪记录。已修并加回归测试。\n14. 桌面端审批从未真正生效。 发出的判定词与网关期望不一致，返回体也按另一种形状解析；fs.write 还缺 import tempfile，批准后的写入必抛异常。整条链路现在能跑通并带回工具结果。\n15. 网关的自动放行分支写成 if True:，所有工具不问就执行，审批队列成了死代码。\n16. 本地模型被误发 reasoning_effort、选中的模型必须先预加载、文本形式的工具调用不被识别。\n17. 未安装 Ollama 时点「启动」会让主进程闪退，现已处理错误事件。\n18. 英文界面把 CODE_MODE_PROMPT 这个字面键当系统提示词发出去，现在是真正的英文提示词。\n19. 审批等待窗口是 90 秒，网关 TTL 只有 60 秒；改为 55 秒。\n20. 快捷键冲突忽略固定键；批量审批空选择等于全部批准；停止回复没有标记；重启跳过清理。\n21. 安全（三轮审计）：插件沙箱可经异常回溯逃逸（沙箱内也已移除 type/object）；管理端点可被编码路径绕过，现在循环解码并以归一化路径转发；分块请求与带 body 的 OPTIONS 走私，现于入口拒绝并关闭连接；错误响应不读 body 会污染下一条 keep-alive 请求；cloudflared 改为整文件哈希；转发头默认不信任、代理时剥离；MCP 命令只允许已知运行时且拒绝 shell 元字符；预览限制在应用自己的目录；token 不再发往明文远端；terminal.unsubscribe 不再杀掉进程。\n22. 遗留 Tk 控制台改回监听 127.0.0.1。",
+  "start": "2026/11/26",
+  "end": "2026/11/26",
+  "count": 22
+ },
+ {
+  "version": "1.4.1",
+  "name": "1.4.1 版本更新：审计回归修复",
+  "status": "已完成",
+  "priority": "P0",
+  "description": "1. 「总是允许」会把自己撤销掉。 确认按钮执行的是切换，已自动放行的工具再点一次会从白名单移除，同时批准当前请求。现在增删分离：已允许的工具显示撤销总是允许，点击只撤销，不决策任何请求。\n2. 审批行在作答期间从未禁用。 answering 状态只声明没赋值，连点会对同一请求决策两次；现在决策前后会设置与清除。\n3. 插件 handler 可能执行两次副作用。 若 handler 在产生副作用后抛 TypeError/ValueError，包装器会用无参方式重跑。现在只按函数签名决定调用方式，内部异常直接抛出。\n4. automation.update() 先改后校验。 被拒的规则会让任务对象处于半修改状态；现在先校验到局部变量，全部通过后再赋值。\n5. 重复 Content-Length 直接 400 conflicting_content_length 并关闭连接（原始 socket 实测只回 1 个响应）。\n6. GET / HEAD / DELETE 带 body 直接 400 body_not_allowed；此前未读字节可能被当成 keep-alive 上的下一条请求。\n7. _save_cfg() 根本不存在。 隧道代码在 try/except: pass 里调用它，转发头开关从未落盘；现在原子写入配置。\n8. 隧道信任不再提前开启。 只有 cloudflared 成功启动后才置位，启动失败保持关闭。\n9. fs.write 只暴露一个契约。 data/text 在校验前归一成 content，schema 要求 path + content，模型不会再看到自相矛盾的声明。",
+  "start": "2026/11/27",
+  "end": "2026/11/27",
+  "count": 9
+ },
+ {
+  "version": "1.4.2",
+  "name": "1.4.2 版本更新：会话面板与合规修复",
+  "status": "已完成",
+  "priority": "P1",
+  "description": "1. 用 data/text 发起的 fs.write 批准后仍然失败。 1.4.1 在审批摘要生成之后才归一别名，回调比对的摘要网关从未存过。现在两层都在算摘要之前归一；真实审批 {\"path\",\"data\"} 能执行并返回结果。\n2. 转发头信任标志被持久化。 隧道运行中崩溃会让磁盘上的值停在 True，下次启动即使没有隧道也会信任 CF-Connecting-IP。现在它是纯运行时状态：_save_cfg 不写它，启动时强制置 False。\n3. 单个非法 Content-Length（非数字）此前会被当成 0 读取，连接也不关闭。现在返回 400 invalid_content_length 并关闭连接；_read_body 不再静默回退到 0。\n4. 删除 i18n.ts 里残留的 translateText / ATTRS / observer 死代码。\n5. HANDOFF 不再声称工具循环只读、任务只在内存。",
+  "start": "2026/11/27",
+  "end": "2026/11/27",
+  "count": 5
+ },
+ {
+  "version": "1.4.3",
+  "name": "1.4.3 版本更新：代理能力补齐（补丁/终端/技能）",
+  "status": "已完成",
+  "priority": "P1",
+  "description": "1. 二十一个模型工具，全部在真实运行的应用里验证过：job.start/list/output/kill、schedule.list/create/update/remove、web.search、ask_user_question、present、read_image、session_search、list_session、worktree.list/create/remove、lsp、run_code、agent.wait、agent.interrupt。\n2. 真正的图片输入：贴进去的截图不再退化成一个文件名，图片按各家方言的形状送给模型（OpenAI image_url、Anthropic image block、Ollama images），read_image 也能从磁盘取图。\n3. 真正的语言服务器：lsp 驱动 typescript-language-server 做定义、引用与结构，解析 import 与类型。服务器随包发布在 resources/lsp-server。\n4. 能调用工具的程序：run_code 在独立进程里跑 Node 程序，唯一出口是回到审批队列的 tools.call 桥。\n5. 并发代理：agent.send 立即返回，agent.wait 用共享 deadline 收集，agent.interrupt 真的中断请求。\n6. 编辑大文件会毁掉它：fs.edit / patch.apply 只读前 256 KB 再整份写回，且文本模式把每个 LF 变成 CRLF——380,000 字节的文件变回 270,882 字节。现在整份读、按字节写，返回体给出 before/after。\n7. 文件工具被限制在安装目录：打包后网关的根是 resources/，fs.*、shell.run、term.* 只能碰应用自身。桌面端现在会把用户选的工作区告诉网关。\n8. 已经 advertise 的工具被永久拒绝：patch.apply、web.fetch、term.read、term.list 未分类，默认策略一律拒绝；插件工具更是对策略不可见。\n9. lsp 传目录会崩主进程（未捕获 EISDIR），现在拒绝一切非普通文件。\n10. 审批显示得比执行的少：run_code 只显示 20,000 字符里的 600，job.start 只显示 4,000 里的 600，网关把参数裁到 512 字符还不作声。\n11. 「本次会话允许」不批当前这条，55 秒后它自己过期。\n12. 子代理树会被一个名字打崩：叫 __proto__ 的代理带子节点就会让面板崩溃。\n13. 中文 Windows 上 shell.run 与终端的中文输出按 UTF-8 解码，全是乱码。\n14. 联网检索的响应体按 2 MB 预算读取；携带内容的工具参数上限从 8 KB 提到 1 MB，不再把合法写入当成「太大」。\n15. 开发钩子已从发布构建里彻底编译掉，并有冒烟测试断言它不存在。\n16. pnpm check：138/138 测试、typecheck、设计令牌、279/279 对比度、生产构建。\n17. pnpm smoke:prod：发布包能启动、不含开发钩子、界面正常渲染——同一项检查对开发构建会失败。\n18. 子代理详情是可继续的子会话：记录视图底部有输入框，发送会把这一轮追加到该代理的历史里，走的是与模型相同的补全通道；委派出去的代理可以从面板继续对话。\n19. 键盘排序：每个分区把手是可聚焦按钮，除拖拽外还支持 ↑ / ↓ 移动分区。\n20. 面板按对话框处理：打开时焦点进入面板，Tab 在面板内循环，Esc 关闭并把焦点还给头部开关。\n21. 方向键能换位（顺序持久化）；Tab 不跑出面板；Esc 把焦点还给开关；详情视图里出现「给 lead 发消息」的输入框。\n22. 分区拖拽排序 —— 每个标题带拖拽把手，顺序存在 hymnix.panel.order.v1，重开应用保持你排的版面。\n23. 行悬停详情 —— 悬停时显示更新时间与最近错误，不打开任何东西也能看到事实。\n24. 子智能体树与详情 —— 代理支持可选 parent，子级按缩进嵌套并有展开箭头；点名字在面板内打开它的对话记录，带路径面包屑（lead/reviewer）与返回链接。\n25. 任务分区 —— 面板里最多显示四个任务的状态与耗时，与环境、子智能体并列。\n26. 树行里的消息数显示成 [object Object]：把数组而不是长度转成了字符串。\n27. 任务耗时用毫秒计算却按秒格式化（两秒的任务显示成 17 分钟）。\n28. 详情页返回链接写成了“会话面板”，应为“返回”。\n29. 子智能体从「上下文」移出。 会话面板是聊天视图右侧的浮层面板，由会话头部的按钮开关，不是设置标签。会话菜单旁有「会话面板」开关，右侧浮层里先是「环境」（工作目录、模型、模式），再是「子智能体」。按 Esc 或点击面板外关闭；开关按钮本身不算“外面”。\n30. 「上下文」标签恢复为系统提示词与会话信息。\n31. 还没有分区拖拽排序、行悬停详情、嵌套子代理树，面板里也还没放「任务」分区。\n32. 子智能体改成会话面板里的分区，不再单独占一页。 删掉了自建的「代理」页：现在它位于「上下文」标签顶部，标题为「子智能体」，头部显示运行中数量，运行中的行排在前面、其余按最近活动排序，超过 5 行折叠；每行有状态点、活动状态（正在运行 / 未运行 / 失败）与消息数。\n33. 「代码」页删除。 导航属于模型的能力而不是一个页面，所以 code.outline / code.definition / code.references 只保留给模型。\n34. 状态点原先是个没有盒模型的 <i>，宽高被忽略，失败的代理渲染成一大块；现在改用 data-state，不再借用全局 error 类。\n35. patch.apply —— 跨文件的多个精确替换作为一次事务：写入前先校验每一条，找不到文件或匹配不唯一时整批不生效。走审批。\n36. 代理页 —— 列出命名代理、轮次数、最近错误与关闭按钮；状态持久化，委派关系重启后仍在。\n37. 代码页 —— 符号输入配「查找定义 / 查找引用」，文件路径配「列出结构」；结果显示文件:行号与对应源码行，并标出扫描的工作区根。\n38. patch.apply：两个文件原子修改；第二条无法匹配时，第一个文件保持原样。\n39. 代码页：真实界面里 streamTurn 定位到 src/renderer/main.tsx:931；代理页渲染出持久化的 reviewer 与其两条消息。\n40. agent.spawn / agent.send / agent.list / agent.close —— 命名代理各自保留对话历史（最多 6 个、每个 40 条），随应用持久化。回复失败时保留用户那一轮并记录错误，下一轮仍有上下文。传输复用 subagent.run 的非流式通道，现在可以传整段历史。\n41. code.outline / code.definition / code.references —— 对 Python、TypeScript、JavaScript 做符号扫描：文件里声明了什么、某个名字在树里哪里定义、哪些行提到它。工作区外的路径会被拒绝；返回扫描根，模型据此拼正确路径。这是扫描而非语言服务器：没有类型信息，也不解析 import。\n42. 导航：streamTurn 定位到 src/renderer/main.tsx:927；consumeRound 有 8 处引用；code-nav.ts 的 outline 返回了带行号的声明。\n43. 代理：带完整历史的补全对本地 Ollama 返回 代理在线；3 项单测覆盖命名唯一、上限、失败保留与关闭。\n44. term.start / term.write / term.read / term.stop / term.list —— 持久会话（Windows 用 cmd，其他平台用 sh），输出有上界。读取只返回上次之后的新输出；停止会结束整棵进程树并交回剩余输出。最多同时四个会话。\n45. 会改动机器或执行命令的调用走审批；读取与会话列表是只读。\n46. 真实网关：启动 → 审批 → 写入 echo term-approved → 读取 → 停止；标记出现在输出里（SAW True），停止后会话列表为空。\n47. subagent.run —— 把一个自包含任务交给全新上下文。子代理没有工具，只推理并返回文本，父级把它当作工具结果。走新的非流式补全通道，上限 180 秒。\n48. goal.write / goal.read —— 给对话一个持久目标与轮次预算（1–20）。一轮结束后若目标仍在进行，壳子会自己发下一轮的续跑提示；是否完成由模型决定（status: complete）。\n49. skill.list / skill.load —— 主进程扫描 skills/<id>/SKILL.md（先用户数据，再应用目录），只有任务点名时才加载，领域知识不必塞进每一次提示。\n50. 技能：磁盘上的目录被发现（Demo Skill），并通过真实 IPC 读回内容。\n51. 子代理：gateway.complete 对本地 Ollama 返回 收到。\n52. 目标：4 项单测覆盖创建、校验、消耗轮次与停止条件。\n53. shell.run —— 在工作区内执行一条命令，带超时、输出上限、退出码，超时会结束整棵进程树。危险工具：网关先审批，只读策略直接拒绝。\n54. fs.edit —— 精确替换文件里的某个字符串（all 为全部），小改动不再整文件重写，同样走审批。\n55. 两者都加入工具循环的广告列表，代码模式的回合能真正动手。\n56. 真实网关：shell.run {\"command\":\"echo agent-ok\"} → 审批 → exit_code 0, stdout \"agent-ok\"；fs.edit 把 before value 改成 after value。",
+  "start": "2026/11/27",
+  "end": "2026/11/27",
+  "count": 56
+ },
+ {
+  "version": "1.5.0",
+  "name": "1.5.0 版本更新：真实终端与主进程工具层",
+  "status": "已完成",
+  "priority": "P1",
+  "description": "1. 终端页外观不变，新增 COMMAND / TERMINAL 两个标签。TERMINAL 是经 node-pty 的 ConPTY 预编译跑起来的真 PTY，147×33；启动器是探测出来的，不是写死的：Hymnix Agent、PowerShell、Claude Code、Codex、Gemini、Ollama、Git Bash，各自标注可用与否。\n2. Hymnix Agent 是本应用内核的 CLI 形态。它自己不带工具、不带 provider 逻辑，全部通过一个每次启动换令牌的回环桥交给主进程，所以模型是本地、云端还是别人共享的，它都不需要知道。危险工具在终端里问 y/N。\n3. 内置 node.exe：PTY 子进程没法把 Electron 当 node 用（ConPTY 会忽略那个环境变量，进程零输出），要求用户先装 Node 是个坑，所以直接随包带。\n4. 22 个文件、补丁、仓库、命令、终端、抓网页工具从 Python 网关搬进主进程。网关关着照常能用——那本来就是常态，网关只为共享而生。\n5. 搬的是功能，也是边界：路径先取 realpath 再判包含（快捷方式带不出工作区）、web.fetch 拒绝私网含 IPv4 映射地址并把校验过的 IP 钉在连接上、超时命令连进程树一起杀、控制台字节按代码页解码。\n6. 模型在宿主，手在调用方。/api/tools 与 /api/files 只接受裸本机连接，访客无法让宿主去读宿主自己的磁盘。\n7. 共享会话立刻切到 Orbit 且切不回去；断开后还原原来的选择。\n8. POST /v1/messages 支持 Anthropic Messages，Claude Code 或 Anthropic SDK 可以直接用本机共享的模型，推理内容以 thinking 块转发。该端点错误 key 计入封禁、遵守每日配额、畸形请求回 400 而不是 500。\n9. 一处自引用的 CSS 自定义属性让终端内该变量失效，选中标签的文字因此看不见。\n10. 退出时关闭 PTY 会话与 agent 桥；原子写失败不再留下目标文件的完整副本。\n11. 143 项 JS 测试 + 14 项 Python 测试、typecheck、设计令牌、9 套主题 279/279 对比度，生产构建不含 dev 钩子。",
+  "start": "2026/11/28",
+  "end": "2026/11/28",
+  "count": 11
+ },
+ {
+  "version": "1.5.1",
+  "name": "1.5.1 版本更新：推理强度控件重做",
+  "status": "已完成",
+  "priority": "P1",
+  "description": "1. 路径检查先解链接，再判边界。 工作区里一个指向外部的 junction，原来能通过包含性检查——因为检查只做了规范化，没有跟随链接。现在每个工具都先解析最近一个存在的祖先，再对它判边界，返回的仍是用户写的那条路径：错误信息不该泄露文件真实位置。\n2. 网络抓取挡得更全。 原来的黑名单漏了地址族：IPv4 映射的 IPv6、NAT64 写法、保留段，都能换个写法摸到同一个内网地址。现在一律拒绝，而且校验通过的地址就是真正连接的地址，第二次 DNS 应答无法把请求转走。\n3. 畸形请求回 400，不是 500。 共享端点收到无法解析的请求体时返回了服务器错误——一个客户端 bug 就变成一屏失败日志。\n4. 访客碰不到磁盘。 接入别人机器的会话，在工具与文件端点上直接拒绝：宿主提供的是算力，不是存储。\n5. 错误 key 不能再清零自己的封禁计数。 某些路径上重复使用无效 key 会重置计数；现在计数只往前累加，直到时间窗过期。\n6. 重命名是全有或全无。 跨文件重命名里有一处落不下去，整个操作一个字节都不写，并说明是哪个文件拒绝——而不是留下半改完的代码树。\n7. 补丁保留文件原本的换行。 给 CRLF 文件打补丁原来可能留下混合换行，一次编辑在别人 review 里变成整文件 diff。\n8. 推理等级控件重做。 按住时旋钮跟着指针走，松手缓落到档位——既不是不理你的滑条，也不是点一下就飞过去。档位标签和被选档位出自同一份列表，读到哪一档就落在哪一档，标签正好压在旋钮能停的位置下面。能量层、扫光、星尘在每个非最低档都在动；即使应用开了「减少动态效果」，这个控件也保留自己的动效——一个没有任何反馈的死滑条，比它想规避的那点运动更糟。\n9. 删对话是一个按钮。 历史页每行有垃圾桶（悬停变红），侧栏每行悬停时出现一个，右键菜单仍然保留。删除后仍保留几秒的撤销。\n10. 历史时间不再说谎。 只是打开一条旧对话，不会把它标成「刚刚」；时间只在对话本身发生变化时才走。\n11. 两套主题重画。 极光青是纯黑加一个冷青主色，按两色主题该有的方式构建：主色进入边框、色块和选中行，而不是只挂在文字和按钮上。茶花白改成柔奶白——暖奶油底、暖描边、暖白卡片，浅色主题不再像一张空文档。\n12. 行为门禁覆盖 304 条 JavaScript 测试、18 条 Python 测试、九套主题 279 对颜色的对比度检查、工具暴露检查和四个浏览器探针。",
+  "start": "2026/11/29",
+  "end": "2026/11/29",
+  "count": 12
+ },
+ {
+  "version": "1.5.2",
+  "name": "1.5.2 版本更新：会话生命周期与共享边界加固",
+  "status": "已完成",
+  "priority": "P1",
+  "description": "1. 新对话真的是空的。 按钮只换了会话 id，上一轮对话还留在屏幕上并被存成第二个会话，下一条消息还带着用户没选过的上下文。\n2. 撤销恢复的是被删掉的那条对话。 删除当前会话时 id 被换掉，撤销只还原消息，下一次自动保存就多出一条。\n3. 窗口标题跟着对话走。 名字写进了存储却没进窗口，新聊天会一直显示 \"New chat\" 直到刷新。\n4. 历史时间按内容变化。 原来比的是消息条数，重新生成回复、删掉一轮都改了内容却不动时间。\n5. 草稿不等于对话。 发不出去的消息原来会在历史里留一条空记录；现在只有真实消息或已有会话才会落盘。\n6. 首屏有主题了。 React 挂载前的引导脚本还写着已退役的深色主题，全新深色启动和从 1.5.0 升级在挂载前没有颜色变量。\n7. 快捷键落到表上写的地方。 Ctrl+4 去了终端、Ctrl+5 去了任务，而表上承诺的网关监控页存在却没有任何入口。现在表和侧栏一致，监控页也有了入口。\n8. 共享三步真的生效。 \"设置共享密码\"在强度不足时显示未完成，但 Start sharing 只要求非空，一个字符的密码就能把机器放到网络上。按钮现在要求与清单一致，并说明缺哪一步；网关保存时也拒绝少于十个字符。\n9. 侧栏删除是真按钮，淡出状态下也能用 Tab 聚焦。\n10. 历史右键菜单可以关掉：Esc、滚轮、失焦、缩放；也不会再开在屏幕外。\n11. 终端头部显示本地时间，不再是看起来像时钟坏了的 ISO/UTC 串。\n12. 没有模型在应答时不宣称推理档位，发送按钮禁用并说明原因。\n13. 折叠不再让用量倒退。 折叠卡记录它替换掉的轮次，统计时加回来；重复折叠不会重复计算。\n14. 折叠卡不再改变组件的 Hook 数量。 早退在 useState 之前，复用的实例会抛错；现在先声明 Hook。\n15. 慢盘上工具超时真的会触发。 fs.read、repo.search 原来是同步读，钉住事件循环；现在异步，搜索在文件之间让出。\n16. POSIX 上超时也能杀死进程树。 shell.run、test.run 原来没有进程组。\n17. tar 解包会解析目标目录。 原来只做字符串前缀判断，目标里预置的链接能把写入带到外面。\n18. 终端重附着不会抢走会话。 异步链可能在新会话开始后返回并覆盖它；现在用代次号取消，且只有屏幕上的会话能清空面板。\n19. 316 条 JavaScript 测试、22 条 Python 测试、typecheck、设计令牌、九套主题 279/279 对比度、56 个工具、6 个浏览器探针、9 个侧栏页面。\n20. 数据层回归与键盘路径都在运行中的构建里验过，不只靠单元测试。\n21. CI 现在对每次 push 与 PR 在 Windows 上跑完整门禁。",
+  "start": "2026/11/30",
+  "end": "2026/11/30",
+  "count": 21
+ }
+]
