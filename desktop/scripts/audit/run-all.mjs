@@ -56,6 +56,8 @@ const ASSERTING = [
   "web-fetch-spill-probe.mjs",
   "web-html-probe.mjs",
   "project-instructions-probe.mjs",
+  "target-probe.mjs",
+  "schedule-tool-probe.mjs",
 ];
 
 /** Probes that run under plain node and finish in about a second: cheap enough for the gate. */
