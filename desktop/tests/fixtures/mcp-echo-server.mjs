@@ -1,0 +1,54 @@
+#!/usr/bin/env node
+/**
+ * A tiny MCP server over stdio, for tests and the audit probe.
+ *
+ * Speaks just enough of the protocol to be a real peer: initialize, tools/list and
+ * tools/call, with one tool that echoes its argument and one that reports a failure.
+ */
+import { createInterface } from "node:readline";
+
+const send = (message) => process.stdout.write(JSON.stringify(message) + "\n");
+
+const TOOLS = [
+  {
+    name: "echo",
+    description: "Echo the text argument back.",
+    inputSchema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
+  },
+  {
+    name: "fail",
+    description: "Always report an error.",
+    inputSchema: { type: "object", properties: {} },
+  },
+];
+
+createInterface({ input: process.stdin }).on("line", (line) => {
+  let message;
+  try { message = JSON.parse(line); } catch { return; }
+  if (!message || typeof message.method !== "string") return;
+
+  if (message.method === "initialize") {
+    send({ jsonrpc: "2.0", id: message.id, result: { protocolVersion: "2024-11-05", capabilities: { tools: {} }, serverInfo: { name: "echo-fixture", version: "0.0.1" } } });
+    return;
+  }
+  if (message.method === "notifications/initialized") return;
+  if (message.method === "tools/list") {
+    send({ jsonrpc: "2.0", id: message.id, result: { tools: TOOLS } });
+    return;
+  }
+  if (message.method === "tools/call") {
+    const name = message.params && message.params.name;
+    const args = (message.params && message.params.arguments) || {};
+    if (name === "echo") {
+      send({ jsonrpc: "2.0", id: message.id, result: { content: [{ type: "text", text: String(args.text ?? "") }] } });
+      return;
+    }
+    if (name === "fail") {
+      send({ jsonrpc: "2.0", id: message.id, result: { content: [{ type: "text", text: "boom" }], isError: true } });
+      return;
+    }
+    send({ jsonrpc: "2.0", id: message.id, error: { code: -32601, message: "no such tool: " + String(name) } });
+    return;
+  }
+  send({ jsonrpc: "2.0", id: message.id, error: { code: -32601, message: "no such method: " + message.method } });
+});

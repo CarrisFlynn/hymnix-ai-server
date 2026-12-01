@@ -33,6 +33,7 @@ import {AutomationCenter} from "./automation";
 import {setScheduleBridge} from "./agent-tools";
 import {scanSkills, readSkill} from "./skills";
 import {fitImageSize} from "./image-fit.ts";
+import {closeMcpConnections, connectMcp} from "./mcp.ts";
 import {outlineFile, findDefinition, findReferences} from "./code-nav";
 import type {AdminClientsResponse,AdminErrorRecord,AdminHistoryQuery,AdminHistoryResponse,AdminStatus,ChatDelta,GatewayHealth,GatewayMessage,GatewayModelsResponse,OllamaControlResult} from "../shared/protocol";
 
@@ -1885,8 +1886,12 @@ app.whenReady().then(async()=>{if (!hasInstanceLock) return; const bootT0=Date.n
   try {
     configureAgentCli(app.isPackaged ? join(process.resourcesPath, "cli", "agent-cli.mjs") : join(app.getAppPath(), "cli", "agent-cli.mjs"));
     bootLog("agent CLI registered");
-  } catch (error) { bootLog("agent CLI path failed: " + String(error)); }Menu.setApplicationMenu(null);protocol.handle("app",(request)=>{ const url=new URL(request.url); const relativePath=decodeURIComponent(url.pathname).replace(/^\/+/, "")||"index.html"; const target=join(rendererRoot,relativePath); const relCheck=relative(rendererRoot,target); if(!relCheck||relCheck.startsWith(".."+sep)||relCheck===".."||isAbsolute(relCheck)) return new Response("Forbidden",{status:403}); return net.fetch(pathToFileURL(target).toString()); });session.defaultSession.webRequest.onHeadersReceived((details,callback)=>callback({responseHeaders:{...details.responseHeaders,"Content-Security-Policy":["default-src 'self'; connect-src 'self' http://127.0.0.1:* http://localhost:*; img-src 'self' data:; font-src 'self'; media-src 'none'; object-src 'none'; frame-src 'none'; worker-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'"]}}));bootLog("pre-window t=" + (Date.now()-bootT0)); createWindow(); bootLog("window created t=" + (Date.now()-bootT0)); publishWorkspaceToTools(); configureToolOutputDir(join(app.getPath("userData"),"tool-output"));
+  } catch (error) { bootLog("agent CLI path failed: " + String(error)); }Menu.setApplicationMenu(null);protocol.handle("app",(request)=>{ const url=new URL(request.url); const relativePath=decodeURIComponent(url.pathname).replace(/^\/+/, "")||"index.html"; const target=join(rendererRoot,relativePath); const relCheck=relative(rendererRoot,target); if(!relCheck||relCheck.startsWith(".."+sep)||relCheck===".."||isAbsolute(relCheck)) return new Response("Forbidden",{status:403}); return net.fetch(pathToFileURL(target).toString()); });session.defaultSession.webRequest.onHeadersReceived((details,callback)=>callback({responseHeaders:{...details.responseHeaders,"Content-Security-Policy":["default-src 'self'; connect-src 'self' http://127.0.0.1:* http://localhost:*; img-src 'self' data:; font-src 'self'; media-src 'none'; object-src 'none'; frame-src 'none'; worker-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'"]}}));// MCP servers have to answer before the window asks for the tool list, otherwise
+  // the first turn cannot use them. A failure here is a log line, not a dead app.
+  try { const mcp = await connectMcp(join(app.getPath("userData"), "mcp.json")); bootLog("mcp: " + mcp.servers + " server(s), " + mcp.tools + " tool(s)" + (mcp.errors.length ? " -- " + mcp.errors.slice(0, 4).join("; ") : "")); } catch (error) { bootLog("mcp failed: " + String(error)); }
+  bootLog("pre-window t=" + (Date.now()-bootT0)); createWindow(); bootLog("window created t=" + (Date.now()-bootT0)); publishWorkspaceToTools(); configureToolOutputDir(join(app.getPath("userData"),"tool-output"));
 void gateway.start().then(() => { publishWorkspaceToGateway(); }).catch(() => undefined);app.on("activate",()=>{if(BrowserWindow.getAllWindows().length===0)createWindow();});}).catch((error)=>{console.error(error);app.quit();});
+app.on("will-quit", () => { try { closeMcpConnections(); } catch { /* already closed */ } });
 let allowQuit = false;
 let quitCleanup: Promise<void> | undefined;
 /**

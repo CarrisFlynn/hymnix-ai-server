@@ -1160,7 +1160,9 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     return row;
   }
   const toolSpecs = useMemo(() => {
-    const advertised = tools.filter((item) => ADVERTISED_TOOLS.has(item.name)).map((item) => ({ type: "function" as const, function: { name: item.name, description: item.description, parameters: item.schema } }));
+    // MCP tools are named by their server at connect time, so the fixed whitelist
+    // cannot list them; the prefix is the contract and the name is still the identity.
+    const advertised = tools.filter((item) => ADVERTISED_TOOLS.has(item.name) || item.name.startsWith("mcp__")).map((item) => ({ type: "function" as const, function: { name: item.name, description: item.description, parameters: item.schema } }));
     return [TODO_TOOL_SPEC, SUBAGENT_TOOL_SPEC, AGENT_SPAWN_SPEC, AGENT_SEND_SPEC, AGENT_LIST_SPEC, AGENT_CLOSE_SPEC, CODE_OUTLINE_SPEC, CODE_DEFINITION_SPEC, CODE_REFERENCES_SPEC, GOAL_TOOL_SPEC, GOAL_READ_SPEC, SKILL_LIST_SPEC, SKILL_LOAD_SPEC, RUN_CODE_SPEC, LSP_SPEC, READ_IMAGE_SPEC, WORKTREE_LIST_SPEC, WORKTREE_CREATE_SPEC, WORKTREE_REMOVE_SPEC, LIST_SESSION_SPEC, SESSION_SEARCH_SPEC, AGENT_WAIT_SPEC, AGENT_INTERRUPT_SPEC, AGENT_FANOUT_SPEC, ASK_USER_SPEC, PRESENT_SPEC, WEB_SEARCH_SPEC, JOB_START_SPEC, JOB_LIST_SPEC, JOB_OUTPUT_SPEC, JOB_KILL_SPEC, ...advertised];
   }, [tools]);
   useEffect(() => { toolSpecsRef.current = toolSpecs; }, [toolSpecs]);
@@ -1613,8 +1615,9 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     let response;
     try {
       // A local tool runs in this app, so the gateway's approval queue cannot see it.
-      if (DANGER_LOCAL_TOOLS.has(call.name)) {
-        const reasons = [t("Changes files or runs a command inside the workspace")];
+      if (DANGER_LOCAL_TOOLS.has(call.name) || call.name.startsWith("mcp__")) {
+        // An MCP tool runs outside this app entirely, so its card says which server.
+        const reasons = [call.name.startsWith("mcp__") ? t("Runs a tool on an MCP server") : t("Changes files or runs a command inside the workspace")];
         if (call.name === "access.request") {
           // The card must show what is being opened, and the model's own sentence is
           // the reason, not decoration: "no reason given" reads as a red flag.

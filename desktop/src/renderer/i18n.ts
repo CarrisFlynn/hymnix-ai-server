@@ -28,6 +28,7 @@ export const zh: Record<string, string> = {
   "Shared sessions only run Orbit": "共享会话只能使用 Orbit",
   "Changes files or runs a command inside the workspace": "会改动工作区里的文件，或执行一条命令",
   "Access outside the workspace": "访问工作区之外的文件夹",
+  "Runs a tool on an MCP server": "在 MCP 服务器上运行一个工具",
   "Read access": "只读访问",
   "Write access": "读写访问",
   "Terminal mode": "终端模式",
