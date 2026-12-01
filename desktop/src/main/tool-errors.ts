@@ -78,7 +78,7 @@ const HINTS: Record<string, string> = {
   not_found: "Check the path with fs.list, or create the file with fs.write.",
   access_denied: "Another program may be holding the file open.",
   disk_full: "Free some space, then retry the write.",
-  content_too_large: "Write the file in smaller pieces, or keep it under 256 KB.",
+  content_too_large: "One call carries at most 256 KB. Write the first chunk, then send the rest with append: true.",
   not_text: "fs.stat still reports its size; open it with the app that owns it, or run a tool that understands the format through shell.run.",
   fs_not_observed: "Read it with fs.read, then apply the change to the text you just read.",
   fs_stale_version: "Read the file again and apply the change to its current text; something else edited it after your read.",

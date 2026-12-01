@@ -12,7 +12,7 @@
  * the whole file with exact bytes so a large file cannot be truncated and its
  * line endings cannot be rewritten.
  */
-import { createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { StringDecoder } from "node:string_decoder";
 import { retainItems, retentionNotice } from "./retention.ts";
 import { matchesGlob, parseInclude } from "./glob-match.ts";
@@ -609,25 +609,38 @@ registerTool({
 
 registerTool({
   name: "fs.write",
-  description: "Write one UTF-8 file inside the workspace (max 256 KB), atomically. Replaces the whole file.",
-  schema: { type: "object", properties: { path: { type: "string" }, content: { type: "string" } }, required: ["path", "content"] },
+  description: "Write one UTF-8 file inside the workspace, atomically. Replaces the whole file. One call carries at most 256 KB; for a bigger file, write the first chunk and send the rest with append: true, which adds to the end instead of replacing it and reports total_bytes.",
+  schema: {
+    type: "object",
+    properties: {
+      path: { type: "string" },
+      content: { type: "string" },
+      append: { type: "boolean", description: "Add this chunk to the end of the file instead of replacing it; the file may grow past 256 KB this way" },
+    },
+    required: ["path", "content"],
+  },
   danger: true,
   handler: (args) => {
     const target = safePath(args.path);
     const content = args.content ?? args.data ?? args.text;
     if (typeof content !== "string") fail("content_required");
+    const append = args.append === true;
     const bytes = Buffer.byteLength(content, "utf8");
     if (bytes > 256 * 1024) fail("content_too_large");
     // Creating a file is fine; replacing one requires that its current bytes were read
     // and have not changed since. Without this a model can erase a file it never saw.
+    // An append is a mutation of the same file and follows the same rule: a model that
+    // never opened it cannot know what it is adding to.
     const existing = (() => { try { return statSync(target); } catch { return null; } })();
     if (existing && !existing.isFile()) fail("not_a_file");
     const verdict = checkWrite(target, existing);
     if (!verdict.ok) fail(verdict.code, verdict.hint);
     mkdirSync(resolve(target, ".."), { recursive: true });
-    writeExact(target, content);
+    if (append && existing) appendFileSync(target, content, "utf8");
+    else writeExact(target, content);
     observeVersion(target);
-    return { path: relPath(target), bytes };
+    const total = existing ? existing.size + bytes : bytes;
+    return { path: relPath(target), bytes, ...(append ? { appended: true, total_bytes: total } : {}) };
   },
 });
 
