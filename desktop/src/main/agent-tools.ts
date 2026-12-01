@@ -17,6 +17,7 @@ import { StringDecoder } from "node:string_decoder";
 import { retainItems, retentionNotice } from "./retention.ts";
 import { matchesGlob, parseInclude } from "./glob-match.ts";
 import { checkEdit, checkWrite, clearObservations, observeAbsent, observeVersion } from "./fs-observation.ts";
+import { compileLinearRegex, LinearRegexError } from "./regex-linear.ts";
 import { readFile, stat } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { tmpdir } from "node:os";
@@ -842,12 +843,27 @@ registerTool({
 
 registerTool({
   name: "repo.search",
-  description: "Find a literal string in the workspace and return file, line and the matching text. Ask for context lines to see the neighbours, and for blocks when several hits belong together. path searches one folder, include narrows it to one glob (\"*.ts\", \"src/**/*.md\"); when the answer stops at limit or the file list fills up, it says so and how much was not scanned.",
-  schema: { type: "object", properties: { q: { type: "string" }, path: { type: "string", description: "Folder to search inside, workspace-relative; default the whole workspace" }, max_files: { type: "number", description: "Stop collecting files after this many, 1-20000, default 4000" }, limit: { type: "number" }, include: { type: "string", description: "Only files whose path matches this glob, e.g. *.ts or src/**/*.md (one positive glob: no negation, no comma lists)" }, context: { type: "number", description: "Lines around each hit, 0-3, default 0" }, blocks: { type: "boolean", description: "Merge hits that sit in one neighbourhood into a single block (needs context)" } }, required: ["q"] },
+  description: "Find text in the workspace and return file, line and the matching text. q is a literal string unless regex is true; a regex is matched line by line by a linear-time engine — alternation, groups, classes, ^ $, \\b and {m,n} work, backreferences and lookaround are refused rather than risk a hang. Ask for context lines to see the neighbours, and for blocks when several hits belong together. path searches one folder, include narrows it to one glob (\"*.ts\", \"src/**/*.md\"); when the answer stops at limit or the file list fills up, it says so and how much was not scanned.",
+  schema: { type: "object", properties: { q: { type: "string" }, regex: { type: "boolean", description: "Treat q as a regular expression, matched per line: no backreferences, lookaround, named groups or \\p{...}" }, path: { type: "string", description: "Folder to search inside, workspace-relative; default the whole workspace" }, max_files: { type: "number", description: "Stop collecting files after this many, 1-20000, default 4000" }, limit: { type: "number" }, include: { type: "string", description: "Only files whose path matches this glob, e.g. *.ts or src/**/*.md (one positive glob: no negation, no comma lists)" }, context: { type: "number", description: "Lines around each hit, 0-3, default 0" }, blocks: { type: "boolean", description: "Merge hits that sit in one neighbourhood into a single block (needs context)" } }, required: ["q"] },
   danger: false,
   handler: async (args) => {
     const needle = String(args.q || "");
     if (!needle) fail("query_required");
+    // A pattern is compiled once, before any file is opened: a pattern this engine
+    // refuses is answered as a pattern problem, not as "nothing matched".
+    let matcher: ((line: string) => boolean) | null = null;
+    let regexInfo: { instructions: number; literal: boolean } | null = null;
+    if (args.regex) {
+      try {
+        const compiled = compileLinearRegex(needle);
+        matcher = (line: string) => compiled.test(line);
+        regexInfo = { instructions: compiled.instructions, literal: compiled.literal };
+      } catch (error) {
+        if (error instanceof LinearRegexError) fail(error.code, error.message);
+        throw error;
+      }
+    }
+    const lineMatches = matcher ?? ((row: string) => row.includes(needle));
     const limit = Math.min(Math.max(Number(args.limit) || 50, 1), 500);
     const context = Math.min(Math.max(Number(args.context) || 0, 0), 3);
     const merge = Boolean(args.blocks) && context > 0;
@@ -883,12 +899,15 @@ registerTool({
       let text: string;
       // Yield to the loop between files: the timeout timer has to be able to run.
       try { if ((await stat(full)).size > 1_000_000) continue; text = await readFile(full, "utf8"); } catch { continue; }
-      if (!text.includes(needle)) continue;
+      // A literal can be ruled out before the file is split into lines; a pattern
+      // cannot, because a digit class or an anchor can match text that does not
+      // contain the pattern's own characters.
+      if (!matcher && !text.includes(needle)) continue;
       const rows = text.split(/\r?\n/);
       // A file that ends with a newline has an empty last row; it is not a line.
       if (rows.length && rows[rows.length - 1] === "") rows.pop();
       const hits: number[] = [];
-      rows.forEach((row, index) => { if (row.includes(needle)) hits.push(index); });
+      rows.forEach((row, index) => { if (lineMatches(row)) hits.push(index); });
       if (!hits.length) continue;
 
       if (!merge) {
@@ -943,6 +962,7 @@ registerTool({
       candidates: candidates.length,
       filesCapped,
       truncated: stoppedEarly || filesCapped,
+      ...(regexInfo ? { regex: regexInfo } : {}),
       ...(notices.length ? { notice: notices.join(" ") } : {}),
     };
     if (merge) return { blocks: blocks.slice(0, limit), blockCount: blocks.length, context, merged: true, ...coverage };
