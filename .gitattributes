@@ -1,0 +1,13 @@
+# Keep one line ending per file in the repository so a Windows checkout and a
+# Linux checkout never show a whole-file diff for a one-line change.
+* text=auto eol=lf
+*.ps1 text eol=crlf
+*.cmd text eol=crlf
+*.bat text eol=crlf
+*.exe binary
+*.png binary
+*.jpg binary
+*.ico binary
+*.woff2 binary
+*.tar binary
+*.asar binary

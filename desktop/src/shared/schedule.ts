@@ -70,7 +70,7 @@ export function formatClock(hours: number, minutes: number): string {
 }
 
 /** Validate a rule and return it in canonical form. */
-export function normalizeRule(rule: unknown): { rule: ScheduleRule } | { error: string } {
+export function normalizeRule(rule: unknown, now: number = Date.now()): { rule: ScheduleRule } | { error: string } {
   if (!rule || typeof rule !== "object") return { error: "invalid_rule" };
   const source = rule as Record<string, unknown>;
   const kind = String(source.kind ?? "");
@@ -85,7 +85,7 @@ export function normalizeRule(rule: unknown): { rule: ScheduleRule } | { error: 
     // scheduler keeps a single code path and a restart cannot re-add the delay.
     const seconds = Math.round(Number(source.seconds));
     if (!Number.isFinite(seconds) || seconds < 60) return { error: "frequency_too_high" };
-    return { rule: { kind: "at", at: Date.now() + seconds * 1000 } };
+    return { rule: { kind: "at", at: now + seconds * 1000 } };
   }
   if (kind === "rrule") {
     const parsed = parseRrule(source.rrule);

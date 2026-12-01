@@ -37,9 +37,14 @@ function parseDtstart(value: string): number | null {
   const hour = Number(match[4]);
   const minute = Number(match[5]);
   const second = Number(match[6]);
+  // Reject a date that does not exist instead of letting Date roll it over: a
+  // DTSTART of 30 February would otherwise silently become 2 March.
+  const probe = new Date(year, month - 1, day, hour, minute, second, 0);
+  if (Number.isNaN(probe.getTime())) return null;
+  if (probe.getFullYear() !== year || probe.getMonth() !== month - 1 || probe.getDate() !== day
+    || probe.getHours() !== hour || probe.getMinutes() !== minute || probe.getSeconds() !== second) return null;
   if (match[7]) return Date.UTC(year, month - 1, day, hour, minute, second);
-  const date = new Date(year, month - 1, day, hour, minute, second, 0);
-  return Number.isNaN(date.getTime()) ? null : date.getTime();
+  return probe.getTime();
 }
 
 function numberList(source: string, min: number, max: number, allowNegative: boolean): number[] | null {
@@ -235,5 +240,7 @@ export function describeRrule(rule: Rrule): string {
   if (rule.byMonth && rule.byMonth.length) bits.push("BYMONTH=" + rule.byMonth.join(","));
   if (rule.byHour && rule.byHour.length) bits.push("BYHOUR=" + rule.byHour.join(","));
   if (rule.byMinute && rule.byMinute.length) bits.push("BYMINUTE=" + rule.byMinute.join(","));
+  if (rule.count != null) bits.push("COUNT=" + rule.count);
+  if (rule.until != null) bits.push("UNTIL=" + new Date(rule.until).toISOString().slice(0, 15).replace(/[-:T]/g, ""));
   return bits.join(";");
 }
