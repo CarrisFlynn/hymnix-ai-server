@@ -15,7 +15,7 @@ import { resolve } from "node:path";
 import { rmSync } from "node:fs";
 
 /** Tools a coding turn must be able to call. */
-const REQUIRED = ["fs.read", "fs.write", "fs.edit", "patch.apply", "shell.run", "term.start", "repo.search", "repo.glob", "repo.tree", "web.fetch", "test.run", "schedule.create", "schedule.list", "schedule.view", "schedule.edit"];
+const REQUIRED = ["fs.read", "fs.write", "fs.edit", "patch.apply", "shell.run", "term.start", "repo.search", "repo.glob", "repo.tree", "web.fetch", "test.run", "schedule.create", "schedule.list", "schedule.view", "schedule.edit", "access.request"];
 
 const cwd = resolve(process.cwd());
 const profile = resolve(process.env.TEMP || cwd, "hymnix-check-tools");

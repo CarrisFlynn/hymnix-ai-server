@@ -52,7 +52,7 @@ _TOOL_READ = {"repo.glob", "schedule.list", "schedule.view", "time.now", "calc",
 # "write" means "changes this machine", so the workspace policy allows it and the
 # approval queue decides. shell.run belongs here: refusing it under the default
 # policy would make an agent-side command unusable without full access.
-_TOOL_WRITE = {"schedule.create", "schedule.edit", "fs.write", "fs.edit", "patch.apply", "shell.run", "term.start", "term.write", "term.stop", "fs.mkdir", "fs.move", "fs.remove", "test.run", "lsp.rename"}
+_TOOL_WRITE = {"schedule.create", "schedule.edit", "fs.write", "fs.edit", "patch.apply", "shell.run", "term.start", "term.write", "term.stop", "fs.mkdir", "fs.move", "fs.remove", "test.run", "lsp.rename", "access.request"}
 
 
 def _tool_class(name):

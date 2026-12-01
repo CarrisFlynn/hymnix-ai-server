@@ -155,9 +155,9 @@ const SHORTCUT_KEY = "hymnix.shortcuts.v1";
 
 /** Read-only tools the model is allowed to call mid-turn. */
 /** Tools the main process executes itself and that change this machine. They ask first. */
-const DANGER_LOCAL_TOOLS = new Set(["fs.write", "fs.edit", "patch.apply", "fs.mkdir", "fs.move", "fs.remove", "shell.run", "term.start", "term.write", "term.stop", "test.run", "lsp.rename", "schedule.create", "schedule.edit"]);
+const DANGER_LOCAL_TOOLS = new Set(["fs.write", "fs.edit", "patch.apply", "fs.mkdir", "fs.move", "fs.remove", "shell.run", "term.start", "term.write", "term.stop", "test.run", "lsp.rename", "schedule.create", "schedule.edit", "access.request"]);
 
-const ADVERTISED_TOOLS = new Set(["time.now", "calc", "sysinfo", "fs.list", "fs.read", "fs.stat", "fs.write", "fs.edit", "patch.apply", "shell.run", "term.start", "term.write", "term.read", "term.stop", "term.list", "repo.tree", "repo.glob", "repo.search", "repo.read", "web.fetch", "test.run", "lsp.rename", "schedule.create", "schedule.list", "schedule.view", "schedule.edit"]);
+const ADVERTISED_TOOLS = new Set(["time.now", "calc", "sysinfo", "fs.list", "fs.read", "fs.stat", "fs.write", "fs.edit", "patch.apply", "shell.run", "term.start", "term.write", "term.read", "term.stop", "term.list", "repo.tree", "repo.glob", "repo.search", "repo.read", "web.fetch", "test.run", "lsp.rename", "schedule.create", "schedule.list", "schedule.view", "schedule.edit", "access.request"]);
 
 /**
  * The model's own plan channel. It is handled in this process — no IPC, no
@@ -1609,6 +1609,15 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
       // A local tool runs in this app, so the gateway's approval queue cannot see it.
       if (DANGER_LOCAL_TOOLS.has(call.name)) {
         const reasons = [t("Changes files or runs a command inside the workspace")];
+        if (call.name === "access.request") {
+          // The card must show what is being opened, and the model's own sentence is
+          // the reason, not decoration: "no reason given" reads as a red flag.
+          const mode = args.mode === "write" ? t("Write access") : t("Read access");
+          const paths = Array.isArray(args.paths) ? args.paths.map(String).slice(0, 5) : [];
+          reasons[0] = t("Access outside the workspace") + " · " + mode;
+          for (const path of paths) reasons.push(path);
+          if (typeof args.reason === "string" && args.reason.trim()) reasons.push(args.reason.trim());
+        }
         if (call.name === "test.run") {
           // The model's arguments rarely name the command, so ask what would actually run.
           const plan = await window.hymnix.testPlan({

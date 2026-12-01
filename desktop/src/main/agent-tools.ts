@@ -19,6 +19,7 @@ import { matchesGlob, parseInclude } from "./glob-match.ts";
 import { checkEdit, checkWrite, clearObservations, observeAbsent, observeVersion } from "./fs-observation.ts";
 import { compileLinearRegex, LinearRegexError } from "./regex-linear.ts";
 import { replaceLineBlock } from "./line-match.ts";
+import { clearGrants, grantAccess, grantFor, listGrants } from "./access-grants.ts";
 import { readFile, stat } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { tmpdir } from "node:os";
@@ -40,8 +41,10 @@ let sandboxRoot = "";
 /** Point every file tool at one folder. Called when the app starts and when the user picks another. */
 export function configureTools(root: string): void {
   sandboxRoot = root && existsSync(root) ? root : "";
-  // A different workspace is a different set of files; nothing here has been read.
+  // A different workspace is a different set of files; nothing here has been read,
+  // and an approval the user gave for the old workspace does not travel with it.
   clearObservations();
+  clearGrants();
 }
 
 export function toolRoot(): string {
@@ -108,14 +111,17 @@ function inside(root: string, candidate: string): boolean {
  * therefore resolved to their real location first, and the containment test runs
  * on those — the same rule the gateway has enforced since its eighth audit.
  */
-export function safePath(raw: unknown): string {
+export function safePath(raw: unknown, need: "read" | "write" = "write"): string {
   const value = typeof raw === "string" ? raw.trim() : "";
   if (!value) fail("path_required");
   const root = realLocation(resolve(toolRoot()));
   const target = isAbsolute(value) ? resolve(value) : resolve(root, value);
   const real = realLocation(target);
-  if (!inside(root, real)) fail("out_of_scope");
-  return real;
+  if (inside(root, real)) return real;
+  // Outside the workspace, but the user may have approved that folder for this
+  // session (access.request). A read grant never satisfies a write.
+  if (grantFor(real, need)) return real;
+  fail("out_of_scope");
 }
 
 export function relPath(absolute: string): string {
@@ -186,7 +192,7 @@ export function safeReadPath(raw: unknown): string {
     const real = realLocation(resolve(value));
     if (inside(realLocation(toolOutputRoot()), real)) return real;
   }
-  return safePath(raw);
+  return safePath(raw, "read");
 }
 
 /** How a path is named in an answer: workspace-relative inside, absolute outside. */
@@ -461,7 +467,7 @@ registerTool({
   schema: { type: "object", properties: { path: { type: "string" } } },
   danger: false,
   handler: (args) => {
-    const target = safePath(args.path ?? ".");
+    const target = safePath(args.path ?? ".", "read");
     if (!statSync(target).isDirectory()) fail("not_a_directory");
     // readdir already read the whole folder, so the count is exact: a listing that
     // silently stopped at 1,000 entries looked complete and cost a "file not found".
@@ -478,7 +484,7 @@ registerTool({
   schema: { type: "object", properties: { path: { type: "string" } }, required: ["path"] },
   danger: false,
   handler: (args) => {
-    const target = safePath(args.path);
+    const target = safePath(args.path, "read");
     const info = statSync(target);
     return { path: relPath(target), isDir: info.isDirectory(), bytes: info.size, mtime: Math.round(info.mtimeMs) };
   },
@@ -749,6 +755,66 @@ registerTool({
   },
 });
 
+/**
+ * The one tool that can widen the session: it records nothing by itself. The
+ * renderer asks the user first (it is a danger tool), and only an approved call
+ * reaches this handler, which is why a denial leaves the workspace untouched.
+ */
+registerTool({
+  name: "access.request",
+  description: "Ask the user to open one folder outside the workspace to this session, for reading or for reading and writing. Pass absolute folders, the mode you need and a one-sentence reason; the request goes through the normal approval card, and a denial leaves everything as it was. Ask for the narrowest folder the task needs, and only after a path tool has said out_of_scope.",
+  schema: {
+    type: "object",
+    properties: {
+      paths: { type: "array", items: { type: "string" }, description: "Absolute folders, 1-5 per call" },
+      mode: { type: "string", enum: ["read", "write"], description: "Default read; write also allows reading" },
+      reason: { type: "string", description: "One sentence the user will read: what needs this folder and why" },
+    },
+    required: ["paths", "reason"],
+  },
+  danger: true,
+  handler: (args) => {
+    const mode = args.mode === "write" ? "write" : "read";
+    const reason = String(args.reason || "").trim();
+    if (!reason) fail("access_reason_required");
+    const wanted = Array.isArray(args.paths) ? args.paths : [];
+    if (!wanted.length) fail("access_paths_required");
+    if (wanted.length > 5) fail("access_paths_limit");
+    const root = realLocation(resolve(toolRoot()));
+    // Validate every path before recording any: the user approved one request, and
+    // half of it landing because the second path was a file would be a surprise.
+    const targets: string[] = [];
+    const insideWorkspace: string[] = [];
+    for (const raw of wanted) {
+      const value = typeof raw === "string" ? raw.trim() : "";
+      if (!value) fail("access_path_required");
+      if (!isAbsolute(value)) fail("access_path_absolute", value + " is relative; access.request needs absolute folders.");
+      const real = realLocation(resolve(value));
+      const info = statSync(real, { throwIfNoEntry: false });
+      if (!info) fail("not_found", value);
+      if (!info.isDirectory()) fail("not_a_directory", value);
+      if (inside(root, real)) { insideWorkspace.push(real); continue; }
+      targets.push(real);
+    }
+    const granted: Array<{ path: string; mode: string; reason: string }> = [];
+    const already: Array<{ path: string; mode: string }> = [];
+    for (const target of targets) {
+      const existing = grantFor(target, mode);
+      if (existing) { already.push({ path: target, mode: existing.mode }); continue; }
+      granted.push({ ...grantAccess(target, mode), reason });
+    }
+    return {
+      granted,
+      already,
+      inside: insideWorkspace,
+      grants: listGrants(),
+      ...(granted.length || already.length || insideWorkspace.length
+        ? {}
+        : { note: "No path was recorded; add at least one absolute folder." }),
+    };
+  },
+});
+
 /** Walk the workspace once, skipping heavy folders. */
 const WALK_SKIP = new Set(["node_modules", ".git", "dist", "release"]);
 
@@ -816,7 +882,7 @@ registerTool({
     if (pattern.startsWith("!")) fail("pattern_negated");
     if (pattern.includes(",")) fail("pattern_list");
     const limit = Math.min(Math.max(Number(args.limit) || GLOB_LIMIT, 1), GLOB_MAX);
-    const from = safePath(args.path ?? ".");
+    const from = safePath(args.path ?? ".", "read");
     if (!statSync(from).isDirectory()) fail("not_a_directory");
     const files: string[] = [];
     // One path past the cap is enough to know the walk itself was cut short; a list
@@ -890,7 +956,7 @@ registerTool({
     const pattern = include && "pattern" in include ? include.pattern : "";
     const results: Array<{ rel: string; line: number; text: string; before?: string[]; after?: string[] }> = [];
     const blocks: Array<{ rel: string; startLine: number; endLine: number; lines: Array<{ line: number; text: string; hit: boolean }> }> = [];
-    const from = safePath(args.path ?? ".");
+    const from = safePath(args.path ?? ".", "read");
     if (!statSync(from).isDirectory()) fail("not_a_directory");
     const maxFiles = Math.min(Math.max(Number(args.max_files) || SEARCH_FILE_CAP, 1), SEARCH_FILE_MAX);
     const files: string[] = [];
@@ -994,7 +1060,7 @@ registerTool({
   schema: { type: "object", properties: { path: { type: "string" } }, required: ["path"] },
   danger: false,
   handler: (args) => {
-    const target = safePath(args.path);
+    const target = safePath(args.path, "read");
     const info = statSync(target);
     if (!info.isFile()) fail("not_a_file");
     observeVersion(target, info);

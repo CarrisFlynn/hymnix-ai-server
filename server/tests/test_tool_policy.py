@@ -26,6 +26,16 @@ class ToolClassification(unittest.TestCase):
         self.assertFalse(allowed)
         self.assertEqual(reason, "read_only")
 
+    def test_access_request_is_a_write_not_an_exec(self):
+        # It changes what this session may reach, and the desktop asks the user
+        # before the call is made; the gateway only has to let it reach that card.
+        self.assertEqual(_tool_class("access.request"), "write")
+        allowed, reason = _tool_policy_allows("workspace", "access.request")
+        self.assertTrue(allowed, reason)
+        allowed, reason = _tool_policy_allows("read", "access.request")
+        self.assertFalse(allowed)
+        self.assertEqual(reason, "read_only")
+
     def test_an_unknown_tool_is_still_exec(self):
         self.assertEqual(_tool_class("something.unheard.of"), "exec")
         allowed, reason = _tool_policy_allows("workspace", "something.unheard.of")

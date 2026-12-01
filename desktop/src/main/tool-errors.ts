@@ -42,6 +42,11 @@ const MESSAGES: Record<string, string> = {
   too_many_sessions: "Too many terminal sessions are open; close one first.",
   no_test_script: "This project has no test script to run.",
   query_required: "A search query is required.",
+  access_reason_required: "access.request needs a reason the user can read.",
+  access_paths_required: "access.request needs at least one folder.",
+  access_paths_limit: "access.request accepts at most 5 folders in one call.",
+  access_path_required: "One of the paths is empty.",
+  access_path_absolute: "access.request needs absolute folder paths.",
   invalid_url: "That URL is not an absolute http or https URL.",
   host_not_allowed: "That host is not on this deployment\u2019s allow list.",
   private_destination: "That address is on a private network, so the fetch was refused.",
@@ -64,7 +69,9 @@ const MESSAGES: Record<string, string> = {
 };
 
 const HINTS: Record<string, string> = {
-  out_of_scope: "Paths are relative to the workspace root; to work elsewhere, open that folder as the workspace.",
+  out_of_scope: "Paths are relative to the workspace root. If the task really needs another folder, call access.request with its absolute path and a reason; the user decides.",
+  access_path_absolute: "A folder outside the workspace has no meaning relative to it; pass the full path, such as C:\\Projects\\Other.",
+  access_reason_required: "Say what needs the folder and why, in one sentence.",
   not_found: "Check the path with fs.list, or create the file with fs.write.",
   access_denied: "Another program may be holding the file open.",
   disk_full: "Free some space, then retry the write.",
