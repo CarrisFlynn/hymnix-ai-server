@@ -217,6 +217,10 @@ const GLOB_SCAN_CAP = 20000;
 
 const SEARCH_FILE_CAP = 4000;
 const SEARCH_FILE_MAX = 20000;
+/** Biggest file one search reads. Larger files are counted and reported, never skipped in silence. */
+const SEARCH_MAX_BYTES = 1_000_000;
+/** Bytes inspected for a NUL before a file is treated as binary (ripgrep's rule too). */
+const SEARCH_BINARY_SNIFF = 8192;
 
 /**
  * Lines [start, start + count) of a file, found by streaming it instead of loading it.
@@ -996,6 +1000,10 @@ registerTool({
     // "there is nothing else" (the same mistake the capped listings made).
     let scanned = 0;
     let stoppedEarly = false;
+    // What this search could not read. A skipped file is not a file without a match:
+    // ripgrep reads a 2 MB log and finds the line, and our old loop dropped it without
+    // a word, so "not found" could mean "never opened".
+    const skipped = { large: 0, binary: 0, unreadable: 0 };
     for (const rel of candidates) {
       if (rel.endsWith("/")) continue;
       // Only the mode that is actually collecting decides when there is enough: asking
@@ -1003,11 +1011,18 @@ registerTool({
       // of the tree and could never admit it had stopped early.
       const enough = merge ? blocks.length >= limit : results.length >= limit;
       if (enough) { stoppedEarly = true; break; }
-      scanned += 1;
       const full = join(resolve(toolRoot()), rel);
-      let text: string;
       // Yield to the loop between files: the timeout timer has to be able to run.
-      try { if ((await stat(full)).size > 1_000_000) continue; text = await readFile(full, "utf8"); } catch { continue; }
+      const info = await stat(full).catch(() => null);
+      if (!info) { skipped.unreadable += 1; continue; }
+      if (info.size > SEARCH_MAX_BYTES) { skipped.large += 1; continue; }
+      let buffer: Buffer;
+      try { buffer = await readFile(full); } catch { skipped.unreadable += 1; continue; }
+      // A NUL in the head means binary: matching it as UTF-8 produces garbage rows,
+      // and ripgrep does not report those matches either.
+      if (buffer.subarray(0, SEARCH_BINARY_SNIFF).includes(0)) { skipped.binary += 1; continue; }
+      scanned += 1;
+      const text = buffer.toString("utf8");
       // A literal can be ruled out before the file is split into lines; a pattern
       // cannot, because a digit class or an anchor can match text that does not
       // contain the pattern's own characters.
@@ -1065,12 +1080,16 @@ registerTool({
     const notices: string[] = [];
     if (filesCapped) notices.push("The file list stopped at " + maxFiles + " paths under " + relPath(from) + ", so anything beyond it was never searched; narrow path, or raise max_files.");
     if (stoppedEarly) notices.push("The scan stopped after " + scanned + " of " + candidates.length + " matching files once " + limit + (limit === 1 ? " hit was" : " hits were") + " found, so more may exist. Narrow the query (a longer literal or a narrower include) or raise limit.");
+    if (skipped.large) notices.push(skipped.large + " file" + (skipped.large === 1 ? " is" : "s are") + " larger than " + Math.round(SEARCH_MAX_BYTES / 1_000_000) + " MB and " + (skipped.large === 1 ? "was" : "were") + " not searched; open one with fs.read, or narrow path/include.");
+    if (skipped.binary) notices.push(skipped.binary + " binary file" + (skipped.binary === 1 ? " was" : "s were") + " not searched (the file contains NUL bytes, so it is not text).");
+    if (skipped.unreadable) notices.push(skipped.unreadable + " file" + (skipped.unreadable === 1 ? " could" : "s could") + " not be read.");
     const coverage = {
       from: relPath(from),
       scanned,
       candidates: candidates.length,
       filesCapped,
-      truncated: stoppedEarly || filesCapped,
+      skipped,
+      truncated: stoppedEarly || filesCapped || skipped.large > 0 || skipped.unreadable > 0,
       ...(regexInfo ? { regex: regexInfo } : {}),
       ...(notices.length ? { notice: notices.join(" ") } : {}),
     };
