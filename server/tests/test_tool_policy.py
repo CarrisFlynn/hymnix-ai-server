@@ -36,6 +36,16 @@ class ToolClassification(unittest.TestCase):
         self.assertFalse(allowed)
         self.assertEqual(reason, "read_only")
 
+    def test_mcp_reload_is_a_write_not_an_exec(self):
+        # Reloading spawns the servers named in mcp.json; it is a machine change, so
+        # the workspace policy lets it through and the read policy still refuses it.
+        self.assertEqual(_tool_class("mcp.reload"), "write")
+        allowed, reason = _tool_policy_allows("workspace", "mcp.reload")
+        self.assertTrue(allowed, reason)
+        allowed, reason = _tool_policy_allows("read", "mcp.reload")
+        self.assertFalse(allowed)
+        self.assertEqual(reason, "read_only")
+
     def test_an_unknown_tool_is_still_exec(self):
         self.assertEqual(_tool_class("something.unheard.of"), "exec")
         allowed, reason = _tool_policy_allows("workspace", "something.unheard.of")

@@ -357,6 +357,15 @@ export function numberLines(text: string): string {
 
 export function registerTool(def: ToolDef): void { REGISTRY.set(def.name, def); }
 
+/** Remove every tool whose name starts with the prefix; returns how many went away. */
+export function unregisterTools(prefix: string): number {
+  let removed = 0;
+  for (const name of [...REGISTRY.keys()]) {
+    if (name.startsWith(prefix)) { REGISTRY.delete(name); removed += 1; }
+  }
+  return removed;
+}
+
 /**
  * The schedule service, injected by main once the automation center exists.
  *

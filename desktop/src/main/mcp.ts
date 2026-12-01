@@ -22,7 +22,7 @@
  */
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { registerTool, writeToolLog } from "./agent-tools.ts";
+import { fail, registerTool, unregisterTools, writeToolLog } from "./agent-tools.ts";
 
 export type McpServerConfig = {
   id: string;
@@ -254,9 +254,12 @@ export function mcpToolName(serverId: string, toolName: string): string {
 }
 
 const connections: McpConnection[] = [];
+/** The file the running servers came from, so a reload knows what to re-read. */
+let activeConfig = "";
 
 /** Start every configured server and register its tools. Never throws. */
 export async function connectMcp(configPath: string): Promise<{ servers: number; tools: number; errors: string[] }> {
+  activeConfig = configPath;
   if (!existsSync(configPath)) return { servers: 0, tools: 0, errors: [] };
   let text = "";
   try { text = readFileSync(configPath, "utf8"); } catch (error) {
@@ -310,3 +313,36 @@ export async function connectMcp(configPath: string): Promise<{ servers: number;
 export function closeMcpConnections(): void {
   for (const connection of connections.splice(0)) connection.close();
 }
+
+let reloading: Promise<{ servers: number; tools: number; errors: string[] }> | null = null;
+
+/**
+ * Re-read the config file and restart every server.
+ *
+ * Adding a server used to mean restarting the app, which is a poor answer for a file
+ * the user just edited. A reload closes what is running, drops every tool it
+ * registered, and connects again; a server that is gone takes its tools with it, so a
+ * stale name cannot be called by accident.
+ */
+export function reloadMcp(configPath = activeConfig): Promise<{ servers: number; tools: number; errors: string[] }> {
+  if (reloading) return reloading;
+  if (!configPath) return Promise.resolve({ servers: 0, tools: 0, errors: ["no mcp.json was configured for this session"] });
+  reloading = (async () => {
+    closeMcpConnections();
+    unregisterTools("mcp__");
+    return connectMcp(configPath);
+  })();
+  return reloading.finally(() => { reloading = null; });
+}
+
+registerTool({
+  name: "mcp.reload",
+  description: "Re-read mcp.json and restart every MCP server, so a server the user added or changed on disk appears without restarting the app. Tools from servers that are gone disappear; the answer says how many servers and tools are live and why any failed.",
+  schema: { type: "object", properties: {} },
+  danger: false,
+  timeoutMs: 60_000,
+  handler: async () => {
+    if (!activeConfig) fail("mcp_not_configured");
+    return reloadMcp();
+  },
+});

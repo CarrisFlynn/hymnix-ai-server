@@ -27,6 +27,7 @@ const MESSAGES: Record<string, string> = {
   content_too_large: "The content is larger than the 256 KB write limit; nothing was written.",
   file_too_large: "That file is larger than this tool opens.",
   not_text: "That file is not UTF-8 text (it looks binary or uses another encoding), so nothing was returned.",
+  mcp_not_configured: "No mcp.json path was configured, so there is nothing to reload.",
   find_required: "\"find\" must be a non-empty string.",
   fs_not_observed: "That file has not been read in this session, so it was not overwritten.",
   fs_stale_version: "The file changed after you read it, so nothing was written.",

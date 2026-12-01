@@ -79,6 +79,7 @@ const ASSERTING = [
   "mcp-trust-probe.mjs",
   "shell-promote-probe.mjs",
   "tool-rounds-probe.mjs",
+  "mcp-reload-probe.mjs",
 ];
 
 /** Probes that run under plain node and finish in about a second: cheap enough for the gate. */
