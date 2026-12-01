@@ -556,6 +556,8 @@ function App() {
   const [terminalSearch, setTerminalSearch] = useState("");
   const [monitorAutoRefresh, setMonitorAutoRefresh] = useState(false);
   const [toast, setToast] = useState<{ message: string; action?: string; undo?: () => void } | null>(null);
+  /** Installed skills, offered in the slash menu next to the built-in commands. */
+  const [skillSlash, setSkillSlash] = useState<Array<{ name: string; detail: string; insert: string }>>([]);
   /** A full store is announced once, not on every keystroke that fails to save. */
   const storageWarnedRef = useRef(false);
   function warnStorageFull(): void {
@@ -2169,6 +2171,18 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
   // has to fetch them before it can offer them to a model: without this the local
   // set (files, shell, terminal, search, test.run) never reaches a coding turn.
   useEffect(() => { void loadTools(); }, []);
+  // Skills are discovered from disk at launch; the slash menu is where a user can
+  // find them without knowing an id from the catalog in the prompt.
+  useEffect(() => {
+    void window.hymnix.skills.list().then((listed) => {
+      if (!listed || listed.ok === false || !Array.isArray(listed.skills)) return;
+      setSkillSlash(listed.skills.map((skill) => ({
+        name: "/" + skill.id,
+        detail: String(skill.description || skill.name || skill.id).slice(0, 80),
+        insert: "/" + skill.id + " ",
+      })));
+    }).catch(() => undefined);
+  }, []);
 
   // Scheduled tasks live in the main process. A fire opens a new conversation
   // with the prompt and runs it when a model is ready; otherwise the prompt is
@@ -3335,7 +3349,11 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     const checkingService = source === "local" && !remoteActive() && health === null;
     const cloudUnconfigured = source === "cloud" && !cloudBase.trim();
     const slashQuery = draft.startsWith("/") && !draft.includes("\n") ? draft.split(/\s/)[0].toLowerCase() : "";
-    const slashMatches = slashQuery ? SLASH_COMMANDS.filter((item) => item.name.startsWith(slashQuery)) : [];
+    // A user who does not know a skill's id cannot invoke it: list what is installed
+    // beside the built-in commands, built-ins first and never twice.
+    const slashMatches = slashQuery
+      ? [...SLASH_COMMANDS, ...skillSlash.filter((item) => !SLASH_COMMANDS.some((builtin) => builtin.name === item.name))].filter((item) => item.name.startsWith(slashQuery))
+      : [];
     const lastAssistant = [...messages].reverse().find((item) => item.role === "assistant");
     const liveRate = chatBusy && transport.current.startedAt && lastAssistant?.content
       ? estimateTokens(lastAssistant.content) / Math.max(0.4, (Date.now() - transport.current.startedAt) / 1000)
