@@ -923,6 +923,8 @@ registerTool({
 const WALK_SKIP = new Set(["node_modules", ".git", "dist", "release"]);
 /** The one folder no search reads, even when the caller asks for everything. */
 const VCS_SKIP = new Set([".git"]);
+/** How deep a search descends. A fixed 8 used to hide anything deeper without a word. */
+const SEARCH_MAX_DEPTH = 24;
 
 /**
  * The heavy folders this walk left out because they exist under the search root.
@@ -947,7 +949,7 @@ function skippedFolders(root: string, skip: Set<string>): string[] {
  * of guessing. Without one it stops the moment the list is full, which is what a
  * search wants — it pays per entry it keeps, not per entry that exists.
  */
-function walk(root: string, depth: number, out: string[], limit = 2000, tally?: { seen: number; cap: number }, skip: Set<string> = WALK_SKIP): void {
+function walk(root: string, depth: number, out: string[], limit = 2000, tally?: { seen: number; cap: number }, skip: Set<string> = WALK_SKIP, depthStop?: { count: number }): void {
   if (depth < 0) return;
   if (out.length >= limit && (!tally || tally.seen >= tally.cap)) return;
   let entries;
@@ -961,7 +963,11 @@ function walk(root: string, depth: number, out: string[], limit = 2000, tally?: 
     }
     const full = join(root, entry.name);
     if (out.length < limit) out.push(relPath(full) + (entry.isDirectory() ? "/" : ""));
-    if (entry.isDirectory()) walk(full, depth - 1, out, limit, tally, skip);
+    if (!entry.isDirectory()) continue;
+    // A folder at the last allowed level is counted, not silently dropped: the answer
+    // can then say that something was too deep to look at.
+    if (depth === 0) { if (depthStop) depthStop.count += 1; continue; }
+    walk(full, depth - 1, out, limit, tally, skip, depthStop);
   }
 }
 
@@ -1008,11 +1014,12 @@ registerTool({
     if (!statSync(from).isDirectory()) fail("not_a_directory");
     const skip = args.all_files ? VCS_SKIP : WALK_SKIP;
     const hidden = skippedFolders(from, skip);
+    const deep = { count: 0 };
     const files: string[] = [];
     // One path past the cap is enough to know the walk itself was cut short; a list
     // that merely happens to end at the cap is otherwise indistinguishable from a
     // complete one, which is how "no such file" gets asserted about a file that exists.
-    walk(from, 8, files, GLOB_SCAN_CAP + 1, undefined, skip);
+    walk(from, SEARCH_MAX_DEPTH, files, GLOB_SCAN_CAP + 1, undefined, skip, deep);
     const filesCapped = files.length > GLOB_SCAN_CAP;
     const scanned = filesCapped ? files.slice(0, GLOB_SCAN_CAP) : files;
     const root = resolve(toolRoot());
@@ -1036,6 +1043,7 @@ registerTool({
     if (notice) notes.push(notice);
     if (filesCapped) notes.push("The walk stopped after " + GLOB_SCAN_CAP + " paths, so matches beyond it were not seen; search a sub-path to go deeper.");
     if (hidden.length) notes.push(hidden.join(", ") + " " + (hidden.length === 1 ? "was" : "were") + " not searched; pass all_files: true to include " + (hidden.length === 1 ? "it" : "them") + " (.git is never read).");
+    if (deep.count) notes.push(deep.count + " folder" + (deep.count === 1 ? " is" : "s are") + " deeper than " + SEARCH_MAX_DEPTH + " levels and " + (deep.count === 1 ? "was" : "were") + " not searched; search that sub-path directly.");
     return {
       pattern,
       path: relPath(from),
@@ -1043,6 +1051,7 @@ registerTool({
       count: kept.length,
       total: rows.length,
       ...(hidden.length ? { skipped_dirs: hidden } : {}),
+      ...(deep.count ? { depth_limited: deep.count } : {}),
       truncated: retention.omitted > 0 || filesCapped,
       omitted: retention.omitted,
       exact: retention.exact && !filesCapped,
@@ -1087,8 +1096,9 @@ registerTool({
     const maxFiles = Math.min(Math.max(Number(args.max_files) || SEARCH_FILE_CAP, 1), SEARCH_FILE_MAX);
     const skip = args.all_files ? VCS_SKIP : WALK_SKIP;
     const hidden = skippedFolders(from, skip);
+    const deep = { count: 0 };
     const files: string[] = [];
-    walk(from, 8, files, maxFiles, undefined, skip);
+    walk(from, SEARCH_MAX_DEPTH, files, maxFiles, undefined, skip, deep);
     // A list that filled up is not the whole tree: searching it and saying nothing would
     // answer "not found" about files that were never opened.
     const filesCapped = files.length >= maxFiles;
@@ -1179,6 +1189,7 @@ registerTool({
     const notices: string[] = [];
     if (filesCapped) notices.push("The file list stopped at " + maxFiles + " paths under " + relPath(from) + ", so anything beyond it was never searched; narrow path, or raise max_files.");
     if (hidden.length) notices.push(hidden.join(", ") + " " + (hidden.length === 1 ? "was" : "were") + " not searched; pass all_files: true to include " + (hidden.length === 1 ? "it" : "them") + " (.git is never read).");
+    if (deep.count) notices.push(deep.count + " folder" + (deep.count === 1 ? " is" : "s are") + " deeper than " + SEARCH_MAX_DEPTH + " levels and " + (deep.count === 1 ? "was" : "were") + " not searched; search that sub-path directly.");
     if (stoppedEarly) notices.push("The scan stopped after " + scanned + " of " + candidates.length + " matching files once " + limit + (limit === 1 ? " hit was" : " hits were") + " found, so more may exist. Narrow the query (a longer literal or a narrower include) or raise limit.");
     if (skipped.large) notices.push(skipped.large + " file" + (skipped.large === 1 ? " is" : "s are") + " larger than " + Math.round(SEARCH_MAX_BYTES / 1_000_000) + " MB and " + (skipped.large === 1 ? "was" : "were") + " not searched; open one with fs.read, or narrow path/include.");
     if (skipped.binary) notices.push(skipped.binary + " binary file" + (skipped.binary === 1 ? " was" : "s were") + " not searched (the file contains NUL bytes, so it is not text).");
@@ -1190,7 +1201,8 @@ registerTool({
       filesCapped,
       skipped,
       ...(hidden.length ? { skipped_dirs: hidden } : {}),
-      truncated: stoppedEarly || filesCapped || skipped.large > 0 || skipped.unreadable > 0,
+      ...(deep.count ? { depth_limited: deep.count } : {}),
+      truncated: stoppedEarly || filesCapped || skipped.large > 0 || skipped.unreadable > 0 || deep.count > 0,
       ...(regexInfo ? { regex: regexInfo } : {}),
       ...(notices.length ? { notice: notices.join(" ") } : {}),
     };
