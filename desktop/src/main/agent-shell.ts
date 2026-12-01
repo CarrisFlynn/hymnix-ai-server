@@ -288,7 +288,10 @@ registerTool({
 
 /* ------------------------------------------------------------------ web.fetch */
 
+/** What one answer carries inline. */
 const FETCH_LIMIT = 256 * 1024;
+/** What a single download may hold before the rest is dropped. */
+const FETCH_MAX = 2 * 1024 * 1024;
 
 /** IPv4 in the ranges that must never be reached from a tool. */
 function ipv4IsPrivate(address: string): boolean {
@@ -368,7 +371,7 @@ export function isPrivateAddress(address: string): boolean {
 }
 
 /** One request, connected to an address that was already checked. */
-function requestPinned(url: URL, address: string): Promise<{ status: number; location: string; body: Buffer }> {
+function requestPinned(url: URL, address: string): Promise<{ status: number; location: string; body: Buffer; capped: boolean }> {
   const secure = url.protocol === "https:";
   const port = url.port ? Number(url.port) : (secure ? 443 : 80);
   const hostname = url.hostname.replace(/^\[|\]$/g, "");
@@ -389,12 +392,15 @@ function requestPinned(url: URL, address: string): Promise<{ status: number; loc
     }, (response: { statusCode?: number; headers: Record<string, string | undefined>; on: Function; resume: Function }) => {
       const chunks: Buffer[] = [];
       let size = 0;
+      let capped = false;
       response.on("data", (chunk: Buffer) => {
-        if (size >= FETCH_LIMIT) return;
+        if (size >= FETCH_MAX) { capped = true; return; }
         size += chunk.length;
         chunks.push(chunk);
       });
-      response.on("end", () => settle({ status: Number(response.statusCode || 0), location: String(response.headers.location || ""), body: Buffer.concat(chunks) }));
+      // A body cut at the cap is a fact about the download, not about the answer: the
+      // caller has to know whether what it holds is the whole page.
+      response.on("end", () => settle({ status: Number(response.statusCode || 0), location: String(response.headers.location || ""), body: Buffer.concat(chunks), capped }));
     });
     request.on("timeout", () => { request.destroy(new Error("timeout")); });
     request.on("error", reject);
@@ -403,22 +409,58 @@ function requestPinned(url: URL, address: string): Promise<{ status: number; loc
 }
 
 /** Resolve, refuse private destinations, then connect to the address that was checked. */
-async function checkedRequest(url: URL): Promise<{ status: number; location: string; body: Buffer }> {
+async function checkedRequest(url: URL, trusted = false): Promise<{ status: number; location: string; body: Buffer; capped: boolean }> {
   const hostname = url.hostname.replace(/^\[|\]$/g, "");
+  // The private-destination rule is what keeps a model from reading the machine it runs
+  // on. HX_HTTP_ALLOW is an operator's explicit list of hosts, so a host named there is
+  // trusted on purpose (a dev server, a fixture): the address is still the one that was
+  // resolved and pinned, never a second lookup, and everything unnamed stays refused.
   if (isIP(hostname)) {
-    if (isPrivateAddress(hostname)) fail("private_destination");
+    if (!trusted && isPrivateAddress(hostname)) fail("private_destination");
     return await requestPinned(url, hostname);
   }
   let rows: Array<{ address: string }>;
   try { rows = await lookup(hostname, { all: true }); } catch { fail("resolve_failed"); }
   if (!rows.length) fail("resolve_failed");
-  for (const row of rows) if (isPrivateAddress(row.address)) fail("private_destination");
+  for (const row of rows) if (!trusted && isPrivateAddress(row.address)) fail("private_destination");
   return await requestPinned(url, rows[0].address);
+}
+
+/**
+ * The answer for one downloaded body: its beginning inline, the whole text on disk.
+ *
+ * A page larger than the inline budget used to come back cut with `truncated: false`,
+ * because the flag compared the body against a limit the reader had already stopped at.
+ * The complete text now lands in a tool log the way a long command's output does, so
+ * "read the rest" is a real instruction instead of a dead end.
+ */
+export function buildFetchAnswer(input: { url: string; status: number; body: Buffer; capped: boolean }): Record<string, unknown> {
+  const text = decodeConsole(input.body.subarray(0, FETCH_LIMIT));
+  const truncated = input.capped || input.body.length > FETCH_LIMIT;
+  if (!truncated) return { status: input.status, url: input.url, text, truncated: false, bytes: input.body.length };
+  const logPath = writeToolLog("web", [
+    "$ GET " + input.url,
+    "status: " + input.status,
+    "at: " + new Date().toISOString(),
+    "bytes: " + input.body.length + (input.capped ? " (download capped at " + FETCH_MAX + ")" : ""),
+    "",
+    decodeConsole(input.body),
+  ].join("\n"));
+  return {
+    status: input.status,
+    url: input.url,
+    text,
+    truncated: true,
+    bytes: input.body.length,
+    ...(input.capped ? { capped: true } : {}),
+    ...(logPath ? { log_path: logPath } : { log_unavailable: true }),
+    notice: "Only the first " + Math.round(FETCH_LIMIT / 1024) + " KB are inline; the complete text is in log_path, and fs.read can page it with start/lines.",
+  };
 }
 
 registerTool({
   name: "web.fetch",
-  description: "Fetch one http(s) URL and return its text (max 256 KB). Private and loopback destinations are refused.",
+  description: "Fetch one http(s) URL and return its text (max 256 KB inline). Private and loopback destinations are refused. A larger page keeps its beginning inline and its complete text in the returned log_path.",
   schema: { type: "object", properties: { url: { type: "string" } }, required: ["url"] },
   danger: false,
   handler: async (args) => {
@@ -428,16 +470,16 @@ registerTool({
       let parsed: URL;
       try { parsed = new URL(current); } catch { fail("invalid_url"); }
       if (parsed.protocol !== "http:" && parsed.protocol !== "https:") fail("invalid_url");
-      if (allow.length && !allow.includes(parsed.hostname.toLowerCase())) fail("host_not_allowed");
-      const response = await checkedRequest(parsed);
+      const trusted = allow.length > 0 && allow.includes(parsed.hostname.toLowerCase());
+      if (allow.length && !trusted) fail("host_not_allowed");
+      const response = await checkedRequest(parsed, trusted);
       if ([301, 302, 303, 307, 308].includes(response.status)) {
         if (!response.location) fail("redirect_invalid");
         if (hop >= 10) fail("too_many_redirects");
         current = new URL(response.location, parsed).toString();
         continue;
       }
-      const text = decodeConsole(response.body.subarray(0, FETCH_LIMIT));
-      return { status: response.status, url: parsed.toString(), text, truncated: response.body.length > FETCH_LIMIT };
+      return buildFetchAnswer({ url: parsed.toString(), status: response.status, body: response.body, capped: response.capped });
     }
     fail("too_many_redirects");
   },
