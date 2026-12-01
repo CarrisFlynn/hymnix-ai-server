@@ -743,15 +743,40 @@ registerTool({
 
 registerTool({
   name: "fs.move",
-  description: "Move or rename a file inside the workspace.",
-  schema: { type: "object", properties: { from: { type: "string" }, to: { type: "string" } }, required: ["from", "to"] },
+  description: "Move or rename a file or folder inside the workspace. Moving onto an existing file is refused unless overwrite is true, and an overwrite still requires that file to have been read and unchanged since — the same rule as fs.write, because a rename replaces the destination's bytes just as completely.",
+  schema: {
+    type: "object",
+    properties: {
+      from: { type: "string" },
+      to: { type: "string" },
+      overwrite: { type: "boolean", description: "Replace an existing destination file; requires having read it first" },
+    },
+    required: ["from", "to"],
+  },
   danger: true,
   handler: (args) => {
     const from = safePath(args.from);
     const to = safePath(args.to);
+    // Renaming a file onto itself would look like a move and change nothing.
+    if (from === to) fail("same_path");
+    const source = statSync(from);
+    const existing = (() => { try { return statSync(to); } catch { return null; } })();
+    if (existing) {
+      // A rename replaces the destination wholesale, which is exactly what the read
+      // before write rule exists to prevent: the model may never have opened the file
+      // it is about to erase.
+      if (!args.overwrite) fail("destination_exists", displayPath(to));
+      if (!existing.isFile() || !source.isFile()) fail("not_a_file", displayPath(to) + " is a folder; a folder is never replaced by a move.");
+      const verdict = checkWrite(to, existing);
+      if (!verdict.ok) fail(verdict.code, verdict.hint);
+    }
     mkdirSync(resolve(to, ".."), { recursive: true });
     renameSync(from, to);
-    return { from: relPath(from), to: relPath(to) };
+    // The old path is known to be gone, so re-creating it is deliberate; the new path
+    // is what a later write or edit will see.
+    observeAbsent(from);
+    observeVersion(to);
+    return { from: relPath(from), to: relPath(to), ...(existing ? { overwritten: true } : {}) };
   },
 });
 

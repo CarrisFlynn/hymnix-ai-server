@@ -65,6 +65,8 @@ const MESSAGES: Record<string, string> = {
   tool_not_found: "No tool with that name exists.",
   tool_timeout: "The tool did not answer in time; it may still be running in the background.",
   new_name_required: "A rename needs a new name.",
+  destination_exists: "A file already exists at the destination, so nothing was moved.",
+  same_path: "The source and destination are the same path, so nothing was moved.",
   schedule_unavailable: "The scheduler is not available in this build.",
 };
 
@@ -91,6 +93,7 @@ const HINTS: Record<string, string> = {
   include_negated: "Pass one positive glob such as \"*.ts\" or \"src/**/*.md\".",
   include_list: "Pass one glob; run the search again for the next pattern.",
   not_a_file: "Use fs.list or repo.tree to see what is at that path.",
+  destination_exists: "Read the destination with fs.read, then pass overwrite: true to replace it — or move to another name.",
   private_destination: "Only public addresses are fetched unless the host is named in HX_HTTP_ALLOW.",
   tool_not_found: "Available tools are listed in the request, or call repo.tree to inspect the workspace.",
 };
