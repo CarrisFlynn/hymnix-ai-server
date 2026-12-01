@@ -18,6 +18,7 @@ import { retainItems, retentionNotice } from "./retention.ts";
 import { matchesGlob, parseInclude } from "./glob-match.ts";
 import { checkEdit, checkWrite, clearObservations, observeAbsent, observeVersion } from "./fs-observation.ts";
 import { compileLinearRegex, LinearRegexError } from "./regex-linear.ts";
+import { replaceLineBlock } from "./line-match.ts";
 import { readFile, stat } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { tmpdir } from "node:os";
@@ -578,7 +579,7 @@ registerTool({
 
 registerTool({
   name: "fs.edit",
-  description: "Replace one exact occurrence in a file, or every occurrence with all=true. Reads and writes exact bytes, so nothing else in the file changes.",
+  description: "Replace one exact occurrence in a file, or every occurrence with all=true. Reads and writes exact bytes, so nothing else in the file changes. When the exact text is not there, whole lines are matched after ignoring trailing spaces, indentation and typographic punctuation — the answer names the pass — and those whole lines are replaced.",
   schema: {
     type: "object",
     properties: { path: { type: "string" }, find: { type: "string" }, replace: { type: "string" }, all: { type: "boolean" } },
@@ -620,7 +621,24 @@ registerTool({
       count = hits;
       break;
     }
-    if (count === 0) fail("find_not_present");
+    if (count === 0) {
+      // The bytes are not there. Before saying so, try the block of lines the model
+      // meant, ignoring what a display hides (trailing spaces, indentation, the
+      // quotes a document really uses). The match replaces whole lines, so the
+      // replacement can never land inside someone else's indentation.
+      const block = replaceLineBlock(original, find, replace, Boolean(args.all));
+      if (!block.ok) fail(block.code);
+      writeExact(target, block.text);
+      observeVersion(target);
+      return {
+        path: relPath(target),
+        replaced: block.replaced,
+        before: Buffer.byteLength(original),
+        after: Buffer.byteLength(block.text),
+        matched: "line_block",
+        pass: block.pass,
+      };
+    }
     if (count > 1 && !args.all) fail("find_not_unique");
     // Whenever the model's line endings did not match the file's, its replacement
     // must adopt the file's endings too: otherwise a CRLF file comes back mixed.
