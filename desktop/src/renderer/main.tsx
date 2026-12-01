@@ -145,7 +145,11 @@ const AGENT_CLOSE_SPEC = { type: "function", function: { name: "agent.close", de
 const CODE_OUTLINE_SPEC = { type: "function", function: { name: "code.outline", description: "List the declarations in one source file with line numbers.", parameters: { type: "object", properties: { path: { type: "string" } }, required: ["path"], additionalProperties: false } } };
 const CODE_DEFINITION_SPEC = { type: "function", function: { name: "code.definition", description: "Find where a symbol is declared in the workspace.", parameters: { type: "object", properties: { symbol: { type: "string" } }, required: ["symbol"], additionalProperties: false } } };
 const CODE_REFERENCES_SPEC = { type: "function", function: { name: "code.references", description: "Find every line that mentions a symbol.", parameters: { type: "object", properties: { symbol: { type: "string" } }, required: ["symbol"], additionalProperties: false } } };
-const TOOL_ROUND_LIMIT = 6;
+// A runaway guard, not a working budget: a real refactor can need twenty tool
+  // rounds, and the loop used to stop mid-task at six with nothing said in the chat.
+  // DSH's loop has no step ceiling of its own; it runs until the model stops or the
+  // user cancels, and so does this one for any turn a model can actually finish.
+  const TOOL_ROUND_LIMIT = 40;
 
 /** Evidence kept per conversation: enough to explain a turn, not a transcript. */
 const MAX_EVIDENCE = 80;
@@ -2657,7 +2661,10 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
         }
         if (!turn.calls.length) { settleTransport(); break; }
         if (round === TOOL_ROUND_LIMIT) {
+          // Say it in the conversation, not only in the evidence tab: the user can
+          // then answer "keep going" instead of wondering why the turn went quiet.
           recordEvidence({ kind: "tool", title: t("Tool loop stopped"), detail: tf("{count} rounds without a final answer", { count: String(round) }), status: "error", durationMs: null });
+          setMessages((current) => current.concat([{ role: "assistant", content: tf("Stopped after {count} tool rounds with no final answer. Send 'keep going' to continue from where it stopped.", { count: String(round) }), at: new Date().toISOString() }]));
           break;
         }
         wire.push({ role: "assistant", content: turn.text, tool_calls: turn.calls.map((call) => ({ id: call.id, type: "function" as const, function: { name: call.name, arguments: call.arguments } })) });

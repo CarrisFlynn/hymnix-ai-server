@@ -265,6 +265,7 @@ export const zh: Record<string, string> = {
   "evidence": "条证据",
   "{count} pending approvals": "{count} 个待审批",
   "{count} rounds without a final answer": "{count} 轮没有给出最终回答",
+  "Stopped after {count} tool rounds with no final answer. Send 'keep going' to continue from where it stopped.": "连续 {count} 轮工具调用后仍未给出最终回答。发送「继续」可以从停下的地方接着做。",
   "{count} running jobs": "{count} 个运行中的任务",
   "{count} tool calls are waiting for you": "{count} 个工具调用在等你处理",
   "{count} waiting": "{count} 个待处理",

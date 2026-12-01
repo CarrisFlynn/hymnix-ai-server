@@ -78,6 +78,7 @@ const ASSERTING = [
   "search-dirs-probe.mjs",
   "mcp-trust-probe.mjs",
   "shell-promote-probe.mjs",
+  "tool-rounds-probe.mjs",
 ];
 
 /** Probes that run under plain node and finish in about a second: cheap enough for the gate. */
