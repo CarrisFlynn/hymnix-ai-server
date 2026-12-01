@@ -62,7 +62,7 @@ export const CHANGELOG: ChangelogRelease[] = [
           {
             "label": "repo.search",
             "zh": "新增 include（单 glob）与 path（子树）过滤；文件列表触顶时返回 filesCapped 与 candidates。",
-            "en": "Narrows by include and path, reporting dropped counts."
+            "en": "Narrows by include and path; reports filesCapped and candidates when the file list hits its ceiling."
           },
           {
             "label": "time context",

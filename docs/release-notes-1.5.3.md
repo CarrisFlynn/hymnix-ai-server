@@ -23,4 +23,4 @@ A pass over the places where a tool told the model something that was not true.
 
 ### Verification
 
-- Every item above ships with a behaviour probe registered with the gate; the gate is green on this tree (typecheck, 376 JavaScript tests, 22 Python tests, design tokens, 279/279 contrast, tool advertising, browser probes, page renders).
+- Every item above ships with a behaviour probe registered with the gate; the gate is green on this tree (typecheck, 390 JavaScript tests, 22 Python tests, design tokens, 279/279 contrast, tool advertising, browser probes, page renders).

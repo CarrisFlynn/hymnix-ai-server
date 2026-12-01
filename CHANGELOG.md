@@ -1,48 +1,26 @@
 # Changelog
 
-
-A release about the parts you touch with a mouse: how much reasoning you ask for, how a conversation is deleted, and what the two themes look like when the accent colour is allowed to cover real area instead of a few labels.
-
-### Security
-
-- **Path containment now resolves links before deciding.** A workspace file that was really a junction pointing outside the workspace used to pass the containment test, because the check normalised the path without following it. Every tool now resolves the nearest existing ancestor, checks that, and still reports the path the user wrote — an error message should not leak where the file really lives.
-- **Web fetch refuses more of the machine.** The block list was address-family blind: an IPv4-mapped IPv6 address, a NAT64 form or a reserved range could reach the same private endpoint in a different notation. All of them are refused now, and the address that passed the check is the address actually connected to, so a second DNS answer cannot redirect the request.
-- **A malformed request is a 400, not a 500.** A shared endpoint handed a body it could not parse answered with a server error, which is how one client bug becomes a log full of failures.
-- **Guests stay off the disk.** A session that joins another machine's model is refused on the tool and file endpoints outright: the host provides compute, not storage.
-- **A wrong key cannot reset its own ban counter.** Repeating an invalid key used to clear the count on some paths; the counter now only moves forward until the window expires.
-- **Renames are all-or-nothing.** If one edit in a cross-file rename cannot be placed, the whole operation writes nothing and says which file refused it, instead of leaving a half-renamed tree.
-- **Patches keep the file's line endings.** A patch applied to a CRLF file could leave it mixed, which turns one edit into a whole-file diff in someone's review.
-
-### Features
-
-- **The reasoning control is rebuilt from the ground up.** The knob follows the pointer while you hold it and eases onto the level when you let go, so it is neither a slider that ignores your hand nor one that jumps on a click. The stops and their labels are generated from the same list, so the level you read is the level you land on, and the labels sit exactly under the points the knob can occupy. The energy layer, the sweep and the star field run at every level above the first, and the control keeps its own motion even when the rest of the app is set to reduce motion — a static slider with no feedback is worse than the movement it avoids.
-- **Deleting a conversation is a button.** History rows carry a trash control that turns red on hover, sidebar rows reveal one when you point at them, and the right-click menu remains for people who know it is there. Undo is still offered for a few seconds after the fact.
-- **The history timestamp tells the truth.** Opening an old conversation no longer stamps it "just now"; the time only moves when the conversation itself changes.
-- **Two themes were redrawn.** Aurora cyan is black with one cold cyan accent, and it is built the way a two-colour theme should be: the accent reaches into the borders, the tinted blocks and the selected row instead of sitting only on text and buttons. Camellia white is now a soft milk white — a warm cream ground, warm hairlines, warm white cards — which stops a light theme from reading like an empty document.
-
-### Under the hood
-
-- The behavioural gate covers 304 JavaScript tests and 18 Python tests, a contrast check of 279 colour pairs across nine themes, a tool advertising check and four browser probes.
-
-
-
 ## 1.5.3
 
 A pass over the places where a tool told the model something that was not true.
 
 ### Tools
 
-- `shell.run` keeps the tail of each stream and spills the full log to disk.
-- `fs.read` reads deep into large files window by window, and reports `totalLines` when the read reaches the end.
-- `web.fetch` no longer calls a truncated page complete: the ceiling is 2 MB, a capped body says so, and the HTML is converted to text.
-- `repo.search` narrows by `include` and `path`, and reports `filesCapped` and `candidates` when the file list hits its ceiling.
-- Workspace instruction files (AGENTS.md and the three counterparts) enter the system prompt, bounded and attributed.
+- **shell.run keeps the tail of each stream** and spills the full log to disk, so a long build is readable after the fact.
+- **fs.read reaches deep into a large file** window by window, and reports `totalLines` once the read reaches the end.
+- **web.fetch stops calling a truncated page complete.** The ceiling is 2 MB, a capped body says so, and the HTML is converted to text with its title kept.
+- **repo.search narrows by `include` and `path`**, and reports `filesCapped` and `candidates` when the file list hits its ceiling.
+- **Workspace instruction files enter the system prompt** — AGENTS.md and its three counterparts at the workspace root, bounded and attributed.
 
 ### Context
 
-- Every turn carries the local time and zone.
-- `/compact` folds on demand, idempotently.
+- Every turn carries the local time and zone instead of the model guessing the date.
+- `/compact` folds on demand and is idempotent.
 - Repeated identical tool calls are flagged once at three, five and eight repetitions.
+
+### Verification
+
+- 390 JavaScript tests, 22 Python tests, typecheck, design tokens, 279/279 contrast across nine themes, 56 tools, 8/8 fast probes, 5/5 Electron behaviour probes, nine pages.
 
 ## 1.5.2
 
@@ -77,6 +55,31 @@ A patch release. It fixes the regressions 1.5.1 shipped, the backlog the audits 
 - 316 JavaScript tests, 22 Python tests, typecheck, design tokens, 279/279 contrast across nine themes, 56 advertised tools, six browser probes, nine sidebar pages.
 - The data-layer regressions and the keyboard path were checked in a running build, not only in unit tests: New chat leaves no bubbles and no second session, delete-then-undo leaves exactly one session with its original id, the header follows the first message, and all four sharing states behave.
 - CI now runs the whole gate on Windows for every push and pull request.
+
+## 1.5.1
+
+A release about the parts you touch with a mouse: how much reasoning you ask for, how a conversation is deleted, and what the two themes look like when the accent colour is allowed to cover real area instead of a few labels.
+
+### Security
+
+- **Path containment now resolves links before deciding.** A workspace file that was really a junction pointing outside the workspace used to pass the containment test, because the check normalised the path without following it. Every tool now resolves the nearest existing ancestor, checks that, and still reports the path the user wrote — an error message should not leak where the file really lives.
+- **Web fetch refuses more of the machine.** The block list was address-family blind: an IPv4-mapped IPv6 address, a NAT64 form or a reserved range could reach the same private endpoint in a different notation. All of them are refused now, and the address that passed the check is the address actually connected to, so a second DNS answer cannot redirect the request.
+- **A malformed request is a 400, not a 500.** A shared endpoint handed a body it could not parse answered with a server error, which is how one client bug becomes a log full of failures.
+- **Guests stay off the disk.** A session that joins another machine's model is refused on the tool and file endpoints outright: the host provides compute, not storage.
+- **A wrong key cannot reset its own ban counter.** Repeating an invalid key used to clear the count on some paths; the counter now only moves forward until the window expires.
+- **Renames are all-or-nothing.** If one edit in a cross-file rename cannot be placed, the whole operation writes nothing and says which file refused it, instead of leaving a half-renamed tree.
+- **Patches keep the file's line endings.** A patch applied to a CRLF file could leave it mixed, which turns one edit into a whole-file diff in someone's review.
+
+### Features
+
+- **The reasoning control is rebuilt from the ground up.** The knob follows the pointer while you hold it and eases onto the level when you let go, so it is neither a slider that ignores your hand nor one that jumps on a click. The stops and their labels are generated from the same list, so the level you read is the level you land on, and the labels sit exactly under the points the knob can occupy. The energy layer, the sweep and the star field run at every level above the first, and the control keeps its own motion even when the rest of the app is set to reduce motion — a static slider with no feedback is worse than the movement it avoids.
+- **Deleting a conversation is a button.** History rows carry a trash control that turns red on hover, sidebar rows reveal one when you point at them, and the right-click menu remains for people who know it is there. Undo is still offered for a few seconds after the fact.
+- **The history timestamp tells the truth.** Opening an old conversation no longer stamps it "just now"; the time only moves when the conversation itself changes.
+- **Two themes were redrawn.** Aurora cyan is black with one cold cyan accent, and it is built the way a two-colour theme should be: the accent reaches into the borders, the tinted blocks and the selected row instead of sitting only on text and buttons. Camellia white is now a soft milk white — a warm cream ground, warm hairlines, warm white cards — which stops a light theme from reading like an empty document.
+
+### Under the hood
+
+- The behavioural gate covers 304 JavaScript tests and 18 Python tests, a contrast check of 279 colour pairs across nine themes, a tool advertising check and four browser probes.
 
 ## 1.5.0
 
@@ -465,44 +468,3 @@ The six capabilities the desktop shell was missing, four provider dialects behin
 
 ---
 
-# 更新日志（中文）
-
-只列用户能感知的改动；内部重构、测试脚手架和本机路径不在此列出。
-
-## 1.3.0 — 2026-11-17
-
-### 新增
-
-- 主机 / 访客一体化：同一个应用既能给朋友当模型服务端，也能连朋友的机器。
-- 共享身份：共享名称、共享密码，以及一键启动、重启、显示就绪状态的公网隧道。
-- 连接界面：地址、共享名称、连接密码；连上后模型列表和对话都跟着对方机器走。
-- 云端 API 作为第二种对话来源，可保存地址、模型和密钥（保存后密钥打码）。
-- 可下载模型清单（30+ 条）带搜索，与已安装列表分开显示。
-- 终端控制台：状态条、隧道实时日志，以及 status、models、加载、隧道控制、硬件信息、网关配置等命令。
-- 对话：Markdown 渲染、代码块复制、推理模型的思考过程折叠面板。
-- 右侧控制栏：模型选择、推理强度、对话保存/加载/导出、GPU / VRAM / AI / RAM 遥测。
-- 应用内预览（Chromium）可打开本地文件与网址，也可以改为默认浏览器打开。
-- 设置：客户端测试标志、开机启动、全屏启动、显示缩放、平滑滚动、GPU 加速、缓存位置、预览方式。
-- 指向仓库的 Star 横幅。
-
-### 改进
-
-- 窗口改为自绘标题栏，去掉原生菜单栏。
-- 网关连接从设置里独立出来，成为一级页面。
-- 历史页改为保存的对话记录，不再是网关请求日志。
-- 原来的“日志”页替换为本更新日志。
-- 切换语言时，主题名称与设置标签也会跟着切换。
-
-### 修复
-
-- 回车发送，Shift+回车换行。
-- 不再给模型注入时间戳，问“你好”就只是打招呼。
-- 没有共享密码时隧道拒绝启动，按钮状态与实际状态一致。
-- 模型服务未启动时可从界面一键启动 Ollama。
-- 状态圆点尺寸恢复正常。
-- 赞助与邮件链接可正常打开，邮箱地址点击复制。
-
-### 移除
-
-- 导航里删掉空占位页（项目、文件、工具、审批、插件）。
-- 删掉没有实际作用的设置标签条。

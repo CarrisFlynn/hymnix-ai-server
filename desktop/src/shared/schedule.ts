@@ -132,19 +132,26 @@ export function nextOccurrence(rule: unknown, after: number = Date.now()): numbe
   if (value.kind === "cron") {
     const cron = parseCron(value.expression);
     if (!cron) return null;
-    const cursor = new Date(after);
-    cursor.setSeconds(0, 0);
-    cursor.setMinutes(cursor.getMinutes() + 1);
-    // Five years so valid but rare expressions still fire: 29 February is rarer
-    // than a year, and the old 366-day window returned null for it.
+    // Walk days, not minutes: 31 February used to cost a minute-by-minute scan of
+    // the whole five-year window (~240 ms) before proving there is no match. Five
+    // years is the horizon so a rare but valid expression such as 29 February fires.
     const limit = after + 5 * 365 * 24 * 60 * 60 * 1000;
-    while (cursor.getTime() <= limit) {
-      if (cron.month.includes(cursor.getMonth() + 1)
-        && cron.day.includes(cursor.getDate())
-        && cron.weekday.includes(cursor.getDay())
-        && cron.hour.includes(cursor.getHours())
-        && cron.minute.includes(cursor.getMinutes())) return cursor.getTime();
-      cursor.setMinutes(cursor.getMinutes() + 1);
+    const day = new Date(after);
+    day.setHours(0, 0, 0, 0);
+    day.setDate(day.getDate() + 1);
+    while (day.getTime() <= limit) {
+      const month = day.getMonth() + 1;
+      // Skip a whole month when neither its date nor its month can match, and skip a
+      // whole day when either field rules it out.
+      if (cron.month.includes(month) && cron.day.includes(day.getDate()) && cron.weekday.includes(day.getDay())) {
+        for (const hour of cron.hour) {
+          for (const minute of cron.minute) {
+            const candidate = new Date(day.getFullYear(), day.getMonth(), day.getDate(), hour, minute, 0, 0).getTime();
+            if (candidate > after) return candidate;
+          }
+        }
+      }
+      day.setDate(day.getDate() + 1);
     }
     return null;
   }

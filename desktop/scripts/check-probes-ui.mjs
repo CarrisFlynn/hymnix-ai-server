@@ -19,6 +19,7 @@ const PROBES = [
   "schedule-tool-probe.mjs",
   "target-probe.mjs",
   "pin-race-probe.mjs",
+  "readonly-approval-probe.mjs",
 ];
 
 // The probes assume the desktop directory as their working directory: they resolve
@@ -33,9 +34,27 @@ function ensureDevBuild() {
       if (name.endsWith(".js") && readFileSync(resolve(dir, name), "utf8").includes("__hymnixDev")) return true;
     }
   } catch { /* no bundle yet */ }
-  console.log("probes:ui rebuilding the dev bundle (the hook is not in dist)");
-  const built = spawnSync(process.platform === "win32" ? "pnpm.cmd" : "pnpm", ["run", "build:dev"], { cwd, stdio: "ignore", shell: process.platform === "win32" });
-  return built.status === 0;
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    console.log("probes:ui rebuilding the dev bundle (attempt " + attempt + ", the hook is not in dist)");
+    // Keep the output: a silent rebuild that fails turns a green gate red with no
+    // diagnosis, which is exactly what made this step flaky.
+    const built = spawnSync(process.platform === "win32" ? "pnpm.cmd" : "pnpm", ["run", "build:dev"], {
+      cwd, encoding: "utf8", shell: process.platform === "win32", maxBuffer: 8 * 1024 * 1024,
+    });
+    if (built.status === 0) {
+      const dirAfter = resolve(cwd, "dist", "renderer", "assets");
+      try {
+        for (const name of readdirSync(dirAfter)) {
+          if (name.endsWith(".js") && readFileSync(resolve(dirAfter, name), "utf8").includes("__hymnixDev")) return true;
+        }
+      } catch { /* fall through to the retry */ }
+    } else {
+      const tail = String(built.stdout || "").trim().split("\n").slice(-4).join(" | ");
+      console.error("probes:ui build:dev failed with status " + built.status + (tail ? ": " + tail : ""));
+      if (built.stderr) console.error(String(built.stderr).trim().split("\n").slice(-4).join(" | "));
+    }
+  }
+  return false;
 }
 if (!ensureDevBuild()) { console.error("probes:ui could not build the dev bundle"); process.exit(1); }
 let failed = 0;

@@ -59,6 +59,7 @@ const ASSERTING = [
   "target-probe.mjs",
   "schedule-tool-probe.mjs",
   "pin-race-probe.mjs",
+  "readonly-approval-probe.mjs",
 ];
 
 /** Probes that run under plain node and finish in about a second: cheap enough for the gate. */
