@@ -202,6 +202,27 @@ function displayPath(target: string): string {
 
 const MAX_EDIT_BYTES = 4 * 1024 * 1024;
 const READ_LIMIT = 200 * 1024;
+/** Bytes of a file inspected for NUL before it is treated as binary. */
+const BINARY_SNIFF_BYTES = 8192;
+
+/**
+ * Decode a file as UTF-8 text, or refuse it.
+ *
+ * A lenient decode turns every invalid byte into U+FFFD, so a PNG or a GBK document
+ * comes back as prose with holes in it, and the model reasons about text that does not
+ * exist. DSH's local filesystem provider samples the first 8192 bytes for NUL and
+ * rejects anything that is not valid UTF-8 with FS_NOT_TEXT; this is the same rule for
+ * every read path here, so a read either returns the file's real text or says it is not
+ * text at all.
+ */
+function decodeTextOrFail(bytes: Buffer): string {
+  if (bytes.subarray(0, BINARY_SNIFF_BYTES).includes(0)) fail("not_text");
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    fail("not_text");
+  }
+}
 /** How many paths one tree answer shows, and how many it may be asked for. */
 const TREE_LIMIT = 2000;
 const TREE_MAX = 20000;
@@ -264,8 +285,15 @@ async function readLineWindow(path: string, start: number, count: number, budget
     return true;
   };
   const stream = createReadStream(path, { highWaterMark: 64 * 1024 });
+  let first = true;
   try {
     for await (const chunk of stream) {
+      // A range read of a binary file is still a binary file: the same head rule as
+      // a plain read, so numbered lines never come from a picture.
+      if (first) {
+        first = false;
+        if ((chunk as Buffer).subarray(0, BINARY_SNIFF_BYTES).includes(0)) fail("not_text");
+      }
       pending += decoder.write(chunk as Buffer);
       let newline = pending.indexOf("\n");
       while (newline >= 0) {
@@ -292,10 +320,7 @@ async function readLineWindow(path: string, start: number, count: number, budget
 
 function readExact(path: string): string {
   if (statSync(path).size > MAX_EDIT_BYTES) fail("file_too_large");
-  const bytes = readFileSync(path);
-  const text = bytes.toString("utf8");
-  if (text.includes("\u0000")) fail("not_utf8");
-  return text;
+  return decodeTextOrFail(readFileSync(path));
 }
 
 /** Atomic, byte-exact write: no newline translation, temp name per call. */
@@ -543,7 +568,10 @@ registerTool({
         ...(numbered ? { numbered: true } : {}),
       };
     }
-    const text = (await readFile(target)).subarray(0, READ_LIMIT).toString("utf8");
+    const raw = await readFile(target);
+    // A truncated window can end in the middle of a character, so a large file is
+    // decoded leniently — but the head still decides whether this is text at all.
+    const text = size <= READ_LIMIT ? decodeTextOrFail(raw) : (raw.subarray(0, BINARY_SNIFF_BYTES).includes(0) ? fail("not_text") : raw.subarray(0, READ_LIMIT).toString("utf8"));
     if (!wantsSlice) {
       const body = numbered ? numberLines(text) : text;
       const totalLines = countLines(text);
@@ -1118,7 +1146,9 @@ registerTool({
     if (!info.isFile()) fail("not_a_file");
     observeVersion(target, info);
     const size = info.size;
-    return { path: relPath(target), text: readFileSync(target).subarray(0, READ_LIMIT).toString("utf8"), truncated: size > READ_LIMIT, bytes: size };
+    const bytes = readFileSync(target);
+    const text = size <= READ_LIMIT ? decodeTextOrFail(bytes) : (bytes.subarray(0, BINARY_SNIFF_BYTES).includes(0) ? fail("not_text") : bytes.subarray(0, READ_LIMIT).toString("utf8"));
+    return { path: relPath(target), text, truncated: size > READ_LIMIT, bytes: size };
   },
 });
 
