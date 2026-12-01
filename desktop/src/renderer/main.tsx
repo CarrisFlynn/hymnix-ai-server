@@ -151,6 +151,16 @@ const CODE_REFERENCES_SPEC = { type: "function", function: { name: "code.referen
   // user cancels, and so does this one for any turn a model can actually finish.
   const TOOL_ROUND_LIMIT = 40;
 
+/**
+ * Tools a turn may run at the same time as its siblings.
+ *
+ * Read-only and side-effect-free, so a model that asks for four files at once waits
+ * for the slowest instead of the sum. DSH lets tools opt into concurrent scheduling
+ * ("sibling parallel-safe calls") and Codex's exec gathers them with Promise.all; a
+ * sequential loop pays the sum for calls that never had to be ordered.
+ */
+const PARALLEL_SAFE_TOOLS = new Set(["fs.read", "fs.list", "fs.stat", "repo.read", "repo.tree", "repo.glob", "repo.search", "web.fetch", "time.now", "calc", "sysinfo"]);
+
 /** Evidence kept per conversation: enough to explain a turn, not a transcript. */
 const MAX_EVIDENCE = 80;
 const MAX_APPROVAL_ARCHIVE = 60;
@@ -2668,11 +2678,18 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
           break;
         }
         wire.push({ role: "assistant", content: turn.text, tool_calls: turn.calls.map((call) => ({ id: call.id, type: "function" as const, function: { name: call.name, arguments: call.arguments } })) });
+        // Start every safe sibling before awaiting any of them: the results are still
+        // pushed in the order the model asked for, but the waiting overlaps.
+        const inflight = new Map<string, Promise<string>>();
+        if (turn.calls.length > 1 && turn.calls.every((call) => PARALLEL_SAFE_TOOLS.has(call.name))) {
+          for (const call of turn.calls) inflight.set(call.id, runToolCall(call, round + 1));
+        }
         const repeatReminders: string[] = [];
         for (const call of turn.calls) {
           if (requestRef.current !== requestId) return { ok: false, error: "cancelled" };
           setLoopState({ round: round + 1, waitingFor: "" });
-          wire.push({ role: "tool", tool_call_id: call.id, content: await runToolCall(call, round + 1) });
+          const pending = inflight.get(call.id);
+          wire.push({ role: "tool", tool_call_id: call.id, content: pending ? await pending : await runToolCall(call, round + 1) });
           // Advisory only: the call still ran, and the nudge arrives after every tool
           // result of this round so the assistant/tool sequence stays intact.
           const verdict = repeatGuard.observe(call.name, call.arguments);
