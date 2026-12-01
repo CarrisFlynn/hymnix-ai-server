@@ -15,6 +15,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { tmpdir } from "node:os";
 
 export type ToolDef = {
   name: string;
@@ -108,6 +109,78 @@ export function safePath(raw: unknown): string {
 
 export function relPath(absolute: string): string {
   return relative(resolve(toolRoot()), absolute).replaceAll(sep, "/") || ".";
+}
+
+/* ------------------------------------------------------------ tool output logs */
+
+/**
+ * Where the whole text of a tool answer is kept when the answer had to be trimmed.
+ *
+ * Deliberately outside the workspace: a 4 MB build log must not turn up in the
+ * user's git status. The app points this at its own profile folder; a test or a
+ * plain-node run falls back to the temp folder, so nothing here needs Electron.
+ */
+let toolOutputDir = "";
+
+export function configureToolOutputDir(dir: string): void {
+  toolOutputDir = typeof dir === "string" ? dir.trim() : "";
+}
+
+export function toolOutputRoot(): string {
+  return toolOutputDir || join(tmpdir(), "hymnix-tool-output");
+}
+
+/** Keep the newest few logs; a long session must not turn the profile into a landfill. */
+function pruneToolLogs(dir: string, keep: number): void {
+  try {
+    const rows = readdirSync(dir)
+      .filter((name) => name.endsWith(".log"))
+      .map((name) => {
+        const file = join(dir, name);
+        try { return { file, at: statSync(file).mtimeMs }; } catch { return { file, at: 0 }; }
+      })
+      .sort((left, right) => right.at - left.at);
+    for (const row of rows.slice(Math.max(1, keep))) { try { unlinkSync(row.file); } catch { /* in use */ } }
+  } catch { /* a log that cannot be pruned is not worth failing a finished command over */ }
+}
+
+/**
+ * Write one tool log and return its absolute path, or "" when the disk refused.
+ *
+ * Best effort on purpose: the command already ran, so its exit code must still be
+ * reported when the profile is full or read-only.
+ */
+export function writeToolLog(stem: string, text: string, keep = 40): string {
+  try {
+    const dir = toolOutputRoot();
+    mkdirSync(dir, { recursive: true });
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    const file = join(dir, stem + "-" + stamp + "-" + Math.random().toString(36).slice(2, 6) + ".log");
+    writeFileSync(file, text, "utf8");
+    pruneToolLogs(dir, keep);
+    return file;
+  } catch { return ""; }
+}
+
+/**
+ * Paths fs.read may open: the workspace, plus the one folder this app writes tool
+ * logs to. A trimmed answer is recovered by reading its log, so those files have to
+ * be readable — while every other path outside the workspace still fails as
+ * out_of_scope, which is the rule the sandbox tests hold.
+ */
+export function safeReadPath(raw: unknown): string {
+  const value = typeof raw === "string" ? raw.trim() : "";
+  if (!value) fail("path_required");
+  if (isAbsolute(value)) {
+    const real = realLocation(resolve(value));
+    if (inside(realLocation(toolOutputRoot()), real)) return real;
+  }
+  return safePath(raw);
+}
+
+/** How a path is named in an answer: workspace-relative inside, absolute outside. */
+function displayPath(target: string): string {
+  return inside(realLocation(toolRoot()), target) ? relPath(target) : target;
 }
 
 const MAX_EDIT_BYTES = 4 * 1024 * 1024;
@@ -224,7 +297,7 @@ registerTool({
   schema: { type: "object", properties: { path: { type: "string" }, numbered: { type: "boolean", description: "Prefix every line with its 1-based number" }, start: { type: "number", description: "First line to return, 1-based; omit for the whole file" }, lines: { type: "number", description: "How many lines to return from start" } }, required: ["path"] },
   danger: false,
   handler: async (args) => {
-    const target = safePath(args.path);
+    const target = safeReadPath(args.path);
     // Async on purpose: a synchronous read blocks the event loop on a slow disk or a
     // hung network share, and the tool timeout cannot fire while the loop is stuck.
     const info = await stat(target);
@@ -238,7 +311,7 @@ registerTool({
     if (!wantsSlice) {
       const body = numbered ? numberLines(text) : text;
       const totalLines = countLines(text);
-      return { path: relPath(target), text: body, truncated: size > READ_LIMIT, bytes: size, start: 1, returned: totalLines, totalLines, ...(numbered ? { numbered: true } : {}) };
+      return { path: displayPath(target), text: body, truncated: size > READ_LIMIT, bytes: size, start: 1, returned: totalLines, totalLines, ...(numbered ? { numbered: true } : {}) };
     }
     // A slice is normalised to \n and numbered by its place in the file, not by its
     // place in the answer, so a cited line number still means the same line.
@@ -250,7 +323,7 @@ registerTool({
     const body = numbered
       ? slice.map((row, index) => String(start + index).padStart(String(rows.length).length, " ") + "\t" + row).join("\n")
       : slice.join("\n");
-    return { path: relPath(target), text: body, truncated: size > READ_LIMIT, bytes: size, start, returned: slice.length, totalLines: rows.length, sliced: true, ...(numbered ? { numbered: true } : {}) };
+    return { path: displayPath(target), text: body, truncated: size > READ_LIMIT, bytes: size, start, returned: slice.length, totalLines: rows.length, sliced: true, ...(numbered ? { numbered: true } : {}) };
   },
 });
 

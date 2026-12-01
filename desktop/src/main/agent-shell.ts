@@ -11,7 +11,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
-import { fail, registerTool, relPath, safePath, toolRoot } from "./agent-tools.ts";
+import { fail, registerTool, relPath, safePath, toolRoot, writeToolLog } from "./agent-tools.ts";
 import { encodeConsoleText } from "./gbk.ts";
 
 /* ------------------------------------------------------------------ decoding */
@@ -83,7 +83,10 @@ function likelyGbkConsole(): boolean {
 
 /* ------------------------------------------------------------------ shell.run */
 
+/** What one answer carries. Enough for a stack trace, small enough to stay in the context. */
 const OUTPUT_LIMIT = 64 * 1024;
+/** What the log file may hold. Past this the log itself says how much it dropped. */
+const CAPTURE_LIMIT = 4 * 1024 * 1024;
 
 /** Kill the whole tree: a build that spawned children must not survive the timeout. */
 export function killTree(pid: number): void {
@@ -95,7 +98,7 @@ export function killTree(pid: number): void {
 
 registerTool({
   name: "shell.run",
-  description: "Run one shell command inside the workspace. A timeout kills the whole process tree so nothing keeps running in the background.",
+  description: "Run one shell command inside the workspace. A timeout kills the whole process tree so nothing keeps running in the background. Long output keeps its tail — where a build says what failed — and the complete log is written to a file whose path is returned; fs.read can open that path.",
   schema: {
     type: "object",
     properties: { command: { type: "string" }, cwd: { type: "string" }, timeout_s: { type: "number" } },
@@ -119,12 +122,21 @@ registerTool({
     const child = spawn(shellExe, shellArgs, { cwd, windowsHide: true, detached: process.platform !== "win32", windowsVerbatimArguments: process.platform === "win32", env: { ...process.env } });
     const out: Buffer[] = [];
     const err: Buffer[] = [];
-    let bytes = 0;
-    const keep = (bucket: Buffer[]) => (chunk: Buffer) => {
-      if (bytes < OUTPUT_LIMIT * 2) { bucket.push(chunk); bytes += chunk.length; }
+    // Two counters per stream: what arrived (the honest size) and what was kept for the
+    // log. Keeping everything and trimming afterwards lets one runaway command hold the
+    // whole build log in memory, so the copy stops at CAPTURE_LIMIT and the log admits it.
+    const seen = { stdout: 0, stderr: 0 };
+    const kept = { stdout: 0, stderr: 0 };
+    const keep = (bucket: Buffer[], stream: "stdout" | "stderr") => (chunk: Buffer) => {
+      seen[stream] += chunk.length;
+      if (kept[stream] >= CAPTURE_LIMIT) return;
+      const room = CAPTURE_LIMIT - kept[stream];
+      const part = chunk.length > room ? chunk.subarray(0, room) : chunk;
+      bucket.push(part);
+      kept[stream] += part.length;
     };
-    child.stdout?.on("data", keep(out));
-    child.stderr?.on("data", keep(err));
+    child.stdout?.on("data", keep(out, "stdout"));
+    child.stderr?.on("data", keep(err, "stderr"));
     let timedOut = false;
     const timer = setTimeout(() => { timedOut = true; killTree(child.pid ?? 0); }, seconds * 1000);
     let done = false;
@@ -132,14 +144,42 @@ registerTool({
       if (done) return;
       done = true;
       clearTimeout(timer);
-      const stdout = decodeConsole(Buffer.concat(out));
-      const stderr = decodeConsole(Buffer.concat(err));
+      const fullOut = decodeConsole(Buffer.concat(out));
+      const fullErr = decodeConsole(Buffer.concat(err));
+      // A long answer keeps its tail, not its head: a failing build prints the reason
+      // for the failure on the last lines, and the first 64 KB is the part that only
+      // says what it was doing. The head is not lost — it is in the log below.
+      const tail = (text: string) => (text.length > OUTPUT_LIMIT ? text.slice(text.length - OUTPUT_LIMIT) : text);
+      const stdout = tail(fullOut);
+      const stderr = tail(fullErr);
+      const cut = stdout.length !== fullOut.length || stderr.length !== fullErr.length;
+      const dropped = (seen.stdout - kept.stdout) + (seen.stderr - kept.stderr);
+      // The log is written only when the answer was trimmed: a short command should not
+      // leave a file behind for every call.
+      const logPath = cut ? writeToolLog("shell", [
+        "$ " + command,
+        "cwd: " + relPath(cwd),
+        "exit: " + String(code) + (timedOut ? " (timed out after " + seconds + "s)" : ""),
+        "at: " + new Date().toISOString(),
+        "",
+        "--- stdout (" + seen.stdout + " bytes) ---",
+        fullOut,
+        "--- stderr (" + seen.stderr + " bytes) ---",
+        fullErr,
+        ...(dropped > 0 ? ["[log capped at " + CAPTURE_LIMIT + " bytes per stream; " + dropped + " bytes were not stored]"] : []),
+      ].join("\n")) : "";
       settle({
         exit_code: code,
         timed_out: timedOut,
-        stdout: stdout.slice(0, OUTPUT_LIMIT),
-        stderr: stderr.slice(0, OUTPUT_LIMIT),
-        truncated: stdout.length > OUTPUT_LIMIT || stderr.length > OUTPUT_LIMIT,
+        stdout,
+        stderr,
+        truncated: cut,
+        stdout_bytes: seen.stdout,
+        stderr_bytes: seen.stderr,
+        ...(cut ? { trimmed: "tail" } : {}),
+        // Always name the log when the answer was trimmed: when the write failed the
+        // answer has to say the rest is gone, not leave the model to guess it is not.
+        ...(cut ? { log_path: logPath, ...(logPath ? {} : { log_unavailable: true }) } : {}),
         duration_ms: Date.now() - started,
       });
     };

@@ -3,7 +3,7 @@ import { createWorktree, listWorktrees, removeWorktree } from "./worktree.ts";
 import { runLspQuery } from "./lsp.ts";
 import { runProgram } from "./run-code.ts";
 import { extractTar } from "./tar.ts";
-import { callLocalTool, configureTools, hasLocalTool, isDangerousTool, listToolDefs, safePath } from "./agent-tools.ts";
+import { callLocalTool, configureToolOutputDir, configureTools, hasLocalTool, isDangerousTool, listToolDefs, safePath } from "./agent-tools.ts";
 // Registers shell.run, term.* and web.fetch alongside the file tools.
 import { createConsoleDecoder, decodeConsole } from "./agent-shell.ts";
 import "./agent-shell.ts";
@@ -1823,7 +1823,7 @@ app.whenReady().then(async()=>{if (!hasInstanceLock) return; const bootT0=Date.n
   try {
     configureAgentCli(app.isPackaged ? join(process.resourcesPath, "cli", "agent-cli.mjs") : join(app.getAppPath(), "cli", "agent-cli.mjs"));
     bootLog("agent CLI registered");
-  } catch (error) { bootLog("agent CLI path failed: " + String(error)); }Menu.setApplicationMenu(null);protocol.handle("app",(request)=>{ const url=new URL(request.url); const relativePath=decodeURIComponent(url.pathname).replace(/^\/+/, "")||"index.html"; const target=join(rendererRoot,relativePath); const relCheck=relative(rendererRoot,target); if(!relCheck||relCheck.startsWith(".."+sep)||relCheck===".."||isAbsolute(relCheck)) return new Response("Forbidden",{status:403}); return net.fetch(pathToFileURL(target).toString()); });session.defaultSession.webRequest.onHeadersReceived((details,callback)=>callback({responseHeaders:{...details.responseHeaders,"Content-Security-Policy":["default-src 'self'; connect-src 'self' http://127.0.0.1:* http://localhost:*; img-src 'self' data:; font-src 'self'; media-src 'none'; object-src 'none'; frame-src 'none'; worker-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'"]}}));bootLog("pre-window t=" + (Date.now()-bootT0)); createWindow(); bootLog("window created t=" + (Date.now()-bootT0)); publishWorkspaceToTools();
+  } catch (error) { bootLog("agent CLI path failed: " + String(error)); }Menu.setApplicationMenu(null);protocol.handle("app",(request)=>{ const url=new URL(request.url); const relativePath=decodeURIComponent(url.pathname).replace(/^\/+/, "")||"index.html"; const target=join(rendererRoot,relativePath); const relCheck=relative(rendererRoot,target); if(!relCheck||relCheck.startsWith(".."+sep)||relCheck===".."||isAbsolute(relCheck)) return new Response("Forbidden",{status:403}); return net.fetch(pathToFileURL(target).toString()); });session.defaultSession.webRequest.onHeadersReceived((details,callback)=>callback({responseHeaders:{...details.responseHeaders,"Content-Security-Policy":["default-src 'self'; connect-src 'self' http://127.0.0.1:* http://localhost:*; img-src 'self' data:; font-src 'self'; media-src 'none'; object-src 'none'; frame-src 'none'; worker-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'"]}}));bootLog("pre-window t=" + (Date.now()-bootT0)); createWindow(); bootLog("window created t=" + (Date.now()-bootT0)); publishWorkspaceToTools(); configureToolOutputDir(join(app.getPath("userData"),"tool-output"));
 void gateway.start().then(() => { publishWorkspaceToGateway(); }).catch(() => undefined);app.on("activate",()=>{if(BrowserWindow.getAllWindows().length===0)createWindow();});}).catch((error)=>{console.error(error);app.quit();});
 let allowQuit = false;
 let quitCleanup: Promise<void> | undefined;
