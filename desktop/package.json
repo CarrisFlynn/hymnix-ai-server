@@ -1,6 +1,6 @@
 {
   "name": "hymnix-desktop",
-  "version": "1.5.2",
+  "version": "1.5.3",
   "private": true,
   "description": "Hymnix Orbit - Hymnix scheduler with local gateway connectivity: orchestrate local models, serve a private OpenAI-compatible endpoint, keep every session on your machine.",
   "author": {
