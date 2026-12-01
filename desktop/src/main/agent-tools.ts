@@ -14,6 +14,7 @@
  */
 import { createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { StringDecoder } from "node:string_decoder";
+import { retainItems, retentionNotice } from "./retention.ts";
 import { readFile, stat } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { tmpdir } from "node:os";
@@ -186,6 +187,13 @@ function displayPath(target: string): string {
 
 const MAX_EDIT_BYTES = 4 * 1024 * 1024;
 const READ_LIMIT = 200 * 1024;
+/** How many paths one tree answer shows, and how many it may be asked for. */
+const TREE_LIMIT = 2000;
+const TREE_MAX = 20000;
+/** How far past the window the tree walk counts before it settles for "at least". */
+const TREE_COUNT_CAP = 50000;
+/** One folder listing: enough for any real directory, and what happens after is reported. */
+const LIST_LIMIT = 1000;
 
 /**
  * Lines [start, start + count) of a file, found by streaming it instead of loading it.
@@ -338,13 +346,18 @@ registerTool({
 
 registerTool({
   name: "fs.list",
-  description: "List one folder inside the workspace.",
+  description: "List one folder inside the workspace. Says how many entries were left out when the folder has more than 1,000.",
   schema: { type: "object", properties: { path: { type: "string" } } },
   danger: false,
   handler: (args) => {
     const target = safePath(args.path ?? ".");
     if (!statSync(target).isDirectory()) fail("not_a_directory");
-    return readdirSync(target).sort().slice(0, 1000);
+    // readdir already read the whole folder, so the count is exact: a listing that
+    // silently stopped at 1,000 entries looked complete and cost a "file not found".
+    const all = readdirSync(target).sort();
+    const { kept, retention } = retainItems(all, LIST_LIMIT);
+    const notice = retentionNotice({ what: "entries", retention, hint: "List a sub-folder to see the rest." });
+    return { path: relPath(target), entries: kept, truncated: retention.omitted > 0, omitted: retention.omitted, exact: retention.exact, ...(notice ? { notice } : {}) };
   },
 });
 
@@ -579,29 +592,50 @@ registerTool({
 });
 
 /** Walk the workspace once, skipping heavy folders. */
-function walk(root: string, depth: number, out: string[], limit = 2000): void {
-  if (out.length >= limit || depth < 0) return;
+const WALK_SKIP = new Set(["node_modules", ".git", "dist", "release"]);
+
+/**
+ * Collect paths breadth-first-ish up to `limit`.
+ *
+ * With a `tally`, the walk keeps counting past the limit (up to `tally.cap`) without
+ * storing anything: a capped answer then knows how many entries it left out instead
+ * of guessing. Without one it stops the moment the list is full, which is what a
+ * search wants — it pays per entry it keeps, not per entry that exists.
+ */
+function walk(root: string, depth: number, out: string[], limit = 2000, tally?: { seen: number; cap: number }): void {
+  if (depth < 0) return;
+  if (out.length >= limit && (!tally || tally.seen >= tally.cap)) return;
   let entries;
   try { entries = readdirSync(root, { withFileTypes: true }); } catch { return; }
   for (const entry of entries) {
-    if (out.length >= limit) return;
-    if (entry.name === "node_modules" || entry.name === ".git" || entry.name === "dist" || entry.name === "release") continue;
+    if (out.length >= limit && (!tally || tally.seen >= tally.cap)) return;
+    if (WALK_SKIP.has(entry.name)) continue;
+    if (tally) {
+      if (tally.seen >= tally.cap) return;
+      tally.seen += 1;
+    }
     const full = join(root, entry.name);
-    out.push(relPath(full) + (entry.isDirectory() ? "/" : ""));
-    if (entry.isDirectory()) walk(full, depth - 1, out, limit);
+    if (out.length < limit) out.push(relPath(full) + (entry.isDirectory() ? "/" : ""));
+    if (entry.isDirectory()) walk(full, depth - 1, out, limit, tally);
   }
 }
 
 registerTool({
   name: "repo.tree",
-  description: "List the workspace as indented paths, skipping node_modules, .git, dist and release.",
-  schema: { type: "object", properties: { depth: { type: "number" } } },
+  description: "List the workspace as indented paths, skipping node_modules, .git, dist and release. Says how many paths it left out when the list does not fit.",
+  schema: { type: "object", properties: { depth: { type: "number" }, limit: { type: "number", description: "How many paths to show, 1-20000, default 2000" } } },
   danger: false,
   handler: (args) => {
     const depth = Math.min(Math.max(Number(args.depth) || 3, 1), 8);
+    const limit = Math.min(Math.max(Number(args.limit) || TREE_LIMIT, 1), TREE_MAX);
     const out: string[] = [];
-    walk(resolve(toolRoot()), depth, out);
-    return { entries: out, truncated: out.length >= 2000 };
+    // Count a bounded way past the window so the answer can say how much it left out.
+    const tally = { seen: 0, cap: TREE_COUNT_CAP };
+    walk(resolve(toolRoot()), depth, out, limit, tally);
+    const omitted = Math.max(0, tally.seen - out.length);
+    const exact = tally.seen < tally.cap;
+    const notice = retentionNotice({ what: "paths", retention: { kept: out.length, omitted, exact }, hint: "Raise limit, lower depth, or ask for a sub-path." });
+    return { entries: out, truncated: omitted > 0, omitted, exact, ...(notice ? { notice } : {}) };
   },
 });
 
