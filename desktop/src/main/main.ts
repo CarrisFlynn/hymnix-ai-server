@@ -33,7 +33,7 @@ import {AutomationCenter} from "./automation";
 import {setScheduleBridge} from "./agent-tools";
 import {scanSkills, readSkill} from "./skills";
 import {fitImageSize} from "./image-fit.ts";
-import {closeMcpConnections, connectMcp} from "./mcp.ts";
+import {closeMcpConnections, connectMcp, mcpStatus} from "./mcp.ts";
 import {outlineFile, findDefinition, findReferences} from "./code-nav";
 import type {AdminClientsResponse,AdminErrorRecord,AdminHistoryQuery,AdminHistoryResponse,AdminStatus,ChatDelta,GatewayHealth,GatewayMessage,GatewayModelsResponse,OllamaControlResult} from "../shared/protocol";
 
@@ -1237,6 +1237,10 @@ function registerSkillsIpc(): void {
   ipcMain.handle("skills:list", (event) => {
     assertSender(event);
     return { ok: true, skills: scanSkills(skillDirectories()) };
+  });
+  ipcMain.handle("mcp:status", (event) => {
+    assertSender(event);
+    return { ok: true, ...mcpStatus() };
   });
   ipcMain.handle("skills:read", (event, rawId: unknown) => {
     assertSender(event);

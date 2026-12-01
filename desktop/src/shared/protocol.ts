@@ -496,6 +496,10 @@ export type PluginDescriptor = {
 };
 export type PluginsResponse = { ok: boolean; count: number; enabled: number; loaded: number; plugins: PluginDescriptor[] };
 export type PluginActionResult = { ok: boolean; action?: string; id?: string; permission?: string; enabled?: boolean; loaded?: boolean; error?: string; detail?: string; canceled?: boolean };
+export type McpStatusResponse = { ok: boolean; servers: Array<{ id: string; tools: string[] }>; tools: number; errors: string[] };
+export type McpApi = {
+  status: () => Promise<McpStatusResponse>;
+};
 export type PluginsApi = {
   list: () => Promise<PluginsResponse>;
   install: () => Promise<PluginActionResult>;
@@ -826,5 +830,6 @@ export type DesktopApi = {
   ollama: OllamaApi;
   window: WindowApi;
   tools: ToolsApi;
+  mcp: McpApi;
   plugins: PluginsApi;
 };

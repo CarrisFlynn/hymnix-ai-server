@@ -308,6 +308,7 @@ const SLASH_COMMANDS = [
   { name: "/export", detail: "Export the conversation as text" },
   { name: "/system", detail: "Set a system prompt", insert: "/system " },
   { name: "/compact", detail: "Fold the conversation into a summary now" },
+  { name: "/mcp", detail: "Show MCP servers and the tools they registered" },
 ];
 
 const DEFAULT_UI_SETTINGS = { betaChannel: false, runAtStartup: false, dpiScaling: false, startFullscreen: false, autoUpdate: true, smoothScroll: true, gpuAcceleration: true, cacheDir: "", previewMode: "inapp" as "inapp" | "browser" };
@@ -2836,6 +2837,17 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
       return current.map((item, index) => index === current.length - 1 ? { ...item, tokensPerSecond: rate, reasoningMs: reasoningMs || item.reasoningMs } : item);
     });
   }
+  /** /mcp: say which servers are live and why any are not, in the conversation. */
+  async function showMcpStatus(): Promise<void> {
+    const status = await window.hymnix.mcp.status().catch(() => null);
+    if (!status) { setToast({ message: t("MCP status is unavailable") }); window.setTimeout(() => setToast(null), 3200); return; }
+    const lines = ["MCP: " + status.servers.length + " server" + (status.servers.length === 1 ? "" : "s") + ", " + status.tools + " tool" + (status.tools === 1 ? "" : "s") + "."];
+    for (const server of status.servers) lines.push("- " + server.id + ": " + server.tools.length + " tool" + (server.tools.length === 1 ? "" : "s") + (server.tools.length ? " (" + server.tools.slice(0, 6).join(", ") + (server.tools.length > 6 ? ", …" : "") + ")" : ""));
+    for (const error of status.errors) lines.push("- " + error);
+    if (!status.servers.length && !status.errors.length) lines.push("No mcp.json was configured for this profile.");
+    setMessages((current) => current.concat([{ role: "assistant", content: lines.join("\n"), at: stamp() }]));
+  }
+
   function runSlash(input: string): boolean {
     const { command, argument, isCommand } = parseSlashCommand(input);
     if (!isCommand) return false;
@@ -2846,6 +2858,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
       setModel(match.name); setToast({ message: tf("Model switched to {name}", { name: match.name }) }); window.setTimeout(() => setToast(null), 2400);
       return true;
     }
+    if (command === "mcp") { void showMcpStatus(); return true; }
     if (command === "clear") { clearCurrentConversation(); return true; }
     if (command === "compact") { compactNow(); return true; }
     if (command === "export") { void exportChat(); return true; }
@@ -3463,7 +3476,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
           <span className="composer-hint">{t(enterSwaps ? "Shift+Enter to send · Enter for new line" : "Enter to send · Shift+Enter for new line")}</span>
           <div className="cb-right">
             {liveRate != null && <span className="composer-rate" data-no-translate>{liveRate.toFixed(1)} tok/s</span>}
-            {chatBusy ? <button type="button" className="composer-send stop" onClick={cancel} aria-label={t("Stop generating")} data-tip={t("Stop generating")} data-tip-key="Esc"><span aria-hidden="true">■</span></button> : <button type="submit" className="composer-send" disabled={(!draft.trim() && !attachments.length) || !modelUsable} aria-label={t("Send")} data-tip={modelUsable ? t("Send") : t("Start the model service to chat.")} data-tip-key={enterSwaps ? "Shift+Enter" : "Enter"}><span aria-hidden="true">↑</span></button>}
+            {chatBusy ? <button type="button" className="composer-send stop" onClick={cancel} aria-label={t("Stop generating")} data-tip={t("Stop generating")} data-tip-key="Esc"><span aria-hidden="true">■</span></button> : <button type="submit" className="composer-send" disabled={(!draft.trim() && !attachments.length) || (!modelUsable && !(draft.startsWith("/") && !draft.includes("\n")))} aria-label={t("Send")} data-tip={modelUsable ? t("Send") : t("Start the model service to chat.")} data-tip-key={enterSwaps ? "Shift+Enter" : "Enter"}><span aria-hidden="true">↑</span></button>}
           </div>
         </div>
 

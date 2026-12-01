@@ -256,6 +256,18 @@ export function mcpToolName(serverId: string, toolName: string): string {
 const connections: McpConnection[] = [];
 /** The file the running servers came from, so a reload knows what to re-read. */
 let activeConfig = "";
+/** What the last connect saw, per server: the user needs this when one fails. */
+export type McpStatus = {
+  servers: Array<{ id: string; tools: string[] }>;
+  tools: number;
+  errors: string[];
+};
+let lastStatus: McpStatus = { servers: [], tools: 0, errors: [] };
+
+/** The live picture without restarting anything. */
+export function mcpStatus(): McpStatus {
+  return { servers: lastStatus.servers.map((server) => ({ ...server, tools: [...server.tools] })), tools: lastStatus.tools, errors: [...lastStatus.errors] };
+}
 
 /** Start every configured server and register its tools. Never throws. */
 export async function connectMcp(configPath: string): Promise<{ servers: number; tools: number; errors: string[] }> {
@@ -267,6 +279,7 @@ export async function connectMcp(configPath: string): Promise<{ servers: number;
   }
   const parsed = parseMcpConfig(text);
   const errors = [...parsed.errors];
+  const live: Array<{ id: string; tools: string[] }> = [];
   let servers = 0;
   let tools = 0;
   const taken = new Set<string>();
@@ -276,6 +289,7 @@ export async function connectMcp(configPath: string): Promise<{ servers: number;
       await connection.start();
       const listed = await connection.listTools();
       servers += 1;
+      const registered: string[] = [];
       for (const tool of listed) {
         const name = mcpToolName(config.id, tool.name);
         if (taken.has(name)) { errors.push(config.id + "/" + tool.name + ": the name " + name + " is already registered"); continue; }
@@ -299,13 +313,16 @@ export async function connectMcp(configPath: string): Promise<{ servers: number;
           },
         });
         tools += 1;
+        registered.push(name);
       }
+      live.push({ id: config.id, tools: registered });
       connections.push(connection);
     } catch (error) {
       connection.close();
       errors.push(config.id + ": " + String(error instanceof Error ? error.message : error));
     }
   }));
+  lastStatus = { servers: live.sort((left, right) => left.id.localeCompare(right.id)), tools, errors: [...errors] };
   return { servers, tools, errors };
 }
 
