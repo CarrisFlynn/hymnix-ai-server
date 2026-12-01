@@ -492,14 +492,30 @@ registerTool({
 
 registerTool({
   name: "fs.list",
-  description: "List one folder inside the workspace. Says how many entries were left out when the folder has more than 1,000.",
-  schema: { type: "object", properties: { path: { type: "string" } } },
+  description: "List one folder inside the workspace. entries are sorted names; with details: true each entry becomes { name, type: \"file\" | \"directory\" | \"other\", bytes } so a folder can be read without an fs.stat per child. Says how many entries were left out when the folder has more than 1,000.",
+  schema: { type: "object", properties: { path: { type: "string" }, details: { type: "boolean", description: "Return one object per entry with its type and, for a file, its size" } } },
   danger: false,
   handler: (args) => {
     const target = safePath(args.path ?? ".", "read");
     if (!statSync(target).isDirectory()) fail("not_a_directory");
     // readdir already read the whole folder, so the count is exact: a listing that
     // silently stopped at 1,000 entries looked complete and cost a "file not found".
+    if (args.details) {
+      // The type is what decides whether the next call can be fs.read: DSH's directory
+      // entries carry name, type and size for the same reason, instead of making a
+      // model stat every child before it knows what it is looking at.
+      const rows = readdirSync(target, { withFileTypes: true })
+        .sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0))
+        .map((entry) => {
+          const type = entry.isDirectory() ? "directory" : entry.isFile() ? "file" : "other";
+          let bytes: number | undefined;
+          if (type === "file") { try { bytes = statSync(join(target, entry.name)).size; } catch { bytes = undefined; } }
+          return { name: entry.name, type, ...(bytes === undefined ? {} : { bytes }) };
+        });
+      const { kept, retention } = retainItems(rows, LIST_LIMIT);
+      const notice = retentionNotice({ what: "entries", retention, hint: "List a sub-folder to see the rest." });
+      return { path: relPath(target), entries: kept, details: true, truncated: retention.omitted > 0, omitted: retention.omitted, exact: retention.exact, ...(notice ? { notice } : {}) };
+    }
     const all = readdirSync(target).sort();
     const { kept, retention } = retainItems(all, LIST_LIMIT);
     const notice = retentionNotice({ what: "entries", retention, hint: "List a sub-folder to see the rest." });
