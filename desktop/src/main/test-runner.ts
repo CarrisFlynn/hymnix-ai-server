@@ -13,7 +13,7 @@ import { spawn } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fail, registerTool, safePath } from "./agent-tools.ts";
-import { decodeConsole, killTree } from "./agent-shell.ts";
+import { decodeConsole, killTree, shellJobCenter } from "./agent-shell.ts";
 
 /** The project's declared test script, or null when there is nothing to run. */
 export function detectTestCommand(root: string): { command: string; source: string } | null {
@@ -101,6 +101,9 @@ export type TestRun = {
   passed: number | null;
   failed: number | null;
   tail: string;
+  /** Set when the suite outlived its deadline and kept running as a job. */
+  promoted?: boolean;
+  jobId?: string;
 };
 
 const OUTPUT_LIMIT = 96 * 1024;
@@ -122,22 +125,21 @@ export function runTestCommand(input: { root: string; command: string; timeoutMs
     const out: Buffer[] = [];
     const err: Buffer[] = [];
     let bytes = 0;
+    let timedOut = false;
+    let promoted = "";
     const keep = (bucket: Buffer[]) => (chunk: Buffer) => {
+      // After promotion the job page is the only place the rest of the log can go.
+      if (promoted) { try { shellJobCenter()?.append(promoted, bucket === out ? "stdout" : "stderr", decodeConsole(chunk)); } catch { /* registry gone */ } }
       if (bytes < OUTPUT_LIMIT) { bucket.push(chunk); bytes += chunk.length; }
     };
     child.stdout?.on("data", keep(out));
     child.stderr?.on("data", keep(err));
-    let timedOut = false;
-    const timer = setTimeout(() => { timedOut = true; killTree(child.pid ?? 0); }, timeoutMs);
     let done = false;
-    const finish = (code: number | null) => {
-      if (done) return;
-      done = true;
-      clearTimeout(timer);
+    const report = (code: number | null) => {
       const stdout = decodeConsole(Buffer.concat(out));
       const stderr = decodeConsole(Buffer.concat(err));
       const summary = summarizeTests(stdout, stderr);
-      settle({
+      return {
         ok: !timedOut && code === 0,
         command: input.command,
         exitCode: code,
@@ -148,8 +150,31 @@ export function runTestCommand(input: { root: string; command: string; timeoutMs
         passed: summary.passed,
         failed: summary.failed,
         tail: (stdout + "\n" + stderr).trim().slice(-TAIL_CHARS),
-      });
+        ...(promoted ? { promoted: true, jobId: promoted } : {}),
+      };
     };
+    const finish = (code: number | null) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      settle(report(code));
+    };
+    // A suite that outlives its deadline is promoted into the job registry instead of
+    // being killed: test.run and shell.run answer the same way (DSH keeps a timed-out
+    // foreground command running as its background job).
+    const timer = setTimeout(() => {
+      timedOut = true;
+      const center = shellJobCenter();
+      if (!center) { killTree(child.pid ?? 0); return; }
+      const job = center.create({ kind: "shell", title: "test: " + input.command.slice(0, 80), command: input.command });
+      promoted = job.id;
+      center.append(job.id, "log", "promoted after " + Math.round(timeoutMs / 1000) + "s; still running");
+      center.append(job.id, "stdout", decodeConsole(Buffer.concat(out)));
+      center.append(job.id, "stderr", decodeConsole(Buffer.concat(err)));
+      center.attachKill(job.id, () => killTree(child.pid ?? 0));
+      child.once("exit", (code: number | null) => { try { center.finish(job.id, code === 0 ? "done" : "failed", code); } catch { /* registry gone */ } });
+      if (!done) { done = true; clearTimeout(timer); settle(report(null)); }
+    }, timeoutMs);
     child.once("error", (error: Error) => { done = true; clearTimeout(timer); reject(error); });
     child.once("exit", (code: number | null) => finish(code));
   });

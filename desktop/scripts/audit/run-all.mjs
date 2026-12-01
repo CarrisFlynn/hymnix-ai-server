@@ -88,6 +88,7 @@ const ASSERTING = [
   "parallel-cap-probe.mjs",
   "repo-tree-dirs-probe.mjs",
   "skill-invocation-probe.mjs",
+  "test-promote-probe.mjs",
 ];
 
 /** Probes that run under plain node and finish in about a second: cheap enough for the gate. */

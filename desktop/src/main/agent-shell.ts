@@ -29,6 +29,11 @@ export function setShellJobCenter(center: JobCenter | null): void {
   shellJobs = center;
 }
 
+/** The registry a timed-out command is promoted into; test.run uses the same one. */
+export function shellJobCenter(): JobCenter | null {
+  return shellJobs;
+}
+
 /* ------------------------------------------------------------------ decoding */
 
 /** Decode bytes the way this machine's console writes them (CP936 on a Chinese Windows). */
