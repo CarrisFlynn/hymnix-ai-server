@@ -66,6 +66,7 @@ const ASSERTING = [
   "repo-regex-probe.mjs",
   "edit-line-block-probe.mjs",
   "access-grant-probe.mjs",
+  "skill-catalog-probe.mjs",
 ];
 
 /** Probes that run under plain node and finish in about a second: cheap enough for the gate. */

@@ -50,6 +50,7 @@ import { buildWire, compactConversation, forceCompact } from "./lib/compaction.j
 import { RepeatGuard } from "./lib/loop-guard.js";
 import { timeContextText } from "./lib/time-context.js";
 import { buildInstructionsBlock } from "./lib/project-instructions.js";
+import { buildSkillCatalog } from "./lib/skill-catalog.js";
 import { CONTEXT_BUDGET_TOKENS, contextBudgetFor } from "./lib/context-window.js";
 import { sessionToMarkdown } from "./lib/session-export.js";
 import { approvalPreview, previewText } from "./lib/diff.js";
@@ -2598,7 +2599,16 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
       const found = await window.hymnix.workspace.instructions();
       if (found && found.ok) instructionBlock = buildInstructionsBlock(found);
     } catch { instructionBlock = ""; }
-    const prompt = [systemPrompt.trim(), composerMode === "code" ? t(CODE_MODE_PROMPT) : "", instructionBlock, timeContextText()].filter(Boolean).join("\n\n");
+    // What skills exist belongs in the prompt: a model that has to guess whether
+    // skill.list is worth a call will not call it, and the catalog is the difference
+    // between "installed" and "available". Summaries only; the body still comes from
+    // skill.load. An empty list adds nothing at all.
+    let skillBlock = "";
+    try {
+      const listing = await window.hymnix.skills.list();
+      if (listing && listing.ok !== false) skillBlock = buildSkillCatalog(listing.skills);
+    } catch { skillBlock = ""; }
+    const prompt = [systemPrompt.trim(), composerMode === "code" ? t(CODE_MODE_PROMPT) : "", instructionBlock, skillBlock, timeContextText()].filter(Boolean).join("\n\n");
     // One builder for what the model receives, so a folded summary is on the wire
     // exactly where it sits on screen.
     const wire: WireMessage[] = buildWire(next.slice(0, -1), prompt) as WireMessage[];
