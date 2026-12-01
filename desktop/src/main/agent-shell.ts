@@ -13,6 +13,7 @@ import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import { fail, registerTool, relPath, safePath, toolRoot, writeToolLog } from "./agent-tools.ts";
 import { encodeConsoleText } from "./gbk.ts";
+import { htmlTitle, htmlToText, looksLikeHtml } from "./html-text.ts";
 
 /* ------------------------------------------------------------------ decoding */
 
@@ -371,7 +372,7 @@ export function isPrivateAddress(address: string): boolean {
 }
 
 /** One request, connected to an address that was already checked. */
-function requestPinned(url: URL, address: string): Promise<{ status: number; location: string; body: Buffer; capped: boolean }> {
+function requestPinned(url: URL, address: string): Promise<{ status: number; location: string; body: Buffer; capped: boolean; contentType: string }> {
   const secure = url.protocol === "https:";
   const port = url.port ? Number(url.port) : (secure ? 443 : 80);
   const hostname = url.hostname.replace(/^\[|\]$/g, "");
@@ -400,7 +401,7 @@ function requestPinned(url: URL, address: string): Promise<{ status: number; loc
       });
       // A body cut at the cap is a fact about the download, not about the answer: the
       // caller has to know whether what it holds is the whole page.
-      response.on("end", () => settle({ status: Number(response.statusCode || 0), location: String(response.headers.location || ""), body: Buffer.concat(chunks), capped }));
+      response.on("end", () => settle({ status: Number(response.statusCode || 0), location: String(response.headers.location || ""), body: Buffer.concat(chunks), capped, contentType: String(response.headers["content-type"] || "") }));
     });
     request.on("timeout", () => { request.destroy(new Error("timeout")); });
     request.on("error", reject);
@@ -409,7 +410,7 @@ function requestPinned(url: URL, address: string): Promise<{ status: number; loc
 }
 
 /** Resolve, refuse private destinations, then connect to the address that was checked. */
-async function checkedRequest(url: URL, trusted = false): Promise<{ status: number; location: string; body: Buffer; capped: boolean }> {
+async function checkedRequest(url: URL, trusted = false): Promise<{ status: number; location: string; body: Buffer; capped: boolean; contentType: string }> {
   const hostname = url.hostname.replace(/^\[|\]$/g, "");
   // The private-destination rule is what keeps a model from reading the machine it runs
   // on. HX_HTTP_ALLOW is an operator's explicit list of hosts, so a host named there is
@@ -434,17 +435,26 @@ async function checkedRequest(url: URL, trusted = false): Promise<{ status: numb
  * The complete text now lands in a tool log the way a long command's output does, so
  * "read the rest" is a real instruction instead of a dead end.
  */
-export function buildFetchAnswer(input: { url: string; status: number; body: Buffer; capped: boolean }): Record<string, unknown> {
-  const text = decodeConsole(input.body.subarray(0, FETCH_LIMIT));
-  const truncated = input.capped || input.body.length > FETCH_LIMIT;
-  if (!truncated) return { status: input.status, url: input.url, text, truncated: false, bytes: input.body.length };
+export function buildFetchAnswer(input: { url: string; status: number; body: Buffer; capped: boolean; contentType?: string }): Record<string, unknown> {
+  const decoded = decodeConsole(input.body);
+  // A docs page is mostly markup: converting first means the inline budget is spent on
+  // words a reader would see, not on a script bundle (and the same page usually ends up
+  // small enough that nothing needs to spill at all).
+  const html = looksLikeHtml(input.contentType || "", input.body);
+  const converted = html ? htmlToText(decoded) : decoded;
+  const title = html ? htmlTitle(decoded) : "";
+  const meta = { ...(html ? { converted: "html" } : {}), ...(title ? { title } : {}) };
+  const truncated = input.capped || converted.length > FETCH_LIMIT;
+  const text = truncated ? converted.slice(0, FETCH_LIMIT) : converted;
+  if (!truncated) return { status: input.status, url: input.url, text, truncated: false, bytes: input.body.length, ...meta };
   const logPath = writeToolLog("web", [
     "$ GET " + input.url,
     "status: " + input.status,
     "at: " + new Date().toISOString(),
-    "bytes: " + input.body.length + (input.capped ? " (download capped at " + FETCH_MAX + ")" : ""),
+    "bytes: " + input.body.length + " raw" + (input.capped ? " (download capped at " + FETCH_MAX + ")" : ""),
+    ...(html ? ["converted: html -> text" + (title ? " (" + title + ")" : "")] : []),
     "",
-    decodeConsole(input.body),
+    converted,
   ].join("\n"));
   return {
     status: input.status,
@@ -452,6 +462,7 @@ export function buildFetchAnswer(input: { url: string; status: number; body: Buf
     text,
     truncated: true,
     bytes: input.body.length,
+    ...meta,
     ...(input.capped ? { capped: true } : {}),
     ...(logPath ? { log_path: logPath } : { log_unavailable: true }),
     notice: "Only the first " + Math.round(FETCH_LIMIT / 1024) + " KB are inline; the complete text is in log_path, and fs.read can page it with start/lines.",
@@ -460,7 +471,7 @@ export function buildFetchAnswer(input: { url: string; status: number; body: Buf
 
 registerTool({
   name: "web.fetch",
-  description: "Fetch one http(s) URL and return its text (max 256 KB inline). Private and loopback destinations are refused. A larger page keeps its beginning inline and its complete text in the returned log_path.",
+  description: "Fetch one http(s) URL and return its text (max 256 KB inline). A page served as HTML is converted to readable text (headings, links, lists) instead of raw markup. Private and loopback destinations are refused. A larger page keeps its beginning inline and its complete text in the returned log_path.",
   schema: { type: "object", properties: { url: { type: "string" } }, required: ["url"] },
   danger: false,
   handler: async (args) => {
@@ -479,7 +490,7 @@ registerTool({
         current = new URL(response.location, parsed).toString();
         continue;
       }
-      return buildFetchAnswer({ url: parsed.toString(), status: response.status, body: response.body, capped: response.capped });
+      return buildFetchAnswer({ url: parsed.toString(), status: response.status, body: response.body, capped: response.capped, contentType: response.contentType });
     }
     fail("too_many_redirects");
   },
