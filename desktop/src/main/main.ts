@@ -759,7 +759,9 @@ function registerToolsIpc(): void {
   ipcMain.handle("tools:list", async (event) => {
     assertSender(event);
     // Local tools first: they answer with the gateway stopped, which is the normal case.
-    const local = listToolDefs();
+    // The renderer's approval gate reads each tool's danger flag; without it every
+    // MCP tool looked dangerous and a trusted server still prompted on every call.
+    const local = listToolDefs().map((tool) => ({ ...tool, danger: isDangerousTool(tool.name), permission: null }));
     let remote: Array<{ name: string; description: string; schema: unknown }> = [];
     try {
       const response = await fetch(gatewayUrl(gatewayBase(), "api/tools"), { method: "GET", signal: AbortSignal.timeout(3000), headers: { Accept: "application/json", "X-API-Key": localApiKey() } });

@@ -853,6 +853,8 @@ function App() {
   const [filesBusy, setFilesBusy] = useState(false);
   const [filesError, setFilesError] = useState("");
   const [tools, setTools] = useState<ToolInfo[]>([]);
+  /** The same list as a ref: the tool loop must see a reload's result inside the turn. */
+  const toolsRef = useRef<ToolInfo[]>([]);
   const [toolsBusy, setToolsBusy] = useState(false);
   const [toolsError, setToolsError] = useState("");
   const [plugins, setPlugins] = useState<PluginDescriptor[]>([]);
@@ -896,14 +898,17 @@ function App() {
   const termHistory = useRef<string[]>([]);
   const termCursor = useRef(0);
 
-  async function loadTools() {
+  async function loadTools(): Promise<ToolInfo[]> {
     setToolsBusy(true); setToolsError("");
     try {
       const result = await window.hymnix.tools.list();
+      toolsRef.current = result.tools;
       setTools(result.tools);
+      return result.tools;
     } catch (reason) {
       setTools([]);
       setToolsError(reason instanceof Error ? reason.message : String(reason));
+      return [];
     } finally {
       setToolsBusy(false);
     }
@@ -1174,13 +1179,16 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     }
     return row;
   }
-  const toolSpecs = useMemo(() => {
+  /** The schemas the model is offered, from one tool list. */
+  function specsFor(list: ToolInfo[]) {
     // MCP tools are named by their server at connect time, so the fixed whitelist
     // cannot list them; the prefix is the contract and the name is still the identity.
-    const advertised = tools.filter((item) => ADVERTISED_TOOLS.has(item.name) || item.name.startsWith("mcp__")).map((item) => ({ type: "function" as const, function: { name: item.name, description: item.description, parameters: item.schema } }));
+    const advertised = list.filter((item) => ADVERTISED_TOOLS.has(item.name) || item.name.startsWith("mcp__")).map((item) => ({ type: "function" as const, function: { name: item.name, description: item.description, parameters: item.schema } }));
     return [TODO_TOOL_SPEC, SUBAGENT_TOOL_SPEC, AGENT_SPAWN_SPEC, AGENT_SEND_SPEC, AGENT_LIST_SPEC, AGENT_CLOSE_SPEC, CODE_OUTLINE_SPEC, CODE_DEFINITION_SPEC, CODE_REFERENCES_SPEC, GOAL_TOOL_SPEC, GOAL_READ_SPEC, SKILL_LIST_SPEC, SKILL_LOAD_SPEC, RUN_CODE_SPEC, LSP_SPEC, READ_IMAGE_SPEC, WORKTREE_LIST_SPEC, WORKTREE_CREATE_SPEC, WORKTREE_REMOVE_SPEC, LIST_SESSION_SPEC, SESSION_SEARCH_SPEC, AGENT_WAIT_SPEC, AGENT_INTERRUPT_SPEC, AGENT_FANOUT_SPEC, ASK_USER_SPEC, PRESENT_SPEC, WEB_SEARCH_SPEC, JOB_START_SPEC, JOB_LIST_SPEC, JOB_OUTPUT_SPEC, JOB_KILL_SPEC, ...advertised];
-  }, [tools]);
+  }
+  const toolSpecs = useMemo(() => specsFor(tools), [tools]);
   useEffect(() => { toolSpecsRef.current = toolSpecs; }, [toolSpecs]);
+  useEffect(() => { toolsRef.current = tools; }, [tools]);
   /**
    * Some local models cannot emit structured tool_calls and answer with the call
    * as plain JSON text instead (qwen2.5-coder does exactly this through Ollama).
@@ -1630,7 +1638,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     let response;
     try {
       // A local tool runs in this app, so the gateway's approval queue cannot see it.
-      if (needsApproval(call.name, tools, DANGER_LOCAL_TOOLS)) {
+      if (needsApproval(call.name, toolsRef.current, DANGER_LOCAL_TOOLS)) {
         // An MCP tool runs outside this app entirely, so its card says which server.
         const reasons = [call.name.startsWith("mcp__") ? t("Runs a tool on an MCP server") : t("Changes files or runs a command inside the workspace")];
         if (call.name === "access.request") {
@@ -2690,6 +2698,13 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
           setLoopState({ round: round + 1, waitingFor: "" });
           const pending = inflight.get(call.id);
           wire.push({ role: "tool", tool_call_id: call.id, content: pending ? await pending : await runToolCall(call, round + 1) });
+          // A reload changed the registry underneath this turn: take the new list so
+          // the very next request offers the tools the user just added, instead of
+          // making them restart the app the reload was meant to save.
+          if (call.name === "mcp.reload") {
+            const refreshed = await loadTools();
+            if (specs) specs = specsFor(refreshed);
+          }
           // Advisory only: the call still ran, and the nudge arrives after every tool
           // result of this round so the assistant/tool sequence stays intact.
           const verdict = repeatGuard.observe(call.name, call.arguments);
