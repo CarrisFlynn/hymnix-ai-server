@@ -10,7 +10,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import type { AutomationRun, AutomationRunStatus, AutomationTask, ScheduleRule } from "../shared/protocol";
+import type { AutomationRun, AutomationRunStatus, AutomationTarget, AutomationTask, ScheduleRule } from "../shared/protocol";
 import { advanceOccurrence, nextOccurrence, normalizeRule } from "../shared/schedule.ts";
 
 const MAX_TASKS = 50;
@@ -19,12 +19,27 @@ const MAX_TITLE = 120;
 /** A one-off more than five years out is almost certainly a mistake in the input. */
 const MAX_AHEAD_MS = 5 * 365 * 24 * 60 * 60 * 1000;
 const MAX_PROMPT = 4000;
-/** Executions kept per task: enough to see a pattern, small enough to stay cheap. */
-const MAX_RUNS = 12;
+/** Delivery receipts kept per task, mirroring the schedule service's 200. */
+const MAX_RUNS = 200;
+/** Receipts older than this are pruned on load, mirroring the 30-day default. */
+const RUN_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+/** A "new conversation every run" target cannot fire faster than this. */
+const NEW_TARGET_FLOOR_SECONDS = 60;
 const MAX_RUN_DETAIL = 200;
 const RUN_STATUS = new Set<AutomationRunStatus>(["sent", "blocked", "failed"]);
 
 type Deliver = (task: AutomationTask) => boolean;
+
+/** Decode a delivery destination; anything unknown falls back to the open chat. */
+export function normalizeTarget(value: unknown): AutomationTarget {
+  if (!value || typeof value !== "object") return { kind: "session" };
+  const source = value as Record<string, unknown>;
+  const kind = String(source.kind ?? "");
+  const sessionId = typeof source.sessionId === "string" && source.sessionId ? source.sessionId : undefined;
+  if (kind === "new") return { kind: "new" };
+  if (kind === "new_once") return sessionId ? { kind: "new_once", sessionId } : { kind: "new_once" };
+  return sessionId ? { kind: "session", sessionId } : { kind: "session" };
+}
 
 export class AutomationCenter {
   private tasks: AutomationTask[] = [];
@@ -66,6 +81,7 @@ export class AutomationCenter {
         const enabled = value.enabled !== false;
         const nextAt = typeof value.nextAt === "number" ? value.nextAt : nextOccurrence(rule, now);
         // A run row that no longer parses is dropped, not guessed at.
+        const target = normalizeTarget(value.target);
         const runs = Array.isArray(value.runs) ? value.runs.flatMap((run): AutomationRun[] => {
           if (!run || typeof run !== "object") return [];
           const row = run as Record<string, unknown>;
@@ -76,6 +92,7 @@ export class AutomationCenter {
         return [{
           id, title: title.slice(0, MAX_TITLE), prompt: prompt.slice(0, MAX_PROMPT), rule, enabled,
           createdAt: Number(value.createdAt) || now,
+          target,
           nextAt: enabled ? nextAt : null,
           lastAt: typeof value.lastAt === "number" ? value.lastAt : null,
           runs,
@@ -84,9 +101,20 @@ export class AutomationCenter {
     } catch { this.tasks = []; }
   }
 
+  /** Drop receipts beyond the retention window or the per-task cap. */
+  private pruneRuns(now: number): Promise<void> {
+    let changed = false;
+    for (const task of this.tasks) {
+      const kept = (task.runs || []).filter((run) => now - run.at <= RUN_RETENTION_MS).slice(-MAX_RUNS);
+      if (kept.length !== (task.runs || []).length) { task.runs = kept; changed = true; }
+    }
+    if (changed) this.save();
+    return Promise.resolve();
+  }
+
   list(): AutomationTask[] { return this.tasks.map((task) => ({ ...task })); }
 
-  create(input: { title?: unknown; prompt?: unknown; rule?: unknown }): { ok: boolean; task?: AutomationTask; error?: string } {
+  create(input: { title?: unknown; prompt?: unknown; rule?: unknown; target?: unknown }): { ok: boolean; task?: AutomationTask; error?: string } {
     const title = String(input.title ?? "").trim().slice(0, MAX_TITLE);
     const prompt = String(input.prompt ?? "").trim().slice(0, MAX_PROMPT);
     if (!title) return { ok: false, error: "title_required" };
@@ -98,15 +126,21 @@ export class AutomationCenter {
     const next = nextOccurrence(rule, now);
     if (next == null) return { ok: false, error: "not_future" };
     if (rule.kind === "at" && rule.at - now > MAX_AHEAD_MS) return { ok: false, error: "too_far" };
+    const target = normalizeTarget(input.target);
+    // A new conversation per run is a stronger promise than an in-place reminder;
+    // firing it every few seconds would bury the sidebar, so the floor matches DSH.
+    if (target.kind === "new" && rule.kind === "every" && rule.seconds < NEW_TARGET_FLOOR_SECONDS) {
+      return { ok: false, error: "frequency_too_high" };
+    }
     if (this.tasks.length >= MAX_TASKS) return { ok: false, error: "too_many_tasks" };
-    const task: AutomationTask = { id: randomUUID().slice(0, 8), title, prompt, rule, enabled: true, createdAt: now, nextAt: next, lastAt: null, runs: [] };
+    const task: AutomationTask = { id: randomUUID().slice(0, 8), title, prompt, rule, target, enabled: true, createdAt: now, nextAt: next, lastAt: null, runs: [] };
     this.tasks.push(task);
     this.save();
     this.publish(task);
     return { ok: true, task: { ...task } };
   }
 
-  update(id: string, patch: { title?: unknown; prompt?: unknown; rule?: unknown; enabled?: unknown }): { ok: boolean; task?: AutomationTask; error?: string } {
+  update(id: string, patch: { title?: unknown; prompt?: unknown; rule?: unknown; enabled?: unknown; target?: unknown }): { ok: boolean; task?: AutomationTask; error?: string } {
     const task = this.tasks.find((item) => item.id === id);
     if (!task) return { ok: false, error: "not_found" };
     // Validate into locals first: a rejected patch must not leave the live task
@@ -131,6 +165,8 @@ export class AutomationCenter {
       if (nextAt == null) return { ok: false, error: "not_future" };
       if (rule.kind === "at" && rule.at - this.clock() > MAX_AHEAD_MS) return { ok: false, error: "too_far" };
     }
+    let target = task.target;
+    if (patch.target !== undefined) target = normalizeTarget(patch.target);
     let enabled = task.enabled;
     if (patch.enabled !== undefined) {
       enabled = Boolean(patch.enabled);
@@ -139,6 +175,7 @@ export class AutomationCenter {
     task.title = title;
     task.prompt = prompt;
     task.rule = rule;
+    task.target = target;
     task.enabled = enabled;
     task.nextAt = nextAt;
     this.save();

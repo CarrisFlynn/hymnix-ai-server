@@ -8,9 +8,54 @@
  */
 import type { ScheduleRule } from "./protocol";
 
-export const RULE_KINDS: string[] = ["at", "every", "daily", "weekly"];
+export const RULE_KINDS: string[] = ["at", "after", "every", "daily", "weekly", "cron"];
 
 const WEEKDAYS: number[] = [0, 1, 2, 3, 4, 5, 6];
+
+/**
+ * A five-field cron expression, evaluated in the local zone.
+ *
+ * Fields: minute hour day-of-month month day-of-week. Each accepts a star, a number,
+ * a range, a step over either, and comma-separated lists. Day-of-week accepts 0-7
+ * with 0 and 7 both Sunday. This is the subset people actually type; anything else
+ * is rejected rather than silently misread.
+ */
+export type CronField = { values: number[] };
+
+function parseCronField(source: string, min: number, max: number): number[] | null {
+  const out = new Set<number>();
+  for (const part of source.split(",")) {
+    const piece = part.trim();
+    if (!piece) return null;
+    const stepMatch = /^(.*)\/(\d+)$/.exec(piece);
+    const step = stepMatch ? Number(stepMatch[2]) : 1;
+    if (!step || step < 1) return null;
+    const range = stepMatch ? stepMatch[1] : piece;
+    let from = min;
+    let to = max;
+    if (range !== "*") {
+      const bounds = /^(\d+)(?:-(\d+))?$/.exec(range);
+      if (!bounds) return null;
+      from = Number(bounds[1]);
+      to = bounds[2] === undefined ? from : Number(bounds[2]);
+    }
+    if (from < min || to > max || from > to) return null;
+    for (let value = from; value <= to; value += step) out.add(value);
+  }
+  return out.size ? [...out].sort((a, b) => a - b) : null;
+}
+
+export function parseCron(expression: unknown): { minute: number[]; hour: number[]; day: number[]; month: number[]; weekday: number[] } | null {
+  const parts = String(expression ?? "").trim().split(/\s+/);
+  if (parts.length !== 5) return null;
+  const minute = parseCronField(parts[0], 0, 59);
+  const hour = parseCronField(parts[1], 0, 23);
+  const day = parseCronField(parts[2], 1, 31);
+  const month = parseCronField(parts[3], 1, 12);
+  const weekday = parseCronField(parts[4], 0, 7);
+  if (!minute || !hour || !day || !month || !weekday) return null;
+  return { minute, hour, day, month, weekday: [...new Set(weekday.map((value) => value % 7))].sort((a, b) => a - b) };
+}
 
 /** "HH:MM" -> { hours, minutes }, or null. */
 export function parseClock(value: unknown): { hours: number; minutes: number } | null {
@@ -33,6 +78,18 @@ export function normalizeRule(rule: unknown): { rule: ScheduleRule } | { error: 
     const at = Number(source.at);
     if (!Number.isFinite(at) || at <= 0) return { error: "invalid_rule" };
     return { rule: { kind: "at", at } };
+  }
+  if (kind === "after") {
+    // A relative delay is a one-off instant: folded into "at" at creation so the
+    // scheduler keeps a single code path and a restart cannot re-add the delay.
+    const seconds = Math.round(Number(source.seconds));
+    if (!Number.isFinite(seconds) || seconds < 60) return { error: "frequency_too_high" };
+    return { rule: { kind: "at", at: Date.now() + seconds * 1000 } };
+  }
+  if (kind === "cron") {
+    const expression = String(source.expression ?? "").trim().replace(/\s+/g, " ");
+    if (!parseCron(expression)) return { error: "invalid_rule" };
+    return { rule: { kind: "cron", expression } };
   }
   if (kind === "every") {
     const seconds = Math.round(Number(source.seconds));
@@ -62,6 +119,23 @@ export function nextOccurrence(rule: unknown, after: number = Date.now()): numbe
   const value = normalized.rule;
   if (value.kind === "at") return value.at > after ? value.at : null;
   if (value.kind === "every") return after + value.seconds * 1000;
+  if (value.kind === "cron") {
+    const cron = parseCron(value.expression);
+    if (!cron) return null;
+    const cursor = new Date(after);
+    cursor.setSeconds(0, 0);
+    cursor.setMinutes(cursor.getMinutes() + 1);
+    const limit = after + 366 * 24 * 60 * 60 * 1000;
+    while (cursor.getTime() <= limit) {
+      if (cron.month.includes(cursor.getMonth() + 1)
+        && cron.day.includes(cursor.getDate())
+        && cron.weekday.includes(cursor.getDay())
+        && cron.hour.includes(cursor.getHours())
+        && cron.minute.includes(cursor.getMinutes())) return cursor.getTime();
+      cursor.setMinutes(cursor.getMinutes() + 1);
+    }
+    return null;
+  }
   const clock = parseClock(value.time);
   if (!clock) return null;
   const base = new Date(after);
@@ -102,6 +176,7 @@ export function describeRule(rule: unknown): { kind: string; parts: string[] } {
   if ("error" in normalized) return { kind: "invalid", parts: [] };
   const value = normalized.rule;
   if (value.kind === "at") return { kind: "at", parts: [String(value.at)] };
+  if (value.kind === "cron") return { kind: "cron", parts: [value.expression] };
   if (value.kind === "every") return { kind: "every", parts: [String(value.seconds)] };
   if (value.kind === "daily") return { kind: "daily", parts: [value.time] };
   return { kind: "weekly", parts: [value.time, value.weekdays.join(",")] };

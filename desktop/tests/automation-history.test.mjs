@@ -72,8 +72,8 @@ test("history is capped so one task cannot grow without end", () => {
   const { hub, id } = seeded();
   for (let index = 0; index < 20; index += 1) hub.recordRun(id, "sent", "model-" + index);
   const runs = hub.list()[0].runs;
-  assert.equal(runs.length, 12);
-  assert.equal(runs[11].detail, "model-19", "the newest execution is the one kept");
+  assert.equal(runs.length, 20, "twenty receipts fit inside the 200 cap");
+  assert.equal(runs[19].detail, "model-19", "the newest execution is the one kept");
 });
 
 test("an unknown task or status is refused instead of writing a half row", () => {

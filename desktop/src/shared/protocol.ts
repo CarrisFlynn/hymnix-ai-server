@@ -688,7 +688,18 @@ export type ScheduleRule =
   | { kind: "at"; at: number }
   | { kind: "every"; seconds: number }
   | { kind: "daily"; time: string }
-  | { kind: "weekly"; time: string; weekdays: number[] };
+  | { kind: "weekly"; time: string; weekdays: number[] }
+  | { kind: "cron"; expression: string };
+
+/**
+ * Where a fired task delivers, mirroring DSH: the conversation that was open, one
+ * conversation created on the first run and reused afterwards, or a new conversation
+ * for every run.
+ */
+export type AutomationTarget =
+  | { kind: "session"; sessionId?: string }
+  | { kind: "new_once"; sessionId?: string }
+  | { kind: "new" };
 
 export type AutomationRunStatus = "sent" | "blocked" | "failed";
 
@@ -705,6 +716,8 @@ export type AutomationTask = {
   title: string;
   prompt: string;
   rule: ScheduleRule;
+  /** Delivery destination; defaults to the open conversation for older tasks. */
+  target: AutomationTarget;
   enabled: boolean;
   createdAt: number;
   nextAt: number | null;
@@ -715,8 +728,8 @@ export type AutomationTask = {
 
 export type AutomationApi = {
   list: () => Promise<{ ok: boolean; tasks: AutomationTask[] }>;
-  create: (input: { title: string; prompt: string; rule: ScheduleRule }) => Promise<{ ok: boolean; task?: AutomationTask; error?: string }>;
-  update: (id: string, patch: Partial<Pick<AutomationTask, "title" | "prompt" | "enabled">> & { rule?: ScheduleRule }) => Promise<{ ok: boolean; task?: AutomationTask; error?: string }>;
+  create: (input: { title: string; prompt: string; rule: ScheduleRule; target?: AutomationTarget }) => Promise<{ ok: boolean; task?: AutomationTask; error?: string }>;
+  update: (id: string, patch: Partial<Pick<AutomationTask, "title" | "prompt" | "enabled" | "target">> & { rule?: ScheduleRule }) => Promise<{ ok: boolean; task?: AutomationTask; error?: string }>;
   remove: (id: string) => Promise<{ ok: boolean }>;
   runNow: (id: string) => Promise<{ ok: boolean }>;
   /** What happened after a task fired; only the renderer knows. */

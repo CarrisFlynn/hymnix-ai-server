@@ -609,10 +609,13 @@ function App() {
   const [automationTasks, setAutomationTasks] = useState<import("../shared/protocol").AutomationTask[]>([]);
   const [automationForm, setAutomationForm] = useState<null | {
     id: string; title: string; prompt: string;
-    kind: "daily" | "weekly" | "every" | "at";
-    time: string; weekdays: number[]; minutes: number; atLocal: string;
+    kind: "daily" | "weekly" | "every" | "at" | "cron";
+    time: string; weekdays: number[]; minutes: number; atLocal: string; expression: string;
+    target: "session" | "new_once" | "new";
   }>(null);
   const [automationError, setAutomationError] = useState("");
+  const currentSessionIdRef = useRef(currentSessionId);
+  currentSessionIdRef.current = currentSessionId;
   // ask_user_question: the model blocks here until the user answers or skips.
   const [askOpen, setAskOpen] = useState<AskQuestion[] | null>(null);
   const [askPicked, setAskPicked] = useState<Record<string, string[]>>({});
@@ -2115,7 +2118,20 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
       // This effect runs once, so it must not capture that render's send(). The
       // ref always points at the current one, and the loop waits for a model:
       // a scheduled prompt that silently finds "no model" is a lost task.
-      startFreshSession();
+      // DSH's three destinations: the open conversation, one conversation created on
+      // the first run and reused afterwards, or a new one for every run.
+      const destination = task.target?.kind === "new" ? "new" : task.target?.kind === "new_once" ? "new_once" : "session";
+      const boundId = task.target && "sessionId" in task.target ? task.target.sessionId : undefined;
+      const bound = boundId ? savedSessions.find((item) => item.id === boundId) : undefined;
+      if (destination !== "new" && bound) {
+        openSession(bound.id);
+      } else {
+        startFreshSession();
+        if (destination === "new_once") {
+          // Remember where the first run landed so later runs reuse it.
+          void window.hymnix.automation.update(task.id, { target: { kind: "new_once", sessionId: currentSessionIdRef.current } }).catch(() => undefined);
+        }
+      }
       setSessionName(task.title);
       setDraft(task.prompt);
       setActive("Chat");
@@ -4512,6 +4528,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     if (rule.kind === "daily") return tf("Every day at {time}", { time: rule.time });
     if (rule.kind === "weekly") return tf("Every {days} at {time}", { days: rule.weekdays.map((day) => t(WEEKDAY_KEYS[day])).join(getLang() === "zh" ? "、" : ", "), time: rule.time });
     if (rule.kind === "every") return tf("Every {minutes} minutes", { minutes: String(Math.max(1, Math.round(rule.seconds / 60))) });
+    if (rule.kind === "cron") return tf("Cron {expression}", { expression: rule.expression });
     return tf("Once at {time}", { time: automationStamp(rule.at) });
   };
   const automationNext = (task: import("../shared/protocol").AutomationTask): string => {
@@ -4521,7 +4538,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
   function openAutomationForm(task?: import("../shared/protocol").AutomationTask): void {
     setAutomationError("");
     if (!task) {
-      setAutomationForm({ id: "", title: "", prompt: "", kind: "daily", time: "09:00", weekdays: [1], minutes: 60, atLocal: "" });
+      setAutomationForm({ id: "", title: "", prompt: "", kind: "daily", time: "09:00", weekdays: [1], minutes: 60, atLocal: "", expression: "0 9 * * 1-5", target: "session" });
       return;
     }
     const rule = task.rule;
@@ -4532,13 +4549,16 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
       weekdays: rule.kind === "weekly" ? rule.weekdays : [1],
       minutes: rule.kind === "every" ? Math.max(1, Math.round(rule.seconds / 60)) : 60,
       atLocal: rule.kind === "at" ? new Date(rule.at - new Date(rule.at).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : "",
+      expression: rule.kind === "cron" ? rule.expression : "0 9 * * 1-5",
+      target: task.target?.kind || "session",
     });
   }
   async function saveAutomation(): Promise<void> {
     if (!automationForm) return;
     const form = automationForm;
     let rule: import("../shared/protocol").ScheduleRule;
-    if (form.kind === "daily") rule = { kind: "daily", time: form.time || "09:00" };
+    if (form.kind === "cron") rule = { kind: "cron", expression: (form.expression || "0 9 * * 1-5").trim() };
+    else if (form.kind === "daily") rule = { kind: "daily", time: form.time || "09:00" };
     else if (form.kind === "weekly") rule = { kind: "weekly", time: form.time || "09:00", weekdays: form.weekdays.length ? form.weekdays : [1] };
     else if (form.kind === "every") rule = { kind: "every", seconds: Math.max(60, Math.round(form.minutes * 60)) };
     else {
@@ -4549,8 +4569,8 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     setAutomationError("");
     try {
       const result = form.id
-        ? await window.hymnix.automation.update(form.id, { title: form.title, prompt: form.prompt, rule })
-        : await window.hymnix.automation.create({ title: form.title, prompt: form.prompt, rule });
+        ? await window.hymnix.automation.update(form.id, { title: form.title, prompt: form.prompt, rule, target: { kind: form.target } })
+        : await window.hymnix.automation.create({ title: form.title, prompt: form.prompt, rule, target: { kind: form.target } });
       if (!result.ok) { setAutomationError(t(automationErrorText(result.error))); return; }
       const list = await window.hymnix.automation.list();
       setAutomationTasks(list.tasks || []);
@@ -4630,7 +4650,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
         : <ul className="automation-list">{automationTasks.map((task) => <li key={task.id} className={"automation-row" + (task.enabled ? "" : " paused")}>
             <div className="automation-main">
               <strong>{task.title}</strong>
-              <small>{automationText(task)} · {t("Next")} {automationNext(task)}{task.lastAt ? " · " + t("Last ran") + " " + automationStamp(task.lastAt) : ""}</small>
+              <small>{automationText(task)} · {t(task.target?.kind === "new" ? "New conversation each run" : task.target?.kind === "new_once" ? "One saved conversation" : "This conversation")} · {t("Next")} {automationNext(task)}{task.lastAt ? " · " + t("Last ran") + " " + automationStamp(task.lastAt) : ""}</small>
               <p className="automation-prompt">{task.prompt}</p>
               {task.runs.length > 0 && <small className="automation-history">{t("Recent runs")}: {recentRuns(task.runs, 3).map((run) => automationStamp(run.at) + " " + t(automationRunLabel(run.status)) + (run.detail ? " · " + run.detail.slice(0, 60) : "")).join("  ·  ")}</small>}
             </div>
@@ -4647,12 +4667,16 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
           <label className="automation-field"><span>{t("Name")}</span><input value={form.title} onChange={(event) => setAutomationForm({ ...form, title: event.target.value })} placeholder={t("Morning repository check")} /></label>
           <label className="automation-field"><span>{t("Prompt")}</span><textarea value={form.prompt} onChange={(event) => setAutomationForm({ ...form, prompt: event.target.value })} rows={4} placeholder={t("Review the uncommitted changes and report risks.")} /></label>
           <div className="automation-field"><span>{t("Repeat")}</span>
-            <div className="segmented">{(['daily', 'weekly', 'every', 'at'] as const).map((kind) => <button key={kind} type="button" className={form.kind === kind ? "active" : ""} aria-pressed={form.kind === kind} onClick={() => setAutomationForm({ ...form, kind })}>{t(kind === "daily" ? "Daily" : kind === "weekly" ? "Weekly" : kind === "every" ? "Interval" : "Once")}</button>)}</div>
+            <div className="segmented">{(['daily', 'weekly', 'every', 'at', 'cron'] as const).map((kind) => <button key={kind} type="button" className={form.kind === kind ? "active" : ""} aria-pressed={form.kind === kind} onClick={() => setAutomationForm({ ...form, kind })}>{t(kind === "daily" ? "Daily" : kind === "weekly" ? "Weekly" : kind === "every" ? "Interval" : kind === "at" ? "Once" : "Cron")}</button>)}</div>
           </div>
           {(form.kind === "daily" || form.kind === "weekly") && <label className="automation-field"><span>{t("Time")}</span><input type="time" value={form.time} onChange={(event) => setAutomationForm({ ...form, time: event.target.value })} /></label>}
           {form.kind === "weekly" && <div className="automation-field"><span>{t("Days")}</span><div className="automation-days">{WEEKDAY_KEYS.map((key, index) => <button key={key} type="button" className={form.weekdays.includes(index) ? "active" : ""} aria-pressed={form.weekdays.includes(index)} onClick={() => setAutomationForm({ ...form, weekdays: form.weekdays.includes(index) ? form.weekdays.filter((day) => day !== index) : form.weekdays.concat([index]) })}>{t(key)}</button>)}</div></div>}
           {form.kind === "every" && <label className="automation-field"><span>{t("Every (minutes)")}</span><input type="number" min={1} value={form.minutes} onChange={(event) => setAutomationForm({ ...form, minutes: Math.max(1, Number(event.target.value) || 1) })} /></label>}
           {form.kind === "at" && <label className="automation-field"><span>{t("When")}</span><input type="datetime-local" value={form.atLocal} onChange={(event) => setAutomationForm({ ...form, atLocal: event.target.value })} /></label>}
+          {form.kind === "cron" && <label className="automation-field"><span>{t("Cron expression")}</span><input value={form.expression} onChange={(event) => setAutomationForm({ ...form, expression: event.target.value })} placeholder="0 9 * * 1-5" spellCheck={false} /></label>}
+          <div className="automation-field"><span>{t("Deliver to")}</span>
+            <div className="segmented">{(['session', 'new_once', 'new'] as const).map((kind) => <button key={kind} type="button" className={form.target === kind ? "active" : ""} aria-pressed={form.target === kind} onClick={() => setAutomationForm({ ...form, target: kind })}>{t(kind === "session" ? "This conversation" : kind === "new_once" ? "One saved conversation" : "A new conversation")}</button>)}</div>
+          </div>
           {automationError && <p className="error" role="alert">{automationError}</p>}
           <div className="dialog-actions">
             <button type="button" className="btn" onClick={() => setAutomationForm(null)}>{t("Cancel")}</button>

@@ -1,6 +1,14 @@
 export type Lang = "en" | "zh";
 
 export const zh: Record<string, string> = {
+  "Cron {expression}": "表达式 {expression}",
+  "New conversation each run": "每次新对话",
+  "A new conversation": "每次新对话",
+  "One saved conversation": "固定一个新对话",
+  "This conversation": "当前对话",
+  "Deliver to": "投递到",
+  "Cron expression": "Cron 表达式",
+  "Cron": "表达式",
   "RELEASE NOTES": "版本记录",
   "What changed in each version, and what it means for you.": "每一版改了什么，对你意味着什么。",
   "{count} releases": "{count} 个版本",
