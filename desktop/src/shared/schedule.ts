@@ -135,7 +135,9 @@ export function nextOccurrence(rule: unknown, after: number = Date.now()): numbe
     const cursor = new Date(after);
     cursor.setSeconds(0, 0);
     cursor.setMinutes(cursor.getMinutes() + 1);
-    const limit = after + 366 * 24 * 60 * 60 * 1000;
+    // Five years so valid but rare expressions still fire: 29 February is rarer
+    // than a year, and the old 366-day window returned null for it.
+    const limit = after + 5 * 365 * 24 * 60 * 60 * 1000;
     while (cursor.getTime() <= limit) {
       if (cron.month.includes(cursor.getMonth() + 1)
         && cron.day.includes(cursor.getDate())

@@ -23,7 +23,16 @@ try {
     const bad = await window.hymnix.tools.call({ tool: "schedule.create", args: { title: "坏表达式", prompt: "x", rule: { kind: "cron", expression: "every day" } } });
     return { offered, created: created.ok, createdId: created.result && created.result.id, rruleOk: rrule.ok, rruleError: rrule.error, rruleNext: rrule.result && rrule.result.nextAt, bad: bad.ok, badError: bad.error, count: listed.ok ? listed.result.length : null };
   });
-  console.log("TOOLS " + JSON.stringify(out));
+  const problems = [];
+  for (const name of ["schedule.create", "schedule.list", "schedule.view", "schedule.edit"]) {
+    if (!out.offered.includes(name)) problems.push("not offered: " + name);
+  }
+  if (!out.created) problems.push("create failed");
+  if (!out.rruleOk) problems.push("rrule create failed: " + (out.rruleError || ""));
+  if (out.bad) problems.push("an invalid cron was accepted");
+  if (out.count !== 2) problems.push("list returned " + out.count + " tasks, expected 2");
+  console.log((problems.length ? "FAIL: " : "PASS: ") + (problems.length ? problems.join("; ") : "the agent can create, list and refuse schedule tasks"));
+  if (problems.length) process.exitCode = 1;
 } finally {
   await app.close();
   rmSync(profile, { recursive: true, force: true });

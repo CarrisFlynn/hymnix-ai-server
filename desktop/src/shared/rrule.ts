@@ -96,6 +96,7 @@ export function parseRrule(text: unknown): Rrule | null {
     if (parsed == null) return null;
     until = parsed;
   }
+  if (parts.has("COUNT") && parts.has("UNTIL")) return null;
   let byDay: Rrule["byDay"];
   const byDayRaw = parts.get("BYDAY");
   if (byDayRaw) {
@@ -165,8 +166,30 @@ function timesFor(rule: Rrule): Array<{ hour: number; minute: number }> {
 }
 
 /** The first occurrence strictly after `after`, or null when the rule is spent. */
+function occurrenceCount(rule: Rrule, until: number, limit = 10000): number {
+  // Walk the series from DTSTART up to (and including) `until` so COUNT can be
+  // enforced: RFC 5545 counts occurrences of the whole series, not from "now".
+  let count = 0;
+  let cursor = rule.dtstart - 1;
+  for (let step = 0; step < limit; step += 1) {
+    const next = nextRruleUncapped(rule, cursor);
+    if (next == null || next > until) return count;
+    count += 1;
+    cursor = next;
+  }
+  return count;
+}
+
 export function nextRrule(rule: Rrule, after: number = Date.now()): number | null {
   if (rule.count === 0) return null;
+  if (rule.count != null) {
+    const used = occurrenceCount(rule, after);
+    if (used >= rule.count) return null;
+  }
+  return nextRruleUncapped(rule, after);
+}
+
+function nextRruleUncapped(rule: Rrule, after: number = Date.now()): number | null {
   if (rule.until != null && after >= rule.until) return null;
   const times = timesFor(rule);
   const start = new Date(rule.dtstart);

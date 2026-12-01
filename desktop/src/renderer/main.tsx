@@ -133,10 +133,6 @@ const JOB_START_SPEC = { type: "function", function: { name: "job.start", descri
 const JOB_LIST_SPEC = { type: "function", function: { name: "job.list", description: "List background jobs (shell commands, model downloads, gateway restarts) with status, elapsed time and exit code. Filter with status=running or status=finished.", parameters: { type: "object", properties: { status: { type: "string", enum: ["all", "running", "finished"] }, limit: { type: "number", description: "1-100, default 20" } }, additionalProperties: false } } };
 const JOB_OUTPUT_SPEC = { type: "function", function: { name: "job.output", description: "Read the tail of one background job\u0027s output. Use job.list first to get the id.", parameters: { type: "object", properties: { id: { type: "string" }, maxChars: { type: "number", description: "200-64000, default 8000" } }, required: ["id"], additionalProperties: false } } };
 const JOB_KILL_SPEC = { type: "function", function: { name: "job.kill", description: "Cancel a running background job and kill its process tree. Finished jobs cannot be killed.", parameters: { type: "object", properties: { id: { type: "string" } }, required: ["id"], additionalProperties: false } } };
-const SCHEDULE_LIST_SPEC = { type: "function", function: { name: "schedule.list", description: "List scheduled tasks: title, rule, whether enabled, and when each one next runs.", parameters: { type: "object", properties: { enabledOnly: { type: "boolean" }, limit: { type: "number", description: "1-100, default 50" } }, additionalProperties: false } } };
-const SCHEDULE_CREATE_SPEC = { type: "function", function: { name: "schedule.create", description: "Create a scheduled task. It sends a prompt to a fresh conversation when it fires. The rule is one of: {kind:\"at\", at:<epoch ms>}, {kind:\"every\", seconds:>=60}, {kind:\"daily\", time:\"HH:MM\"}, {kind:\"weekly\", time:\"HH:MM\", weekdays:[0-6]}.", parameters: { type: "object", properties: { title: { type: "string" }, prompt: { type: "string" }, rule: { type: "object", description: "See the description for the four accepted shapes." } }, required: ["title", "prompt", "rule"], additionalProperties: false } } };
-const SCHEDULE_UPDATE_SPEC = { type: "function", function: { name: "schedule.update", description: "Change a scheduled task: title, prompt, rule, or enabled. Sending only {enabled:false} pauses it; {enabled:true} resumes it.", parameters: { type: "object", properties: { id: { type: "string" }, title: { type: "string" }, prompt: { type: "string" }, rule: { type: "object" }, enabled: { type: "boolean" } }, required: ["id"], additionalProperties: false } } };
-const SCHEDULE_REMOVE_SPEC = { type: "function", function: { name: "schedule.remove", description: "Delete a scheduled task permanently. Prefer schedule.update with enabled false when you only want to pause it.", parameters: { type: "object", properties: { id: { type: "string" } }, required: ["id"], additionalProperties: false } } };
 const SKILL_LIST_SPEC = { type: "function", function: { name: "skill.list", description: "List installed skills (id, name, one-line description).", parameters: { type: "object", properties: {}, additionalProperties: false } } };
 const SKILL_LOAD_SPEC = { type: "function", function: { name: "skill.load", description: "Load one skill's full instructions by id before doing a task it covers.", parameters: { type: "object", properties: { id: { type: "string" } }, required: ["id"], additionalProperties: false } } };
 const AGENT_SPAWN_SPEC = { type: "function", function: { name: "agent.spawn", description: "Create a named agent with its own conversation history. Set parent to nest it under another agent so the panel can show a tree.", parameters: { type: "object", properties: { name: { type: "string" }, system: { type: "string" }, parent: { type: "string", description: "Existing agent name to nest under" } }, required: ["name"], additionalProperties: false } } };
@@ -158,9 +154,9 @@ const SHORTCUT_KEY = "hymnix.shortcuts.v1";
 
 /** Read-only tools the model is allowed to call mid-turn. */
 /** Tools the main process executes itself and that change this machine. They ask first. */
-const DANGER_LOCAL_TOOLS = new Set(["fs.write", "fs.edit", "patch.apply", "fs.mkdir", "fs.move", "fs.remove", "shell.run", "term.start", "term.write", "term.stop", "test.run", "lsp.rename"]);
+const DANGER_LOCAL_TOOLS = new Set(["fs.write", "fs.edit", "patch.apply", "fs.mkdir", "fs.move", "fs.remove", "shell.run", "term.start", "term.write", "term.stop", "test.run", "lsp.rename", "schedule.create", "schedule.list", "schedule.view", "schedule.edit"]);
 
-const ADVERTISED_TOOLS = new Set(["time.now", "calc", "sysinfo", "fs.list", "fs.read", "fs.stat", "fs.write", "fs.edit", "patch.apply", "shell.run", "term.start", "term.write", "term.read", "term.stop", "term.list", "repo.tree", "repo.search", "repo.read", "web.fetch", "test.run", "lsp.rename"]);
+const ADVERTISED_TOOLS = new Set(["time.now", "calc", "sysinfo", "fs.list", "fs.read", "fs.stat", "fs.write", "fs.edit", "patch.apply", "shell.run", "term.start", "term.write", "term.read", "term.stop", "term.list", "repo.tree", "repo.search", "repo.read", "web.fetch", "test.run", "lsp.rename", "schedule.create", "schedule.list", "schedule.view", "schedule.edit"]);
 
 /**
  * The model's own plan channel. It is handled in this process — no IPC, no
@@ -617,6 +613,11 @@ function App() {
   const [receiptsFor, setReceiptsFor] = useState<string | null>(null);
   const currentSessionIdRef = useRef(currentSessionId);
   currentSessionIdRef.current = currentSessionId;
+  // The fire handler runs once, so it must not close over the first render's list:
+  // a task bound to a conversation created later would never find it.
+  const savedSessionsRef = useRef(savedSessions);
+  savedSessionsRef.current = savedSessions;
+  const openSessionRef = useRef<(id: string) => void>(() => undefined);
   // ask_user_question: the model blocks here until the user answers or skips.
   const [askOpen, setAskOpen] = useState<AskQuestion[] | null>(null);
   const [askPicked, setAskPicked] = useState<Record<string, string[]>>({});
@@ -1158,7 +1159,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
   }
   const toolSpecs = useMemo(() => {
     const advertised = tools.filter((item) => ADVERTISED_TOOLS.has(item.name)).map((item) => ({ type: "function" as const, function: { name: item.name, description: item.description, parameters: item.schema } }));
-    return [TODO_TOOL_SPEC, SUBAGENT_TOOL_SPEC, AGENT_SPAWN_SPEC, AGENT_SEND_SPEC, AGENT_LIST_SPEC, AGENT_CLOSE_SPEC, CODE_OUTLINE_SPEC, CODE_DEFINITION_SPEC, CODE_REFERENCES_SPEC, GOAL_TOOL_SPEC, GOAL_READ_SPEC, SKILL_LIST_SPEC, SKILL_LOAD_SPEC, RUN_CODE_SPEC, LSP_SPEC, READ_IMAGE_SPEC, WORKTREE_LIST_SPEC, WORKTREE_CREATE_SPEC, WORKTREE_REMOVE_SPEC, LIST_SESSION_SPEC, SESSION_SEARCH_SPEC, AGENT_WAIT_SPEC, AGENT_INTERRUPT_SPEC, AGENT_FANOUT_SPEC, ASK_USER_SPEC, PRESENT_SPEC, WEB_SEARCH_SPEC, JOB_START_SPEC, JOB_LIST_SPEC, JOB_OUTPUT_SPEC, JOB_KILL_SPEC, SCHEDULE_LIST_SPEC, SCHEDULE_CREATE_SPEC, SCHEDULE_UPDATE_SPEC, SCHEDULE_REMOVE_SPEC, ...advertised];
+    return [TODO_TOOL_SPEC, SUBAGENT_TOOL_SPEC, AGENT_SPAWN_SPEC, AGENT_SEND_SPEC, AGENT_LIST_SPEC, AGENT_CLOSE_SPEC, CODE_OUTLINE_SPEC, CODE_DEFINITION_SPEC, CODE_REFERENCES_SPEC, GOAL_TOOL_SPEC, GOAL_READ_SPEC, SKILL_LIST_SPEC, SKILL_LOAD_SPEC, RUN_CODE_SPEC, LSP_SPEC, READ_IMAGE_SPEC, WORKTREE_LIST_SPEC, WORKTREE_CREATE_SPEC, WORKTREE_REMOVE_SPEC, LIST_SESSION_SPEC, SESSION_SEARCH_SPEC, AGENT_WAIT_SPEC, AGENT_INTERRUPT_SPEC, AGENT_FANOUT_SPEC, ASK_USER_SPEC, PRESENT_SPEC, WEB_SEARCH_SPEC, JOB_START_SPEC, JOB_LIST_SPEC, JOB_OUTPUT_SPEC, JOB_KILL_SPEC, ...advertised];
   }, [tools]);
   useEffect(() => { toolSpecsRef.current = toolSpecs; }, [toolSpecs]);
   /**
@@ -1476,30 +1477,6 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
       const stopped = await window.hymnix.jobs.stop(found.job.id).catch((reason: unknown) => ({ ok: false, error: String(reason) }));
       recordEvidence({ kind: "tool", title: "job.kill", detail: found.job.title.slice(0, 100), status: stopped.ok ? "ok" : "error", durationMs: Math.round(performance.now() - started) });
       return JSON.stringify({ ok: Boolean(stopped.ok), id: found.job.id, ...(stopped.ok ? {} : { error: (stopped as { error?: string }).error || "kill_failed" }) });
-    }
-    if (call.name === "schedule.list") {
-      const listing = await window.hymnix.automation.list().catch((reason: unknown) => ({ ok: false, tasks: [] as AutomationTask[], error: String(reason) }));
-      if (listing.ok === false) return JSON.stringify({ ok: false, error: (listing as { error?: string }).error || "schedules_unavailable" });
-      return JSON.stringify({ ok: true, ...scheduleForModel(listing.tasks || [], args) });
-    }
-    if (call.name === "schedule.create") {
-      const created = await window.hymnix.automation.create({ title: String(args.title || ""), prompt: String(args.prompt || ""), rule: args.rule as ScheduleRule }).catch((reason: unknown) => ({ ok: false, error: String(reason) } as { ok: boolean; task?: AutomationTask; error?: string }));
-      if (!created.ok) return JSON.stringify({ ok: false, error: created.error || "create_failed" });
-      recordEvidence({ kind: "tool", title: "schedule.create", detail: String(created.task?.title || "").slice(0, 100), status: "ok", durationMs: Math.round(performance.now() - started) });
-      return JSON.stringify({ ok: true, task: summarizeTask(created.task) });
-    }
-    if (call.name === "schedule.update") {
-      const patch = buildSchedulePatch(args as Record<string, unknown>);
-      if (isEmptyPatch(patch)) return JSON.stringify({ ok: false, error: "no_fields" });
-      const updated = await window.hymnix.automation.update(String(args.id || ""), patch).catch((reason: unknown) => ({ ok: false, error: String(reason) } as { ok: boolean; task?: AutomationTask; error?: string }));
-      if (!updated.ok) return JSON.stringify({ ok: false, error: updated.error || "update_failed" });
-      recordEvidence({ kind: "tool", title: "schedule.update", detail: String(updated.task?.title || "").slice(0, 100), status: "ok", durationMs: Math.round(performance.now() - started) });
-      return JSON.stringify({ ok: true, task: summarizeTask(updated.task) });
-    }
-    if (call.name === "schedule.remove") {
-      const removed = await window.hymnix.automation.remove(String(args.id || "")).catch((reason: unknown) => ({ ok: false, error: String(reason) }));
-      recordEvidence({ kind: "tool", title: "schedule.remove", detail: String(args.id || ""), status: removed.ok ? "ok" : "error", durationMs: Math.round(performance.now() - started) });
-      return JSON.stringify({ ok: Boolean(removed.ok), ...(removed.ok ? {} : { error: (removed as { error?: string }).error || "not_found" }) });
     }
     if (call.name === "agent.spawn") {
       const spawned = spawnAgent(agentsRef.current, String(args.name || ""), String(args.system || ""), String(args.parent || ""));
@@ -2123,14 +2100,18 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
       // the first run and reused afterwards, or a new one for every run.
       const destination = task.target?.kind === "new" ? "new" : task.target?.kind === "new_once" ? "new_once" : "session";
       const boundId = task.target && "sessionId" in task.target ? task.target.sessionId : undefined;
-      const bound = boundId ? savedSessions.find((item) => item.id === boundId) : undefined;
+      const bound = boundId ? savedSessionsRef.current.find((item) => item.id === boundId) : undefined;
+      let deliveredTo = "";
       if (destination !== "new" && bound) {
-        openSession(bound.id);
+        openSessionRef.current(bound.id);
+        deliveredTo = bound.id;
       } else {
-        startFreshSession();
+        // startFreshSession returns the id it allocated: reading the ref straight away
+        // would still hold the previous conversation, which is how a "saved" target
+        // ended up pointing at the wrong session.
+        deliveredTo = startFreshSession();
         if (destination === "new_once") {
-          // Remember where the first run landed so later runs reuse it.
-          void window.hymnix.automation.update(task.id, { target: { kind: "new_once", sessionId: currentSessionIdRef.current } }).catch(() => undefined);
+          void window.hymnix.automation.update(task.id, { target: { kind: "new_once", sessionId: deliveredTo } }).catch(() => undefined);
         }
       }
       setSessionName(task.title);
@@ -2457,7 +2438,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     startFreshSession();
     setActive("Chat");
   }
-  function startFreshSession(): void {
+  function startFreshSession(): string {
     cancel();
     const id = newSessionId();
     // A new chat is empty. Switching only the id left the previous transcript in place,
@@ -2470,6 +2451,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     setSessionName(t("New chat"));
     setActive("Chat");
     window.setTimeout(() => composerRef.current?.focus(), 0);
+    return id;
   }
   function openSession(id: string): void {
     if (id === currentSessionId) { setActive("Chat"); return; }
@@ -2481,6 +2463,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     updatePlan(loadPlan(window.localStorage, record.id)); setOpenStepId(null);
     setActive("Chat"); setFollowSignal((value) => value + 1);
   }
+  openSessionRef.current = openSession;
   function togglePinSession(id: string): void {
     setSavedSessions((current) => {
       const next = current.map((item) => item.id === id ? { ...item, pinned: !item.pinned, updatedAt: new Date().toISOString() } : item);

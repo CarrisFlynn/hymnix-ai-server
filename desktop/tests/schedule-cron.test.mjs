@@ -47,3 +47,13 @@ test("after folds into a one-off instant at least a minute out", () => {
 test("an invalid cron is refused instead of guessed at", () => {
   assert.equal(normalizeRule({ kind: "cron", expression: "every morning" }).error, "invalid_rule");
 });
+
+test("a leap-day expression reaches the next 29 February", () => {
+  const rule = { kind: "cron", expression: "0 0 29 2 *" };
+  const next = nextOccurrence(rule, new Date(2026, 0, 1).getTime());
+  assert.ok(next !== null, "29 February must not be treated as impossible");
+  const date = new Date(next);
+  assert.equal(date.getMonth(), 1);
+  assert.equal(date.getDate(), 29);
+  assert.equal(date.getFullYear(), 2028);
+});

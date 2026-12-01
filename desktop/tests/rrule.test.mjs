@@ -44,3 +44,18 @@ test("unsupported rules are refused instead of approximated", () => {
   assert.equal(parseRrule("DTSTART:20261201T090000\nRRULE:FREQ=WEEKLY;BYSETPOS=1"), null);
   assert.equal(parseRrule("RRULE:FREQ=DAILY"), null);
 });
+
+test("COUNT limits the series to the stated number of occurrences", () => {
+  const rule = parseRrule("DTSTART:20261201T090000\nRRULE:FREQ=DAILY;COUNT=3");
+  assert.ok(rule);
+  const first = nextRrule(rule, new Date(2026, 11, 1, 8).getTime());
+  const second = nextRrule(rule, first);
+  const third = nextRrule(rule, second);
+  const fourth = nextRrule(rule, third);
+  assert.ok(first !== null && second !== null && third !== null);
+  assert.equal(fourth, null, "a three-occurrence rule stops after the third");
+});
+
+test("COUNT and UNTIL together are refused", () => {
+  assert.equal(parseRrule("DTSTART:20261201T090000\nRRULE:FREQ=DAILY;COUNT=3;UNTIL=20261210T235959"), null);
+});

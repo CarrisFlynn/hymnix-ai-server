@@ -24,7 +24,7 @@ try {
   await win.evaluate(() => window.__hymnixDev.navigate("Automation"));
   await win.waitForTimeout(800);
   console.log("ROWS " + JSON.stringify(await win.evaluate(() => [...document.querySelectorAll(".automation-row")].map((r) => r.innerText.replace(/\s+/g, " ").slice(0, 90)))));
-  await win.screenshot({ path: resolve(cwd, "../docs/audit-1.4.0/automation-page.png") });
+  await win.screenshot({ path: resolve(process.env.TEMP || cwd, "hymnix-automation-page.png") });
 } finally {
   await app.close();
   rmSync(profile, { recursive: true, force: true });

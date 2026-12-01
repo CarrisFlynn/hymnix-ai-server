@@ -25,6 +25,25 @@ A release about the parts you touch with a mouse: how much reasoning you ask for
 - The behavioural gate covers 304 JavaScript tests and 18 Python tests, a contrast check of 279 colour pairs across nine themes, a tool advertising check and four browser probes.
 
 
+
+## 1.5.3
+
+A pass over the places where a tool told the model something that was not true.
+
+### Tools
+
+- `shell.run` keeps the tail of each stream and spills the full log to disk.
+- `fs.read` reads deep into large files window by window, and reports `totalLines` when the read reaches the end.
+- `web.fetch` no longer calls a truncated page complete: the ceiling is 2 MB, a capped body says so, and the HTML is converted to text.
+- `repo.search` narrows by `include` and `path`, and reports `filesCapped` and `candidates` when the file list hits its ceiling.
+- Workspace instruction files (AGENTS.md and the three counterparts) enter the system prompt, bounded and attributed.
+
+### Context
+
+- Every turn carries the local time and zone.
+- `/compact` folds on demand, idempotently.
+- Repeated identical tool calls are flagged once at three, five and eight repetitions.
+
 ## 1.5.2
 
 A patch release. It fixes the regressions 1.5.1 shipped, the backlog the audits kept marking untouched, and one sharing check that was shown but not enforced. No new features.

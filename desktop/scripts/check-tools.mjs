@@ -15,7 +15,7 @@ import { resolve } from "node:path";
 import { rmSync } from "node:fs";
 
 /** Tools a coding turn must be able to call. */
-const REQUIRED = ["fs.read", "fs.write", "fs.edit", "patch.apply", "shell.run", "term.start", "repo.search", "repo.tree", "web.fetch", "test.run"];
+const REQUIRED = ["fs.read", "fs.write", "fs.edit", "patch.apply", "shell.run", "term.start", "repo.search", "repo.tree", "web.fetch", "test.run", "schedule.create", "schedule.list", "schedule.view", "schedule.edit"];
 
 const cwd = resolve(process.cwd());
 const profile = resolve(process.env.TEMP || cwd, "hymnix-check-tools");
@@ -45,6 +45,8 @@ try {
   console.log("check-tools: the model is offered " + names.length + " tools");
   const missing = REQUIRED.filter((name) => !names.includes(name));
   if (missing.length) problems.push("not offered to the model: " + missing.join(", "));
+  const duplicates = names.filter((name, index) => names.indexOf(name) !== index);
+  if (duplicates.length) problems.push("offered twice, so one of them is shadowed: " + [...new Set(duplicates)].join(", "));
 } catch (error) {
   problems.push(String(error instanceof Error ? error.message : error).slice(0, 300));
 } finally {

@@ -46,12 +46,12 @@ export const CHANGELOG: ChangelogRelease[] = [
           },
           {
             "label": "AGENTS.md",
-            "zh": "工作区指令文件纳入 system prompt：按目录层级合并、长度截断、来源标注。",
+            "zh": "工作区根目录的指令文件纳入 system prompt：读取 AGENTS.md 等四个已知文件，长度截断并标注来源。",
             "en": "Workspace instruction files reach the system prompt."
           },
           {
             "label": "fs.read",
-            "zh": "区间读取按行窗口推进，大文件深行可达；返回真实总行数。",
+            "zh": "区间读取按行窗口推进，大文件深行可达；读到文件末尾时返回 totalLines。",
             "en": "Ranged reads walk windows so deep lines are reachable."
           },
           {
@@ -61,7 +61,7 @@ export const CHANGELOG: ChangelogRelease[] = [
           },
           {
             "label": "repo.search",
-            "zh": "新增 include（单 glob）与 path（子树）过滤；文件列表截断时返回 dropped 计数。",
+            "zh": "新增 include（单 glob）与 path（子树）过滤；文件列表触顶时返回 filesCapped 与 candidates。",
             "en": "Narrows by include and path, reporting dropped counts."
           },
           {
