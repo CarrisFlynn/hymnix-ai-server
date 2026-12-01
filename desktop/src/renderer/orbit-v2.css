@@ -2327,3 +2327,9 @@ kbd { padding: 2px 5px; border: 1px solid var(--border); border-radius: 4px; bac
 :root[data-reduce-motion="true"] .effort-stars {
   transition-duration: 140ms !important;
 }
+
+/* Delivery receipts: one row per attempt, newest first. */
+.automation-receipts { display: flex; flex-direction: column; gap: 6px; max-height: 320px; overflow: auto; margin: 8px 0 4px; }
+.automation-receipt { display: grid; grid-template-columns: 72px 132px minmax(0, 1fr); align-items: center; gap: 10px; padding: 6px 8px; border-radius: 7px; background: var(--sunken); font-size: calc(12px * var(--text-scale, 1)); }
+.automation-receipt-time { color: var(--muted); font-variant-numeric: tabular-nums; }
+.automation-receipt-detail { color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -689,7 +689,8 @@ export type ScheduleRule =
   | { kind: "every"; seconds: number }
   | { kind: "daily"; time: string }
   | { kind: "weekly"; time: string; weekdays: number[] }
-  | { kind: "cron"; expression: string };
+  | { kind: "cron"; expression: string }
+  | { kind: "rrule"; rrule: string };
 
 /**
  * Where a fired task delivers, mirroring DSH: the conversation that was open, one

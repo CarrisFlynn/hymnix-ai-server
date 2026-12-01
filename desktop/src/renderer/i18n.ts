@@ -1,6 +1,12 @@
 export type Lang = "en" | "zh";
 
 export const zh: Record<string, string> = {
+  "RRULE": "RRULE 规则",
+  "Recurring rule": "重复规则",
+  "No delivery yet.": "还没有投递。",
+  "{count} receipts kept, newest first.": "保留 {count} 条，最新在上。",
+  "Deliveries for {title}": "{title} 的投递记录",
+  "Deliveries": "投递记录",
   "Create a scheduled task: ": "创建一个定时任务：",
   "Ask the agent to create one": "让 Agent 创建一个",
   "Cron {expression}": "表达式 {expression}",

@@ -333,7 +333,7 @@ function needSchedule(): ScheduleBridge {
 
 registerTool({
   name: "schedule.create",
-  description: "Create a scheduled instruction. rule is one of {kind:'cron',expression:'0 9 * * 1-5'} (five-field cron, local time), {kind:'daily',time:'09:00'}, {kind:'weekly',time:'09:00',weekdays:[1,2,3,4,5]}, {kind:'every',seconds:3600}, {kind:'after',seconds:600} or {kind:'at',at:<epoch ms>}. target is {kind:'session'} to deliver to the open conversation, {kind:'new_once'} for one conversation created on the first run and reused, or {kind:'new'} for a new conversation each run (not faster than 60 seconds).",
+  description: "Create a scheduled instruction. rule is one of {kind:'cron',expression:'0 9 * * 1-5'} (five-field cron, local time), {kind:'daily',time:'09:00'}, {kind:'weekly',time:'09:00',weekdays:[1,2,3,4,5]}, {kind:'every',seconds:3600}, {kind:'after',seconds:600}, {kind:'at',at:<epoch ms>}, or {kind:'rrule',rrule:'DTSTART:20261201T090000\\nRRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR'} for the recurrence family (DAILY/WEEKLY/MONTHLY/YEARLY with INTERVAL, COUNT, UNTIL, BYDAY, BYMONTHDAY, BYMONTH, BYHOUR, BYMINUTE). target is {kind:'session'} to deliver to the open conversation, {kind:'new_once'} for one conversation created on the first run and reused, or {kind:'new'} for a new conversation each run (not faster than 60 seconds).",
   schema: {
     type: "object",
     properties: {

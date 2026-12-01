@@ -7,8 +7,9 @@
  * just fired cannot fire twice in the same second.
  */
 import type { ScheduleRule } from "./protocol";
+import { nextRrule, parseRrule } from "./rrule.ts";
 
-export const RULE_KINDS: string[] = ["at", "after", "every", "daily", "weekly", "cron"];
+export const RULE_KINDS: string[] = ["at", "after", "every", "daily", "weekly", "cron", "rrule"];
 
 const WEEKDAYS: number[] = [0, 1, 2, 3, 4, 5, 6];
 
@@ -86,6 +87,11 @@ export function normalizeRule(rule: unknown): { rule: ScheduleRule } | { error: 
     if (!Number.isFinite(seconds) || seconds < 60) return { error: "frequency_too_high" };
     return { rule: { kind: "at", at: Date.now() + seconds * 1000 } };
   }
+  if (kind === "rrule") {
+    const parsed = parseRrule(source.rrule);
+    if (!parsed) return { error: "invalid_rule" };
+    return { rule: { kind: "rrule", rrule: String(source.rrule).trim() } };
+  }
   if (kind === "cron") {
     const expression = String(source.expression ?? "").trim().replace(/\s+/g, " ");
     if (!parseCron(expression)) return { error: "invalid_rule" };
@@ -119,6 +125,10 @@ export function nextOccurrence(rule: unknown, after: number = Date.now()): numbe
   const value = normalized.rule;
   if (value.kind === "at") return value.at > after ? value.at : null;
   if (value.kind === "every") return after + value.seconds * 1000;
+  if (value.kind === "rrule") {
+    const parsed = parseRrule(value.rrule);
+    return parsed ? nextRrule(parsed, after) : null;
+  }
   if (value.kind === "cron") {
     const cron = parseCron(value.expression);
     if (!cron) return null;
@@ -176,6 +186,7 @@ export function describeRule(rule: unknown): { kind: string; parts: string[] } {
   if ("error" in normalized) return { kind: "invalid", parts: [] };
   const value = normalized.rule;
   if (value.kind === "at") return { kind: "at", parts: [String(value.at)] };
+  if (value.kind === "rrule") return { kind: "rrule", parts: [value.rrule.split("\n")[1] || value.rrule] };
   if (value.kind === "cron") return { kind: "cron", parts: [value.expression] };
   if (value.kind === "every") return { kind: "every", parts: [String(value.seconds)] };
   if (value.kind === "daily") return { kind: "daily", parts: [value.time] };
