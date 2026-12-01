@@ -45,7 +45,7 @@ import { DEFAULT_SHORTCUTS, bindingKeycaps, eventBinding, findConflicts, matches
 import { activeStep, applyTodos, attachEvidence, createPlan, formatDuration as formatPlanDuration, markStep, planPercent, planStats, type PlanState, type PlanStep, type PlanStatus } from "./lib/plan.js";
 import { PLAN_STORE_KEY, clearPlans, forgetPlan, loadPlan, savePlan } from "./lib/plan-store.js";
 import { automationRunDecision, automationRunLabel, recentRuns } from "./lib/automation-run.js";
-import { buildWire, compactConversation } from "./lib/compaction.js";
+import { buildWire, compactConversation, forceCompact } from "./lib/compaction.js";
 import { RepeatGuard } from "./lib/loop-guard.js";
 import { CONTEXT_BUDGET_TOKENS, contextBudgetFor } from "./lib/context-window.js";
 import { sessionToMarkdown } from "./lib/session-export.js";
@@ -289,6 +289,7 @@ const SLASH_COMMANDS = [
   { name: "/clear", detail: "Clear this conversation" },
   { name: "/export", detail: "Export the conversation as text" },
   { name: "/system", detail: "Set a system prompt", insert: "/system " },
+  { name: "/compact", detail: "Fold the conversation into a summary now" },
 ];
 
 const DEFAULT_UI_SETTINGS = { betaChannel: false, runAtStartup: false, dpiScaling: false, startFullscreen: false, autoUpdate: true, smoothScroll: true, gpuAcceleration: true, cacheDir: "", previewMode: "inapp" as "inapp" | "browser" };
@@ -2309,22 +2310,48 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     return () => { live = false; };
   }, [model, currentSessionId, savedSessions]);
 
+  /** The summary card's wording, in one place: the automatic fold and /compact agree. */
+  function foldCardFormat(info: { previous?: string; requests: string[]; assistants: number; keptRecent: number }): string {
+    const lines = [t("Earlier context (folded to stay inside the model window)")];
+    if (info.previous) lines.push("", info.previous);
+    if (info.requests.length) {
+      lines.push("", t("What you asked for:"));
+      for (const [index, request] of info.requests.entries()) lines.push(index + 1 + ". " + request);
+    }
+    lines.push("", tf("{count} earlier assistant replies were dropped; the newest {kept} messages are unchanged.", { count: String(info.assistants), kept: String(info.keptRecent) }));
+    return lines.join("\n");
+  }
+
+  /**
+   * /compact: fold now instead of waiting for the budget to be exceeded.
+   *
+   * Same deterministic fold the automatic effect uses, on demand, with the counts the
+   * user needs to see what it cost. It consumes no model turn, and it refuses politely
+   * while a turn is running rather than folding messages out from under the request.
+   */
+  function compactNow(): void {
+    if (chatBusy || requestRef.current) {
+      setToast({ message: t("Condensation is unavailable while a turn is running.") });
+      window.setTimeout(() => setToast(null), 3200);
+      return;
+    }
+    const result = forceCompact(messages, { format: foldCardFormat });
+    if (!result.folded) {
+      setToast({ message: t("Nothing to compact yet.") });
+      window.setTimeout(() => setToast(null), 3200);
+      return;
+    }
+    setMessages(result.messages);
+    // The two real numbers, not a "saved" claim: folding a very short conversation can
+    // cost more than it frees, and the message should not hide that.
+    setToast({ message: tf("Folded {count} messages; the model now sees about {after} tokens instead of {before}.", { count: String(result.folded), before: String(result.tokensBefore), after: String(result.tokensAfter) }) });
+    window.setTimeout(() => setToast(null), 3600);
+  }
+
   useEffect(() => {
     if (!contextKnown) return;
     if (chatBusy || requestRef.current || editingMessageIndex != null) return;
-    const trimmed = compactConversation(messages, {
-      budget: contextBudget,
-      format: (info) => {
-        const lines = [t("Earlier context (folded to stay inside the model window)")];
-        if (info.previous) lines.push("", info.previous);
-        if (info.requests.length) {
-          lines.push("", t("What you asked for:"));
-          for (const [index, request] of info.requests.entries()) lines.push(index + 1 + ". " + request);
-        }
-        lines.push("", tf("{count} earlier assistant replies were dropped; the newest {kept} messages are unchanged.", { count: String(info.assistants), kept: String(info.keptRecent) }));
-        return lines.join("\n");
-      },
-    });
+    const trimmed = compactConversation(messages, { budget: contextBudget, format: foldCardFormat });
     if (!trimmed.folded) return;
     setMessages(trimmed.messages);
   }, [messages, chatBusy, editingMessageIndex, contextBudget, contextKnown]);
@@ -2647,6 +2674,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
       return true;
     }
     if (command === "clear") { clearCurrentConversation(); return true; }
+    if (command === "compact") { compactNow(); return true; }
     if (command === "export") { void exportChat(); return true; }
     if (command === "system") {
       setSystemPrompt(argument);

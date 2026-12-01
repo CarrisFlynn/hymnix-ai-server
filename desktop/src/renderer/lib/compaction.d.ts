@@ -8,4 +8,5 @@ export declare const CONTEXT_KEEP_RECENT: number;
 export declare function conversationTokens(messages: readonly unknown[] | null | undefined): number;
 export declare function shouldCompact(messages: readonly unknown[] | null | undefined, options?: { keepRecent?: number; budget?: number }): boolean;
 export declare function buildWire(messages: readonly unknown[] | null | undefined, systemPrompt?: string): Array<{ role: "system" | "user" | "assistant"; content: string }>;
+export declare function forceCompact(messages: readonly CompactMessage[] | null | undefined, options?: CompactOptions): { messages: CompactMessage[]; folded: number; tokensBefore: number; tokensAfter: number };
 export declare function compactConversation(messages: readonly CompactMessage[] | null | undefined, options?: CompactOptions): { messages: CompactMessage[]; folded: number; tokensBefore: number; tokensAfter: number };

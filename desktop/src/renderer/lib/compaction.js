@@ -128,6 +128,18 @@ export function compactConversation(messages, options = {}) {
 }
 
 /**
+ * Fold now, whatever the size: this is /compact, not the automatic trigger.
+ *
+ * The automatic path folds only when the conversation is already over budget, so a
+ * user who wants to free room before a long task has no way to ask for it. Passing
+ * the smallest budget the fold accepts makes the same deterministic fold happen on
+ * demand; a conversation with nothing to fold comes back unchanged with `folded: 0`.
+ */
+export function forceCompact(messages, options = {}) {
+  return compactConversation(messages, { ...options, budget: 1 });
+}
+
+/**
  * The exact list the model receives. A folded card is a normal assistant turn on
  * the wire, which is what lets the summary stand in for the turns it replaced.
  */
