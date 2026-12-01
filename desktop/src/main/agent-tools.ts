@@ -202,6 +202,11 @@ const TREE_COUNT_CAP = 50000;
 /** One folder listing: enough for any real directory, and what happens after is reported. */
 const LIST_LIMIT = 1000;
 /** How many files one search will gather before it starts without the rest, and how many it may be asked for. */
+/** glob: how many matches are shown, and how many paths the walk may collect. */
+const GLOB_LIMIT = 100;
+const GLOB_MAX = 1000;
+const GLOB_SCAN_CAP = 20000;
+
 const SEARCH_FILE_CAP = 4000;
 const SEARCH_FILE_MAX = 20000;
 
@@ -770,6 +775,68 @@ registerTool({
     const exact = tally.seen < tally.cap;
     const notice = retentionNotice({ what: "paths", retention: { kept: out.length, omitted, exact }, hint: "Raise limit, lower depth, or ask for a sub-path." });
     return { entries: out, truncated: omitted > 0, omitted, exact, ...(notice ? { notice } : {}) };
+  },
+});
+
+registerTool({
+  name: "repo.glob",
+  description: "Find files by path pattern, newest first. A pattern with no slash matches the file name at any depth (\"*.ts\"); one with a slash matches the workspace-relative path (\"src/**/*.md\"). Skips node_modules, .git, dist and release, and says how many matches it left out.",
+  schema: {
+    type: "object",
+    properties: {
+      pattern: { type: "string", description: "Glob to match, e.g. *.ts or docs/**/*.md" },
+      path: { type: "string", description: "Folder to search inside, workspace-relative; default the whole workspace" },
+      limit: { type: "number", description: "How many paths to show, 1-1000, default 100" },
+    },
+    required: ["pattern"],
+  },
+  danger: false,
+  handler: (args) => {
+    const pattern = String(args.pattern || "").trim();
+    if (!pattern) fail("pattern_required");
+    if (pattern.startsWith("!")) fail("pattern_negated");
+    if (pattern.includes(",")) fail("pattern_list");
+    const limit = Math.min(Math.max(Number(args.limit) || GLOB_LIMIT, 1), GLOB_MAX);
+    const from = safePath(args.path ?? ".");
+    if (!statSync(from).isDirectory()) fail("not_a_directory");
+    const files: string[] = [];
+    // One path past the cap is enough to know the walk itself was cut short; a list
+    // that merely happens to end at the cap is otherwise indistinguishable from a
+    // complete one, which is how "no such file" gets asserted about a file that exists.
+    walk(from, 8, files, GLOB_SCAN_CAP + 1);
+    const filesCapped = files.length > GLOB_SCAN_CAP;
+    const scanned = filesCapped ? files.slice(0, GLOB_SCAN_CAP) : files;
+    const root = resolve(toolRoot());
+    const rows: Array<{ rel: string; mtimeMs: number; size: number }> = [];
+    for (const rel of scanned) {
+      if (rel.endsWith("/")) continue;
+      if (!matchesGlob(rel, pattern)) continue;
+      try {
+        const info = statSync(join(root, rel));
+        rows.push({ rel, mtimeMs: info.mtimeMs, size: info.size });
+      } catch { /* deleted while the walk ran: not a match any more */ }
+    }
+    // Newest first: the file just written is the one the caller usually wants, and the
+    // head window has to be the useful end. Ties fall back to the path, so the answer
+    // is stable between runs. (DSH's glob is modification-time ordered for the same
+    // reason; dsh-tool-fs-search README.)
+    rows.sort((a, b) => b.mtimeMs - a.mtimeMs || a.rel.localeCompare(b.rel));
+    const { kept, retention } = retainItems(rows, limit);
+    const notes: string[] = [];
+    const notice = retentionNotice({ what: "files", retention, hint: "Raise limit, narrow the pattern, or search a sub-path." });
+    if (notice) notes.push(notice);
+    if (filesCapped) notes.push("The walk stopped after " + GLOB_SCAN_CAP + " paths, so matches beyond it were not seen; search a sub-path to go deeper.");
+    return {
+      pattern,
+      path: relPath(from),
+      entries: kept.map((row) => row.rel),
+      count: kept.length,
+      total: rows.length,
+      truncated: retention.omitted > 0 || filesCapped,
+      omitted: retention.omitted,
+      exact: retention.exact && !filesCapped,
+      ...(notes.length ? { notice: notes.join(" ") } : {}),
+    };
   },
 });
 

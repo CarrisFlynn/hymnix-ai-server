@@ -13,7 +13,7 @@ for (let i = 0; i < 40; i += 1) { const b = await win.evaluate(() => window.hymn
 const listed = await win.evaluate(() => window.hymnix.tools.list());
 const names = (listed.tools || []).map((t) => t.name);
 console.log("TOOLS_COUNT " + names.length);
-console.log("TOOLS_HAS " + ["fs.read","fs.write","fs.edit","patch.apply","repo.tree","repo.search","time.now","calc","sysinfo"].filter((n) => names.includes(n)).join(","));
+console.log("TOOLS_HAS " + ["fs.read","fs.write","fs.edit","patch.apply","repo.tree","repo.glob","repo.search","time.now","calc","sysinfo"].filter((n) => names.includes(n)).join(","));
 
 const call = (tool, args) => win.evaluate(async ([t, a]) => window.hymnix.tools.call({ requestId: "probe-" + Math.random().toString(36).slice(2), tool: t, args: a }), [tool, args]);
 // A leftover run may have left the fixture behind; reading it first is both the
