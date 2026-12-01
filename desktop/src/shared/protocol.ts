@@ -355,6 +355,16 @@ export type WorkspaceApi = {
   current: () => Promise<WorkspaceRoot | null>;
   /** Pick a folder for the download cache without touching the workspace root. */
   chooseCacheDir: () => Promise<{ selected: boolean; path: string }>;
+  /** The workspace's own instruction files, already read and bounded. */
+  instructions: () => Promise<ProjectInstructionsResponse>;
+};
+
+export type ProjectInstructionsResponse = {
+  ok: boolean;
+  root: string;
+  files: Array<{ path: string; text: string }>;
+  dropped: string[];
+  truncated: boolean;
 };
 
 export type FileStatResponse = { ok: boolean; path: string; absolute: string; isDir: boolean; size: number; mtime: number };

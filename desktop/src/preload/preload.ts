@@ -9,6 +9,7 @@ const api: DesktopApi & { adminHistory: (adminKey: string, query?: AdminHistoryQ
     choose: (): Promise<WorkspaceRoot | null> => ipcRenderer.invoke("files:choose-root"),
     current: (): Promise<WorkspaceRoot | null> => ipcRenderer.invoke("files:current"),
     chooseCacheDir: (): Promise<{ selected: boolean; path: string }> => ipcRenderer.invoke("files:choose-cache-dir"),
+    instructions: () => ipcRenderer.invoke("workspace:instructions"),
   },
   window: {
     control: (action: "minimize" | "maximize" | "close" | "hide" | "restart") => ipcRenderer.invoke("window:control", action),

@@ -48,6 +48,7 @@ import { automationRunDecision, automationRunLabel, recentRuns } from "./lib/aut
 import { buildWire, compactConversation, forceCompact } from "./lib/compaction.js";
 import { RepeatGuard } from "./lib/loop-guard.js";
 import { timeContextText } from "./lib/time-context.js";
+import { buildInstructionsBlock } from "./lib/project-instructions.js";
 import { CONTEXT_BUDGET_TOKENS, contextBudgetFor } from "./lib/context-window.js";
 import { sessionToMarkdown } from "./lib/session-export.js";
 import { approvalPreview, previewText } from "./lib/diff.js";
@@ -2576,7 +2577,14 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     transport.current = { startedAt: performance.now(), chars: 0, reasoningStartedAt: null, reasoningMs: 0 };
     // The clock belongs to the turn, not the transcript: a model with no clock guesses the
     // date, and a guess in a changelog or a dated filename is confidently wrong.
-    const prompt = [systemPrompt.trim(), composerMode === "code" ? t(CODE_MODE_PROMPT) : "", timeContextText()].filter(Boolean).join("\n\n");
+    // The workspace's own instructions go in the first thing the model reads. A missing
+    // file, an unreadable one, or no workspace at all simply adds nothing.
+    let instructionBlock = "";
+    try {
+      const found = await window.hymnix.workspace.instructions();
+      if (found && found.ok) instructionBlock = buildInstructionsBlock(found);
+    } catch { instructionBlock = ""; }
+    const prompt = [systemPrompt.trim(), composerMode === "code" ? t(CODE_MODE_PROMPT) : "", instructionBlock, timeContextText()].filter(Boolean).join("\n\n");
     // One builder for what the model receives, so a folded summary is on the wire
     // exactly where it sits on screen.
     const wire: WireMessage[] = buildWire(next.slice(0, -1), prompt) as WireMessage[];
