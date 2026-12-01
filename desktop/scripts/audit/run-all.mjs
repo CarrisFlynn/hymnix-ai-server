@@ -87,6 +87,7 @@ const ASSERTING = [
   "ask-timeout-probe.mjs",
   "parallel-cap-probe.mjs",
   "repo-tree-dirs-probe.mjs",
+  "skill-invocation-probe.mjs",
 ];
 
 /** Probes that run under plain node and finish in about a second: cheap enough for the gate. */

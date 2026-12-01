@@ -2646,6 +2646,21 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     // Busy is not sent: a scheduled prompt that found the composer occupied was skipped.
     if (requestRef.current) return { ok: false, error: "busy" };
     if (textOverride === undefined && typed.startsWith("/") && runSlash(typed)) { setDraft(""); return { ok: true }; }
+    // A user can invoke an installed skill by its id. DSH documents the same gesture
+    // ("its <skill_content> block then appears in this conversation"): the document
+    // goes in as the request, so the model follows it without a discovery turn.
+    let promptText = typed;
+    if (textOverride === undefined && typed.startsWith("/")) {
+      const slash = parseSlashCommand(typed);
+      const builtin = slash.isCommand && SLASH_COMMANDS.some((row) => row.name === "/" + slash.command);
+      if (slash.isCommand && slash.command && !builtin) {
+        const loaded = await window.hymnix.skills.read(slash.command).catch(() => null);
+        if (loaded && loaded.ok && loaded.content) {
+          promptText = "[Skill: " + slash.command + "]\n" + loaded.content + (slash.argument ? "\n\n" + slash.argument : "");
+          recordEvidence({ kind: "tool", title: "skill.load", detail: slash.command, status: "ok", durationMs: null });
+        }
+      }
+    }
     const usingCloud = source === "cloud";
     const selectedLocal = models.find((item) => item.name === model);
     // A local model does not have to be resident first: Ollama loads it on the
@@ -2656,7 +2671,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     const attached = attachments.map((item) => item.kind === "text" && item.text
       ? `[Attached: ${item.name}]\n\`\`\`\n${item.text}\n\`\`\``
       : `[Attached: ${item.name} · ${Math.max(1, Math.round(item.size / 1024))} KB]`).join("\n\n");
-    const text = attached ? (typed ? typed + "\n\n" : "") + attached : typed;
+    const text = attached ? (promptText ? promptText + "\n\n" : "") + attached : promptText;
     const history = historyOverride ?? (editingMessageIndex == null ? messages : messages.slice(0, editingMessageIndex));
     const next: Message[] = [...history, { role: "user", content: text, at: stamp() }, { role: "assistant", content: "", at: stamp() }];
     setMessages(next); if (textOverride === undefined) setDraft(""); setAttachments([]); setEditingMessageIndex(null); setError("");
