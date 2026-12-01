@@ -1,5 +1,7 @@
 # HANDOFF — Hymnix Orbit 1.5.0 → 下一任 Agent
 
+> **项目位置（2026-12-01 起）**：`D:\Work\Hymnix AI Orbit最新版工作区\Hymnix AI Orbit`。桌面上的旧目录已迁移并删除，不要再引用桌面路径。
+
 > 写于 2026-11-27，2026-11-29 夜间轮次刷新了「当前状态」一节。这份文件是给接手者的唯一入口：先读「一、红线」，再读「二、现状」，剩下的按需查。
 > 旧版的 HANDOFF（1.4.0 阶段）已被本文取代；历史细节可查 `CHANGELOG.zh-CN.md` 与 `docs/audit-1.4.0/`。
 
@@ -174,7 +176,7 @@ DSH/                        DeepSeek Harness 源码（gitignored），所有「�
 ## 七、构建 / 测试 / 打包
 
 ```powershell
-cd "C:\Users\xiaoy\Desktop\Hymnix AI 1.4.0\desktop"
+cd "D:\Work\Hymnix AI Orbit最新版工作区\Hymnix AI Orbit\desktop"
 pnpm check            # typecheck + 85 tests + design + build；发布前必须绿
 pnpm test             # 仅测试（现已 --test-concurrency=1，网关测试会绑端口）
 pnpm build            # vite 构建渲染层
