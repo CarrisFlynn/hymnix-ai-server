@@ -49,6 +49,7 @@ import { automationRunDecision, automationRunLabel, recentRuns } from "./lib/aut
 import { buildWire, compactConversation, forceCompact } from "./lib/compaction.js";
 import { RepeatGuard } from "./lib/loop-guard.js";
 import { timeContextText } from "./lib/time-context.js";
+import { environmentContextText } from "./lib/environment-context.js";
 import { buildInstructionsBlock } from "./lib/project-instructions.js";
 import { buildSkillCatalog } from "./lib/skill-catalog.js";
 import { needsApproval } from "./lib/approval-gate.js";
@@ -2721,7 +2722,11 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
       const listing = await window.hymnix.skills.list();
       if (listing && listing.ok !== false) skillBlock = buildSkillCatalog(listing.skills);
     } catch { skillBlock = ""; }
-    const prompt = [systemPrompt.trim(), composerMode === "code" ? t(CODE_MODE_PROMPT) : "", instructionBlock, skillBlock, timeContextText()].filter(Boolean).join("\n\n");
+    // The root the tools are relative to: a model that has to guess it guesses wrong,
+    // and an absolute path from a guess fails as "out_of_scope".
+    const root = await window.hymnix.workspace.current().catch(() => null);
+    const envBlock = environmentContextText({ root: String(root?.effective || root?.path || ""), platform: navigator.platform || "", shell: "" });
+    const prompt = [systemPrompt.trim(), composerMode === "code" ? t(CODE_MODE_PROMPT) : "", envBlock, instructionBlock, skillBlock, timeContextText()].filter(Boolean).join("\n\n");
     // One builder for what the model receives, so a folded summary is on the wire
     // exactly where it sits on screen.
     const wire: WireMessage[] = buildWire(next.slice(0, -1), prompt) as WireMessage[];

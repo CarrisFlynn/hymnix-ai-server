@@ -344,7 +344,9 @@ function fileEntry(real: string, root: string): {name:string;rel:string;isDir:bo
 function readUtf8Bounded(path: string): string { let bytes: Buffer; try { bytes=readFileSync(path); } catch { throw filesError("not_found","File does not exist"); } if (bytes.length>fileLimits.readBytes) throw filesError("too_large","File exceeds read limit"); try { return new TextDecoder("utf-8",{fatal:true}).decode(bytes); } catch { throw filesError("binary_file","File is not valid UTF-8"); } }
 function registerFilesIpc(): void {
   ipcMain.handle("files:choose-root", async (event) => { assertSender(event); const result=await dialog.showOpenDialog(mainWindow ?? BrowserWindow.getFocusedWindow()!,{properties:["openDirectory","createDirectory"]}); if(result.canceled||!result.filePaths[0]) return {selected:Boolean(selectedFilesRoot),path:selectedFilesRoot}; try { const root=realpathSync(result.filePaths[0]); if(!statSync(root).isDirectory()) throw new Error(); selectedFilesRoot=root; publishWorkspaceToGateway(); publishWorkspaceToTools(); return {selected:true,path:root}; } catch { throw filesError("invalid_root","Selected root is not a directory"); } });
-  ipcMain.handle("files:current", (event) => { assertSender(event); return {selected:Boolean(selectedFilesRoot),path:selectedFilesRoot}; }); ipcMain.handle("workspace:instructions", (event) => { assertSender(event); return readProjectInstructions(selectedFilesRoot || process.cwd()); });
+  // effective is the root the tools actually use: with nothing chosen that is the
+  // process cwd, and the prompt has to name the real one, not an empty selection.
+  ipcMain.handle("files:current", (event) => { assertSender(event); return {selected:Boolean(selectedFilesRoot),path:selectedFilesRoot,effective:workspaceCwd(undefined)}; }); ipcMain.handle("workspace:instructions", (event) => { assertSender(event); return readProjectInstructions(selectedFilesRoot || process.cwd()); });
   // Choosing where downloads are cached must not silently repoint the workspace,
   // which is also the file browser root and the terminal cwd.
   ipcMain.handle("files:choose-cache-dir", async (event) => {

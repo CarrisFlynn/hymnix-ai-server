@@ -293,6 +293,8 @@ export type GatewayApi = {
 export type WorkspaceRoot = {
   selected: boolean;
   path: string | null;
+  /** The root the tools use when nothing was chosen: the process working directory. */
+  effective?: string | null;
 };
 
 export type FileEntry = {
