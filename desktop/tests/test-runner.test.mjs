@@ -43,7 +43,7 @@ test("the project's own test script is what runs", () => {
 test("a failing suite is summarized to names and assertion lines", async () => {
   const dir = project("failing", { test: "node --test" }, { "math.test.mjs": FAILING });
   const result = await runTestCommand({ root: dir, command: "node --test", timeoutMs: 60_000 });
-  assert.equal(result.ok, false);
+  assert.equal(result.success, false);
   assert.equal(result.exitCode, 1);
   assert.ok(result.failures.some((line) => line.includes("the parser keeps the last line")), "the failing test is named: " + JSON.stringify(result.failures));
   assert.ok(result.detail.some((line) => /actual|expected|AssertionError/i.test(line)), "the assertion is quoted: " + JSON.stringify(result.detail));
@@ -55,7 +55,7 @@ test("a failing suite is summarized to names and assertion lines", async () => {
 test("a passing suite says so, with no invented failures", async () => {
   const dir = project("passing", { test: "node --test" }, { "ok.test.mjs": PASSING });
   const result = await runTestCommand({ root: dir, command: "node --test", timeoutMs: 60_000 });
-  assert.equal(result.ok, true);
+  assert.equal(result.success, true);
   assert.equal(result.exitCode, 0);
   assert.deepEqual(result.failures, []);
   assert.equal(result.failed, 0);
@@ -67,7 +67,7 @@ test("a suite that hangs is killed and reported as timed out", async () => {
   const result = await runTestCommand({ root: dir, command: "node -e \"setTimeout(() => {}, 20000)\"", timeoutMs: 1_500 });
   const elapsed = Date.now() - started;
   assert.equal(result.timedOut, true);
-  assert.equal(result.ok, false);
+  assert.equal(result.success, false);
   assert.ok(elapsed < 10_000, "the deadline released the caller, took " + elapsed + "ms");
 });
 
@@ -77,7 +77,8 @@ test("the tool itself runs the fixture through the real handler", async () => {
   const result = await callLocalTool("test.run", {});
   assert.equal(result.ok, true, "the handler answered instead of throwing");
   const payload = result.result;
-  assert.equal(payload.ok, false);
+  assert.equal(payload.success, false, "the suite's verdict");
+  assert.equal(payload.ok, undefined, "the envelope's ok is not repeated inside the payload");
   assert.equal(payload.source, "scripts.test");
   assert.ok(payload.failures.some((line) => line.includes("the parser keeps the last line")));
   const missing = await callLocalTool("test.run", { path: ".." });
@@ -143,8 +144,9 @@ test("the tool narrows the run and reports what it chose", async () => {
   });
   configureTools(dir);
   const result = await callLocalTool("test.run", { changed: ["src/math.mjs"] });
-  assert.equal(result.ok, true);
+  assert.equal(result.ok, true, "the handler answered");
   const payload = result.result;
+  assert.equal(payload.success, false, "the selected suite fails on purpose");
   assert.deepEqual(payload.selected, ["math.test.mjs"]);
   assert.equal(payload.selection, "changed_files");
   assert.ok(payload.failures.some((line) => line.includes("the parser keeps the last line")));

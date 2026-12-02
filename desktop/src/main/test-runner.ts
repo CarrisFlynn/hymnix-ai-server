@@ -91,7 +91,7 @@ export function summarizeTests(stdout: string, stderr: string): { failures: stri
 }
 
 export type TestRun = {
-  ok: boolean;
+  success: boolean;
   command: string;
   exitCode: number | null;
   timedOut: boolean;
@@ -140,7 +140,9 @@ export function runTestCommand(input: { root: string; command: string; timeoutMs
       const stderr = decodeConsole(Buffer.concat(err));
       const summary = summarizeTests(stdout, stderr);
       return {
-        ok: !timedOut && code === 0,
+        // The handler answered (the envelope's ok) — success is the suite's verdict.
+        // Two different meanings of "ok" in one object is how a red run reads as green.
+        success: !timedOut && code === 0,
         command: input.command,
         exitCode: code,
         timedOut,
