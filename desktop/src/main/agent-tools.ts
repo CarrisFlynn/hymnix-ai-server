@@ -126,6 +126,24 @@ export function safePath(raw: unknown, need: "read" | "write" = "write"): string
   fail("out_of_scope");
 }
 
+/**
+ * The entry a caller named, without following the last segment.
+ *
+ * safePath answers with the resolved path, which is right for reading and writing the
+ * thing a link points at — and wrong for deleting the link, where the entry itself is
+ * the object. The parent is resolved (so a path given through a link stays inside the
+ * workspace it reaches), the final name is kept as written.
+ */
+export function entryPath(raw: unknown): string {
+  const value = typeof raw === "string" ? raw.trim() : "";
+  if (!value) fail("path_required");
+  const root = realLocation(resolve(toolRoot()));
+  const asked = isAbsolute(value) ? resolve(value) : resolve(root, value);
+  const parent = realLocation(resolve(asked, ".."));
+  if (inside(root, parent) || parent === root) return join(parent, basename(asked));
+  fail("out_of_scope");
+}
+
 export function relPath(absolute: string): string {
   return relative(resolve(toolRoot()), absolute).replaceAll(sep, "/") || ".";
 }
@@ -874,6 +892,14 @@ registerTool({
     const target = safePath(args.path);
     // The root is not a file to delete: one wrong "." would take the workspace with it.
     if (target === realLocation(resolve(toolRoot()))) fail("refuses_workspace_root", "That is the workspace root.");
+    // Delete the entry that was named, not what it points at: "remove this link" must
+    // not remove the folder on the other side of it.
+    const entry = entryPath(args.path);
+    if (lstatSync(entry).isSymbolicLink()) {
+      rmSync(entry, { force: true });
+      observeAbsent(entry);
+      return { path: relPath(entry), kind: "link", target: relPath(target) };
+    }
     const info = statSync(target);
     if (info.isDirectory()) {
       const entries = readdirSync(target);

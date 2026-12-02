@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { callLocalTool, configureTools } from "../src/main/agent-tools.ts";
@@ -64,4 +64,16 @@ test("a non-empty folder needs recursive, an empty one does not", async () => {
   const empty = await callLocalTool("fs.remove", { path: "empty" });
   assert.equal(empty.ok, true, empty.error);
   assert.equal(empty.result.entries, 0);
+});
+
+test("removing a link removes the link, not what it points at", async () => {
+  const dir = workspace();
+  mkdirSync(join(dir, "real"), { recursive: true });
+  writeFileSync(join(dir, "real", "a.txt"), "x", "utf8");
+  symlinkSync(join(dir, "real"), join(dir, "linked"), "junction");
+  const removed = await callLocalTool("fs.remove", { path: "linked", recursive: true });
+  assert.equal(removed.ok, true, removed.error);
+  assert.equal(removed.result.kind, "link", JSON.stringify(removed.result));
+  assert.equal(existsSync(join(dir, "linked")), false, "the link is gone");
+  assert.equal(existsSync(join(dir, "real", "a.txt")), true, "the target is untouched");
 });
