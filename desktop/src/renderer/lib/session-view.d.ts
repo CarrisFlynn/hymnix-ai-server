@@ -6,4 +6,4 @@ export type SessionMatch = { id: string; title: string; updatedAt: string; match
 
 export declare function listSessionsView(sessions: readonly unknown[] | null | undefined, options?: { pinnedOnly?: boolean; limit?: number }): { total: number; sessions: SessionRow[] };
 export declare function snippetAround(text: string, query: string): string;
-export declare function searchSessions(sessions: readonly unknown[] | null | undefined, options?: { query?: string; limit?: number; perSession?: number }): { error?: string; total: number; sessions: SessionMatch[] };
+export declare function searchSessions(sessions: readonly any[] | null | undefined, options?: { query?: string; limit?: number; perSession?: number }): { total: number; searched?: number; sessions: SessionMatch[]; omitted?: number; note?: string; error?: string };

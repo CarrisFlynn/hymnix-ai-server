@@ -76,5 +76,14 @@ export function searchSessions(sessions, options = {}) {
     });
   }
   found.sort((left, right) => new Date(right.updatedAt || 0).getTime() - new Date(left.updatedAt || 0).getTime());
-  return { total: found.length, sessions: found.slice(0, limit) };
+  // "Not found" means different things with three saved conversations and none at all.
+  // The answer says how many were searched, how many matched, and how many it had to
+  // leave out, so the caller can tell an empty store from a miss.
+  const searched = (sessions || []).length;
+  const shown = found.slice(0, limit);
+  const omitted = Math.max(0, found.length - shown.length);
+  const note = !found.length
+    ? (searched ? "No saved conversation contains this text (" + searched + " searched)." : "There are no saved conversations yet.")
+    : omitted ? omitted + " more conversation" + (omitted === 1 ? "" : "s") + " matched; raise limit to see them." : "";
+  return { total: found.length, searched, sessions: shown, ...(omitted ? { omitted } : {}), ...(note ? { note } : {}) };
 }
