@@ -39,6 +39,12 @@ A share password is also the credential a guest trades for the gateway key. Chan
 - Renderer-native tools that change this machine — `worktree.create`, `worktree.remove`, `job.kill` — are approved at the dispatcher entrance, before any branch runs.
 - Approval cards redact password, token, key and cookie arguments.
 
+### Who counts as "this machine"
+
+- The tool gate accepts a request only when it arrives on the loopback socket **and carries no forwarded identity header at all**. A header means it came through a proxy — the app's own tunnel, or a reverse proxy in front — so it is not the person sitting here, whether or not that proxy is trusted.
+- The quota and ban bucket is the only place that may read the value of those headers, and only while `trust_proxy_headers` is on (i.e. while the app's own tunnel is running).
+- These were briefly "unified" into one predicate that asked only for a *trusted* identity, which let a reverse proxy read the workspace. The gate is deliberately the stricter of the two.
+
 ## Approval prompts
 
 - Tools that change this machine ask first; read-only tools do not.

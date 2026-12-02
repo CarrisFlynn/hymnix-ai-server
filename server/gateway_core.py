@@ -1322,6 +1322,18 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         pass
 
+    def _proxied(self):
+        """True when a loopback request carries any forwarded identity header.
+
+        Presence alone is the signal: a trusted tunnel writes these headers, and so
+        does a reverse proxy the operator put in front; either way the request did not
+        come straight from this machine's own window. Whether the value may be used as
+        an address is a separate question, answered by trust_proxy_headers.
+        """
+        if self.client_address[0] not in ("127.0.0.1", "::1"):
+            return False
+        return bool(self.headers.get("CF-Connecting-IP") or self.headers.get("X-Forwarded-For"))
+
     def _forwarded_identity(self):
         """The identity a trusted proxy reports, or None.
 
@@ -2447,10 +2459,10 @@ class Handler(BaseHTTPRequestHandler):
         peer = self.client_address[0] if self.client_address else ""
         if peer not in ("127.0.0.1", "::1"):
             return False
-        # The same rule _ip() uses: a forwarded identity counts only when a trusted
-        # proxy is running. Otherwise a local process could claim to be remote and
-        # read tools through a hand-written header.
-        return self._forwarded_identity() is None
+        # Any forwarded header means the request reached us through a proxy, trusted or
+        # not, so it is not the person at this machine. 1.5.5 briefly asked only for a
+        # *trusted* identity here, which let a reverse proxy read the workspace.
+        return not self._proxied()
 
     def _api_key_ok(self):
         got = self._key()
