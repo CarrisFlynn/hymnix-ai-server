@@ -24,48 +24,61 @@ export const CHANGELOG: ChangelogRelease[] = [
     "date": "2026-12-02",
     "latest": true,
     "headline": {
-      "zh": "安全修复：三条被走通的边界",
-      "en": "Security: three boundaries that were walked through"
+      "zh": "四个安全修复：审批绕过、任意图片、反代越界、密钥不可撤销",
+      "en": "Four security fixes: an approval bypass, any picture, a proxy boundary, a key that could not be revoked"
     },
     "sections": [
       {
         "title": {
-          "zh": "审批",
-          "en": "Approval"
+          "zh": "严重",
+          "en": "Critical"
         },
         "items": [
           {
             "label": "worktree.* / job.kill",
-            "zh": "渲染层工具在分发入口就审批，不再绕过门禁。",
-            "en": "Renderer-native tools are approved at the entrance."
+            "zh": "在审批门禁之前执行，投毒内容可无确认改机器；现改为入口审批。",
+            "en": "Ran before the approval gate; now approved at the entrance."
           },
           {
-            "label": "redact",
-            "zh": "审批卡对密码、token、key 打码。",
-            "en": "Approval cards redact secrets."
+            "label": "read_image",
+            "zh": "任意绝对路径可读并送入模型；现走 fs.read 同一套边界。",
+            "en": "Any absolute path could be read; now follows the fs.read rule."
           }
         ]
       },
       {
         "title": {
-          "zh": "文件与共享",
-          "en": "Files and sharing"
+          "zh": "网关共享",
+          "en": "Gateway sharing"
         },
         "items": [
           {
-            "label": "read_image",
-            "zh": "绝对路径走 fs.read 同一套边界，工作区外返回 out_of_scope。",
-            "en": "Absolute paths follow the same rule as fs.read."
+            "label": "forwarded headers",
+            "zh": "只查两个头，只加 X-Real-IP/CF-Ray/CF-Visitor 的反代被当成本机；现在十项清单、一个谓词。",
+            "en": "Two headers were checked; now one list of ten and one predicate."
           },
           {
             "label": "revoke",
-            "zh": "改密码/关共享/revoke_tokens 会轮换网关密钥，旧访客立即失效。",
-            "en": "Changing the password or turning sharing off rotates the key."
+            "zh": "改密码/关共享轮换密钥，旧访客立即失效。",
+            "en": "Changing the password rotates the key; old guests stop working."
+          }
+        ]
+      },
+      {
+        "title": {
+          "zh": "加固",
+          "en": "Hardening"
+        },
+        "items": [
+          {
+            "label": "always allow",
+            "zh": "总是允许与会话允许现在真的生效。",
+            "en": "Always-allow and session-allow now work."
           },
           {
-            "label": "identity",
-            "zh": "配额与工具门禁用同一个转发身份判定。",
-            "en": "One forwarded-identity rule for both gates."
+            "label": "redact",
+            "zh": "审批卡对密码、token、key 打码。",
+            "en": "Approval cards redact secrets."
           }
         ]
       }
