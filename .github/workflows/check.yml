@@ -53,3 +53,26 @@ jobs:
       - name: Behaviour probes
         working-directory: desktop
         run: pnpm check:probes:ui
+
+  facts:
+    # The release documents point at docs/facts.json. This job recomputes every
+    # number and fails when the file is stale, so the figures cannot drift while the
+    # main gate stays fast: it would otherwise run the whole test suite twice.
+    needs: windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: desktop/pnpm-lock.yaml
+      - name: Install
+        working-directory: desktop
+        run: pnpm install --frozen-lockfile
+      - name: Facts are current
+        working-directory: desktop
+        run: pnpm facts:check

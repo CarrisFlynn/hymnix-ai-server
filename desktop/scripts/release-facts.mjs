@@ -30,7 +30,7 @@ function javascriptTests() {
 
 function pythonTests() {
   // unittest writes its report to stderr, so stdout alone never carries the count.
-  const result = spawnSync("python", ["-m", "unittest", "tests.test_anthropic", "tests.test_tool_policy", "tests.test_share_password"], {
+  const result = spawnSync("python", ["-m", "unittest", "discover", "-s", "tests", "-t", ".", "-p", "test_*.py"], {
     cwd: join(root, "server"), encoding: "utf8", timeout: 300_000, shell: process.platform === "win32",
   });
   const match = /Ran (\d+) tests?/.exec(String(result.stdout || "") + String(result.stderr || ""));
