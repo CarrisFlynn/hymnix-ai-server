@@ -139,6 +139,9 @@ export function entryPath(raw: unknown): string {
   if (!value) fail("path_required");
   const root = realLocation(resolve(toolRoot()));
   const asked = isAbsolute(value) ? resolve(value) : resolve(root, value);
+  // The root itself has no parent inside the workspace, and naming it is not an escape:
+  // the caller gets the entry back and decides whether it may be touched.
+  if (asked === root) return root;
   const parent = realLocation(resolve(asked, ".."));
   if (inside(root, parent) || parent === root) return join(parent, basename(asked));
   fail("out_of_scope");
@@ -889,17 +892,27 @@ registerTool({
   },
   danger: true,
   handler: (args) => {
+    // The entry is looked at first: safePath resolves the path, and a link whose target
+    // is gone would fail there as "not found" — the link itself is still there to remove.
+    const entry = entryPath(args.path);
+    if (lstatSync(entry).isSymbolicLink()) {
+      // Delete the entry that was named, not what it points at: "remove this link" must
+      // not remove the folder on the other side of it.
+      // realLocation falls back to the unresolved path when the target is gone, so a
+      // reachable target is the one that exists and is not the link itself.
+      const reaches = (() => {
+        try {
+          const real = realLocation(entry);
+          return real !== entry && existsSync(real) ? relPath(real) : "";
+        } catch { return ""; }
+      })();
+      rmSync(entry, { force: true });
+      observeAbsent(entry);
+      return { path: relPath(entry), kind: "link", ...(reaches ? { target: reaches } : { dangling: true }) };
+    }
     const target = safePath(args.path);
     // The root is not a file to delete: one wrong "." would take the workspace with it.
     if (target === realLocation(resolve(toolRoot()))) fail("refuses_workspace_root", "That is the workspace root.");
-    // Delete the entry that was named, not what it points at: "remove this link" must
-    // not remove the folder on the other side of it.
-    const entry = entryPath(args.path);
-    if (lstatSync(entry).isSymbolicLink()) {
-      rmSync(entry, { force: true });
-      observeAbsent(entry);
-      return { path: relPath(entry), kind: "link", target: relPath(target) };
-    }
     const info = statSync(target);
     if (info.isDirectory()) {
       const entries = readdirSync(target);

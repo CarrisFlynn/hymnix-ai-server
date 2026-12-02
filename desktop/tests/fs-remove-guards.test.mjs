@@ -77,3 +77,13 @@ test("removing a link removes the link, not what it points at", async () => {
   assert.equal(existsSync(join(dir, "linked")), false, "the link is gone");
   assert.equal(existsSync(join(dir, "real", "a.txt")), true, "the target is untouched");
 });
+
+test("a link whose target is gone can still be removed", async () => {
+  const dir = workspace();
+  symlinkSync(join(dir, "missing-target"), join(dir, "dangling"), "junction");
+  const removed = await callLocalTool("fs.remove", { path: "dangling" });
+  assert.equal(removed.ok, true, removed.error);
+  assert.equal(removed.result.kind, "link");
+  assert.equal(removed.result.dangling, true, JSON.stringify(removed.result));
+  assert.equal(existsSync(join(dir, "dangling")), false);
+});

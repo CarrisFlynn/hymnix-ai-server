@@ -39,6 +39,10 @@ const link = await callLocalTool("fs.remove", { path: "linked", recursive: true 
 check("a link is removed as a link", Boolean(link.ok) && link.result.kind === "link", JSON.stringify(link.ok ? link.result : link.error));
 check("and its target survives", existsSync(join(root, "real", "keep.txt")));
 
+symlinkSync(join(root, "gone"), join(root, "dangling"), "junction");
+const dangling = await callLocalTool("fs.remove", { path: "dangling" });
+check("a dangling link can still be removed", dangling.ok && dangling.result.dangling === true, JSON.stringify(dangling.ok ? dangling.result : dangling.error));
+
 rmSync(root, { recursive: true, force: true });
 console.log("REMOVE " + JSON.stringify({ ok: problems.length === 0, problems, root: String(rootRefused.error), blind: String(blind.error), forced: forced.ok }));
 process.exit(problems.length ? 1 : 0);
