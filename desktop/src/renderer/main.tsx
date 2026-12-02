@@ -1959,9 +1959,14 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
   useEffect(() => { setModelPopover("closed"); setConversationMenuOpen(false); }, [active]);
   useEffect(() => { setDeliverables([]); }, [currentSessionId]);
   // A run_code program calls back into the same tool loop, so approvals still apply.
+  // runToolCall closes over the state of the render that created it; the ref keeps the
+  // newest one, or a program calling session_search/skill.list inside a long
+  // conversation would see the sessions and skills from the moment the app started.
+  const runToolCallRef = useRef(runToolCall);
+  runToolCallRef.current = runToolCall;
   useEffect(() => {
     runCallsRef.current = (call) => {
-      void runToolCall({ id: "run-" + call.id, name: call.name, arguments: JSON.stringify(call.args ?? {}) }, 0)
+      void runToolCallRef.current({ id: "run-" + call.id, name: call.name, arguments: JSON.stringify(call.args ?? {}) }, 0)
         .then((result) => {
           // runToolCall answers with JSON text; hand the program a value, not a string
           // it has to remember to parse.
