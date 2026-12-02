@@ -31,6 +31,7 @@ export const zh: Record<string, string> = {
   "Runs a tool on an MCP server": "在 MCP 服务器上运行一个工具",
   "MCP status is unavailable": "MCP 状态不可用",
   "This workspace is not a git repository": "这个工作区不是 git 仓库",
+  "Running the tests…": "正在运行测试…",
   "Storage is full, so this conversation is not being saved. Export it and delete old conversations.": "存储已满，这条对话不会被保存。请先导出，再删除一些旧对话。",
   "Read access": "只读访问",
   "Write access": "读写访问",

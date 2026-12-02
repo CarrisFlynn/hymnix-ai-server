@@ -114,6 +114,7 @@ const ASSERTING = [
   "slash-diff-probe.mjs",
   "search-whole-word-probe.mjs",
   "search-ignore-case-probe.mjs",
+  "slash-test-probe.mjs",
 ];
 
 /** Probes that run under plain node and finish in about a second: cheap enough for the gate. */

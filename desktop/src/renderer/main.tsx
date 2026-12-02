@@ -312,6 +312,7 @@ const SLASH_COMMANDS = [
   { name: "/mcp", detail: "Show MCP servers and the tools they registered" },
   { name: "/git", detail: "Show the branch, its tracking state and what changed" },
   { name: "/diff", detail: "Show the uncommitted patch in this conversation" },
+  { name: "/test", detail: "Run the project's test script (or /test <command>) and show the report", insert: "/test " },
 ];
 
 const DEFAULT_UI_SETTINGS = { betaChannel: false, runAtStartup: false, dpiScaling: false, startFullscreen: false, autoUpdate: true, smoothScroll: true, gpuAcceleration: true, cacheDir: "", previewMode: "inapp" as "inapp" | "browser" };
@@ -2909,6 +2910,42 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     setMessages((current) => current.concat([{ role: "assistant", content: body, at: stamp() }]));
   }
 
+  /** /test [command]: run the suite (or one command) and put the report in the chat. */
+  async function runTests(argument: string): Promise<void> {
+    const started = Date.now();
+    setToast({ message: t("Running the tests…") });
+    const answer = await window.hymnix.tools.call({
+      requestId: "slash-test-" + started,
+      tool: "test.run",
+      args: argument ? { command: argument, timeout_s: 240 } : { timeout_s: 240 },
+    }).catch(() => null);
+    setToast(null);
+    const payload = answer && answer.ok ? (answer.result as { ok?: boolean; command?: string; exitCode?: number | null; timedOut?: boolean; passed?: number | null; failed?: number | null; failures?: string[]; detail?: string[]; tail?: string; promoted?: boolean; jobId?: string; error?: string }) : null;
+    const inner = payload && payload.ok !== false ? payload : null;
+    if (!inner) {
+      const reason = String((answer && (answer as { error?: string }).error) || (payload && payload.error) || "test_run_failed");
+      setMessages((current) => current.concat([{ role: "assistant", content: "Tests: could not run — " + reason, at: stamp() }]));
+      return;
+    }
+    const seconds = ((Date.now() - started) / 1000).toFixed(1);
+    const counts = [
+      inner.passed != null ? String(inner.passed) + " passed" : "",
+      inner.failed != null ? String(inner.failed) + " failed" : "",
+    ].filter(Boolean).join(", ");
+    const head = "Tests: " + (inner.ok ? "passed" : inner.promoted ? "still running as job " + String(inner.jobId || "") : "failed")
+      + (counts ? " · " + counts : "") + " · exit " + String(inner.exitCode ?? "?") + " · " + seconds + "s";
+    const lines = [head];
+    for (const row of (inner.failures || []).slice(0, 6)) lines.push("- " + row.replace(/\s+/g, " ").slice(0, 160));
+    if ((inner.failures || []).length > 6) lines.push("- … " + String((inner.failures || []).length - 6) + " more");
+    // A failure is read from the tail: that is where the assertion and the stack are.
+    if (!inner.ok && !inner.promoted && inner.tail) {
+      const tail = String(inner.tail).split(/\r?\n/).slice(-8).join("\n");
+      if (tail.trim()) lines.push("", "```", tail, "```");
+    }
+    if (inner.promoted) lines.push("", "The suite outlived its deadline and kept running; read it with job.output on that id.");
+    setMessages((current) => current.concat([{ role: "assistant", content: lines.join("\n"), at: stamp() }]));
+  }
+
   /** /mcp: say which servers are live and why any are not, in the conversation. */
   async function showMcpStatus(): Promise<void> {
     const status = await window.hymnix.mcp.status().catch(() => null);
@@ -2933,6 +2970,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     if (command === "mcp") { void showMcpStatus(); return true; }
     if (command === "git") { void showGitStatus(); return true; }
     if (command === "diff") { void showGitDiff(); return true; }
+    if (command === "test") { void runTests(argument); return true; }
     if (command === "clear") { clearCurrentConversation(); return true; }
     if (command === "compact") { compactNow(); return true; }
     if (command === "export") { void exportChat(); return true; }
