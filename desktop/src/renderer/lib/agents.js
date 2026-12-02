@@ -52,18 +52,29 @@ export function wireMessages(agent) {
   return list.concat(agent.messages);
 }
 
-export function listAgents(agents) {
+/**
+ * Every agent, with whether it is working right now.
+ *
+ * The row used to describe only the transcript, so a model checking on a delegated
+ * task saw the same list before and after agent.send and had to call agent.wait
+ * blindly. running is the state the caller actually needs.
+ */
+export function listAgents(agents, running = new Set()) {
   return Object.values(agents).map((agent) => ({
     name: agent.name,
     parent: agent.parent || "",
     messages: agent.messages.length,
     updatedAt: agent.updatedAt,
     lastError: agent.lastError || "",
+    running: running.has(agent.name),
   }));
 }
 
-export function closeAgent(agents, name) {
+export function closeAgent(agents, name, running = new Set()) {
   if (!own(agents, name)) return { error: "no_agent" };
+  // Closing a working agent would delete the record while its run kept going: the
+  // answer would arrive for nobody. Stop it first, then close it.
+  if (running.has(name)) return { error: "agent_running" };
   const next = { ...agents };
   delete next[name];
   return { agents: next };

@@ -4,8 +4,8 @@ export declare function emptyAgents(): AgentMap;
 export declare function spawnAgent(agents: AgentMap, name: string, system?: string, parent?: string): { agents?: AgentMap; error?: string };
 export declare function appendExchange(agents: AgentMap, name: string, userText: string, reply: { ok: boolean; text?: string; error?: string }): { agents?: AgentMap; error?: string };
 export declare function wireMessages(agent: AgentRecord): { role: string; content: string }[];
-export declare function listAgents(agents: AgentMap): { name: string; messages: number; updatedAt: number; lastError: string }[];
-export declare function closeAgent(agents: AgentMap, name: string): { agents?: AgentMap; error?: string };
+export declare function listAgents(agents: AgentMap, running?: Set<string>): { name: string; parent: string; messages: number; updatedAt: number; lastError: string; running: boolean }[];
+export declare function closeAgent(agents: AgentMap, name: string, running?: Set<string>): { agents?: AgentMap; error?: string };
 export declare function treeRows(agents: AgentMap): (AgentRecord & { depth: number; children: number })[];
 export declare function agentPath(agents: AgentMap, name: string): string;
 

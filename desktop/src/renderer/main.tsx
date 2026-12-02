@@ -142,8 +142,8 @@ const SKILL_LIST_SPEC = { type: "function", function: { name: "skill.list", desc
 const SKILL_LOAD_SPEC = { type: "function", function: { name: "skill.load", description: "Load one skill's full instructions by id before doing a task it covers.", parameters: { type: "object", properties: { id: { type: "string" } }, required: ["id"], additionalProperties: false } } };
 const AGENT_SPAWN_SPEC = { type: "function", function: { name: "agent.spawn", description: "Create a named agent with its own conversation history. Set parent to nest it under another agent so the panel can show a tree.", parameters: { type: "object", properties: { name: { type: "string" }, system: { type: "string" }, parent: { type: "string", description: "Existing agent name to nest under" } }, required: ["name"], additionalProperties: false } } };
 const AGENT_SEND_SPEC = { type: "function", function: { name: "agent.send", description: "Send one message to a named agent. Returns immediately with status running; call agent.wait to collect the reply. The agent keeps the transcript.", parameters: { type: "object", properties: { name: { type: "string" }, message: { type: "string" } }, required: ["name", "message"], additionalProperties: false } } };
-const AGENT_LIST_SPEC = { type: "function", function: { name: "agent.list", description: "List named agents and how many turns each has.", parameters: { type: "object", properties: {}, additionalProperties: false } } };
-const AGENT_CLOSE_SPEC = { type: "function", function: { name: "agent.close", description: "Drop a named agent and its history.", parameters: { type: "object", properties: { name: { type: "string" } }, required: ["name"], additionalProperties: false } } };
+const AGENT_LIST_SPEC = { type: "function", function: { name: "agent.list", description: "List named agents: turns, last error, and whether each is working right now (running).", parameters: { type: "object", properties: {}, additionalProperties: false } } };
+const AGENT_CLOSE_SPEC = { type: "function", function: { name: "agent.close", description: "Drop a named agent and its history. A working agent is refused (agent_running): stop it with agent.interrupt first, or its answer would arrive for nobody.", parameters: { type: "object", properties: { name: { type: "string" } }, required: ["name"], additionalProperties: false } } };
 const CODE_OUTLINE_SPEC = { type: "function", function: { name: "code.outline", description: "List the declarations in one source file with line numbers.", parameters: { type: "object", properties: { path: { type: "string" } }, required: ["path"], additionalProperties: false } } };
 const CODE_DEFINITION_SPEC = { type: "function", function: { name: "code.definition", description: "Find where a symbol is declared in the workspace.", parameters: { type: "object", properties: { symbol: { type: "string" } }, required: ["symbol"], additionalProperties: false } } };
 const CODE_REFERENCES_SPEC = { type: "function", function: { name: "code.references", description: "Find every line that mentions a symbol.", parameters: { type: "object", properties: { symbol: { type: "string" } }, required: ["symbol"], additionalProperties: false } } };
@@ -1656,9 +1656,9 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
       window.hymnix.gateway.completeCancel(entry.requestId);
       return JSON.stringify({ ok: true, name, status: "interrupted" });
     }
-    if (call.name === "agent.list") return JSON.stringify({ ok: true, agents: listAgents(agentsRef.current) });
+    if (call.name === "agent.list") return JSON.stringify({ ok: true, agents: listAgents(agentsRef.current, new Set(agentRunsRef.current.keys())) });
     if (call.name === "agent.close") {
-      const closed = closeAgent(agentsRef.current, String(args.name || "").trim());
+      const closed = closeAgent(agentsRef.current, String(args.name || "").trim(), new Set(agentRunsRef.current.keys()));
       if ("error" in closed) return JSON.stringify({ ok: false, error: closed.error });
       agentsRef.current = closed.agents || {};
       setAgents(agentsRef.current);
