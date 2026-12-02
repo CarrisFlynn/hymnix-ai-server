@@ -41,11 +41,21 @@ class ToolsLocalOnlyTest(unittest.TestCase):
         core.CFG["trust_proxy_headers"] = trust
         return core.Handler._tools_local_only(self.Peer(addr, headers))
 
-    def test_tunnel_off_reverse_proxy_is_refused(self):
-        self.assertFalse(self.gate("127.0.0.1", {"X-Forwarded-For": "198.51.100.77"}, False))
+    def test_every_forwarded_header_is_refused(self):
+        # One list, every header on it: a reverse proxy that adds X-Real-IP or CF-Ray
+        # used to slip through while X-Forwarded-For was caught.
+        for header in core.FORWARDED_HEADERS:
+            with self.subTest(header=header):
+                self.assertFalse(self.gate("127.0.0.1", {header: "198.51.100.77"}, False))
 
-    def test_tunnel_off_cf_header_is_refused(self):
-        self.assertFalse(self.gate("127.0.0.1", {"CF-Connecting-IP": "203.0.113.9"}, False))
+    def test_both_checks_agree_on_every_header(self):
+        for header in core.FORWARDED_HEADERS:
+            with self.subTest(header=header):
+                core.CFG["trust_proxy_headers"] = False
+                peer = self.Peer("127.0.0.1", {header: "198.51.100.77"})
+                self.assertTrue(peer._proxied())
+                self.assertFalse(peer._direct_local())
+                self.assertFalse(core.Handler._tools_local_only(peer))
 
     def test_tunnel_on_forwarded_request_is_refused(self):
         self.assertFalse(self.gate("127.0.0.1", {"X-Forwarded-For": "198.51.100.77"}, True))

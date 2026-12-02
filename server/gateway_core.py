@@ -85,6 +85,22 @@ def _tool_policy_allows(policy, name):
     return (True, "")
 
 
+# Every header a proxy may add to a request it forwards. One list, used by both
+# "did this come through a proxy" checks, because two lists drifting apart is exactly
+# how a reverse proxy ended up looking like the person at this machine.
+FORWARDED_HEADERS = (
+"CF-Connecting-IP",
+"CF-Ray",
+"CF-Visitor",
+"X-Forwarded-For",
+"X-Forwarded-Host",
+"X-Forwarded-Proto",
+"X-Real-IP",
+"True-Client-IP",
+"X-Client-IP",
+"Forwarded",
+)
+
 class _BoundedJSONError(Exception):
     def __init__(self, status, code):
         super().__init__(code)
@@ -1332,7 +1348,7 @@ class Handler(BaseHTTPRequestHandler):
         """
         if self.client_address[0] not in ("127.0.0.1", "::1"):
             return False
-        return bool(self.headers.get("CF-Connecting-IP") or self.headers.get("X-Forwarded-For"))
+        return any((self.headers.get(header) or "").strip() for header in FORWARDED_HEADERS)
 
     def _forwarded_identity(self):
         """The identity a trusted proxy reports, or None.
@@ -1364,12 +1380,8 @@ class Handler(BaseHTTPRequestHandler):
         alone cannot prove the caller is the desktop app on this machine.
         cloudflared tags every forwarded request, and those markers disqualify it.
         """
-        if self.client_address[0] not in ("127.0.0.1", "::1"):
-            return False
-        for header in ("CF-Connecting-IP", "CF-Ray", "CF-Visitor", "X-Forwarded-For", "X-Real-IP"):
-            if (self.headers.get(header) or "").strip():
-                return False
-        return True
+        # Same rule as _proxied(), by construction rather than by coincidence.
+        return not self._proxied()
 
     def _cors_origin(self):
         """Only the desktop shell and loopback pages may read our responses.
@@ -1885,6 +1897,8 @@ class Handler(BaseHTTPRequestHandler):
                 detail = "OpenClaw 的 OpenAI 兼容端点未开启：设置 gateway.http.endpoints.chatCompletions.enabled = true 后重启网关。"
             return self._json(502, {"ok": False, "kind": kind, "error": "cloud_unreachable",
                                     "model": model, "detail": detail})
+
+
 
 
     def _admin_network_save(self):
