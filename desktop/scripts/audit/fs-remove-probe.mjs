@@ -1,0 +1,37 @@
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { callLocalTool, configureTools } from "../../src/main/agent-tools.ts";
+
+// fs.remove was one rmSync: no root guard, no read-before-delete, and a folder went
+// away with its contents without the caller saying so. Deleting is the one mutation
+// that cannot be undone by editing again.
+
+const root = mkdtempSync(join(tmpdir(), "hymnix-remove-probe-"));
+configureTools(root);
+writeFileSync(join(root, "a.txt"), "one", "utf8");
+mkdirSync(join(root, "full"), { recursive: true });
+writeFileSync(join(root, "full", "x.txt"), "x", "utf8");
+
+const problems = [];
+const check = (name, pass, detail) => { if (!pass) problems.push(name + (detail ? " (" + detail + ")" : "")); };
+
+const rootRefused = await callLocalTool("fs.remove", { path: "." });
+check("the root is refused", rootRefused.ok === false && /refuses_workspace_root/.test(String(rootRefused.error)), String(rootRefused.error));
+
+const blind = await callLocalTool("fs.remove", { path: "a.txt" });
+check("an unread file is refused", blind.ok === false && /fs_not_observed/.test(String(blind.error)), String(blind.error));
+check("and still exists", existsSync(join(root, "a.txt")));
+
+await callLocalTool("fs.read", { path: "a.txt" });
+const read = await callLocalTool("fs.remove", { path: "a.txt" });
+check("a read file is removed", read.ok && !existsSync(join(root, "a.txt")), String(read.error));
+
+const folder = await callLocalTool("fs.remove", { path: "full" });
+check("a non-empty folder needs recursive", folder.ok === false && /directory_not_empty/.test(String(folder.error)), String(folder.error));
+const forced = await callLocalTool("fs.remove", { path: "full", recursive: true });
+check("and goes with recursive", forced.ok && !existsSync(join(root, "full")), String(forced.error));
+
+rmSync(root, { recursive: true, force: true });
+console.log("REMOVE " + JSON.stringify({ ok: problems.length === 0, problems, root: String(rootRefused.error), blind: String(blind.error), forced: forced.ok }));
+process.exit(problems.length ? 1 : 0);

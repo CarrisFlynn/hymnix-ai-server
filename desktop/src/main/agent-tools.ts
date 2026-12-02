@@ -860,10 +860,37 @@ registerTool({
 
 registerTool({
   name: "fs.remove",
-  description: "Delete one file or folder inside the workspace.",
-  schema: { type: "object", properties: { path: { type: "string" } }, required: ["path"] },
+  description: "Delete one file or folder inside the workspace. A file must have been read and unchanged since — deleting by path alone can destroy work nobody looked at, which is the same rule fs.write follows. A folder that is not empty needs recursive: true. The workspace root is never removed.",
+  schema: {
+    type: "object",
+    properties: {
+      path: { type: "string" },
+      recursive: { type: "boolean", description: "Delete a folder with its contents; without it a non-empty folder is refused" },
+    },
+    required: ["path"],
+  },
   danger: true,
-  handler: (args) => { const target = safePath(args.path); rmSync(target, { recursive: true, force: true }); return { path: relPath(target) }; },
+  handler: (args) => {
+    const target = safePath(args.path);
+    // The root is not a file to delete: one wrong "." would take the workspace with it.
+    if (target === realLocation(resolve(toolRoot()))) fail("refuses_workspace_root", "That is the workspace root.");
+    const info = statSync(target);
+    if (info.isDirectory()) {
+      const entries = readdirSync(target);
+      if (entries.length && args.recursive !== true) fail("directory_not_empty", entries.length + " entr" + (entries.length === 1 ? "y" : "ies") + " inside; pass recursive: true to delete the folder and them.");
+      rmSync(target, { recursive: true, force: true });
+      observeAbsent(target);
+      return { path: relPath(target), kind: "directory", entries: entries.length };
+    }
+    // The same read-before-write rule as fs.write: a delete replaces a file with
+    // nothing, and a path guessed from a listing is not knowledge of its contents.
+    const verdict = checkWrite(target, info);
+    if (!verdict.ok) fail(verdict.code, verdict.hint);
+    const bytes = info.size;
+    rmSync(target, { force: true });
+    observeAbsent(target);
+    return { path: relPath(target), kind: "file", bytes };
+  },
 });
 
 registerTool({
