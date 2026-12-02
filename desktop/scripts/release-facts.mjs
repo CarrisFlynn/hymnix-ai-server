@@ -86,8 +86,17 @@ const serialized = JSON.stringify(facts, null, 1) + "\n";
 let current = "";
 try { current = readFileSync(target, "utf8"); } catch { current = ""; }
 
+function sameFacts(stored, measured) {
+  if (!stored || typeof stored !== "object") return false;
+  const keys = Object.keys(measured);
+  if (Object.keys(stored).length !== keys.length) return false;
+  return keys.every((key) => stored[key] === measured[key]);
+}
+
 if (checkOnly) {
-  if (current !== serialized) {
+  let stored = null;
+  try { stored = JSON.parse(current); } catch { stored = null; }
+  if (!sameFacts(stored, facts)) {
     console.error("facts: docs/facts.json is out of date — run pnpm facts");
     console.error("  file: " + current.replace(/\s+/g, " ").trim());
     console.error("  real: " + serialized.replace(/\s+/g, " ").trim());
