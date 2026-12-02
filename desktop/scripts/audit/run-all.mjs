@@ -119,6 +119,7 @@ const ASSERTING = [
   "sysinfo-probe.mjs",
   "diff-report-probe.mjs",
   "repo-diff-head-probe.mjs",
+  "probe-registry-probe.mjs",
 ];
 
 /** Probes that run under plain node and finish in about a second: cheap enough for the gate. */
@@ -126,7 +127,7 @@ const ASSERTING = [
  *  and seven of them back to back made the group flaky (a launch would fail under load and
  *  take the gate red with a probe that passes on its own). The Electron probes still run in
  *  the full sweep: `node scripts/audit/run-all.mjs`. */
-const FAST = ["lsp-rename-probe.mjs", "lsp-rename-apply-probe.mjs", "rename-conflict-probe.mjs", "rename-strict-probe.mjs", "shell-spill-probe.mjs", "fs-read-window-probe.mjs", "tool-retention-probe.mjs", "repo-search-filter-probe.mjs", "tool-error-probe.mjs", "fs-guard-probe.mjs", "repo-glob-probe.mjs", "repo-regex-probe.mjs", "edit-line-block-probe.mjs", "access-grant-probe.mjs", "fs-move-probe.mjs", "repo-search-skip-probe.mjs", "patch-tolerance-probe.mjs", "text-guard-probe.mjs", "fs-list-details-probe.mjs", "write-append-probe.mjs", "mcp-probe.mjs", "search-dirs-probe.mjs", "mcp-trust-probe.mjs", "shell-promote-probe.mjs", "search-depth-probe.mjs", "repo-tree-dirs-probe.mjs", "search-clip-probe.mjs", "search-boundary-probe.mjs", "fs-window-boundary-probe.mjs", "fetch-boundary-probe.mjs", "fs-stat-symlink-probe.mjs", "export-activity-probe.mjs", "symlink-walk-probe.mjs", "fs-list-symlink-probe.mjs", "fs-read-partial-probe.mjs", "repo-status-probe.mjs", "repo-diff-probe.mjs", "repo-log-probe.mjs", "repo-branches-probe.mjs", "search-whole-word-probe.mjs", "search-ignore-case-probe.mjs", "repo-status-staged-probe.mjs", "sysinfo-probe.mjs", "diff-report-probe.mjs", "repo-diff-head-probe.mjs"];
+const FAST = ["lsp-rename-probe.mjs", "lsp-rename-apply-probe.mjs", "rename-conflict-probe.mjs", "rename-strict-probe.mjs", "shell-spill-probe.mjs", "fs-read-window-probe.mjs", "tool-retention-probe.mjs", "repo-search-filter-probe.mjs", "tool-error-probe.mjs", "fs-guard-probe.mjs", "repo-glob-probe.mjs", "repo-regex-probe.mjs", "edit-line-block-probe.mjs", "access-grant-probe.mjs", "fs-move-probe.mjs", "repo-search-skip-probe.mjs", "patch-tolerance-probe.mjs", "text-guard-probe.mjs", "fs-list-details-probe.mjs", "write-append-probe.mjs", "mcp-probe.mjs", "search-dirs-probe.mjs", "mcp-trust-probe.mjs", "shell-promote-probe.mjs", "search-depth-probe.mjs", "repo-tree-dirs-probe.mjs", "search-clip-probe.mjs", "search-boundary-probe.mjs", "fs-window-boundary-probe.mjs", "fetch-boundary-probe.mjs", "fs-stat-symlink-probe.mjs", "export-activity-probe.mjs", "symlink-walk-probe.mjs", "fs-list-symlink-probe.mjs", "fs-read-partial-probe.mjs", "repo-status-probe.mjs", "repo-diff-probe.mjs", "repo-log-probe.mjs", "repo-branches-probe.mjs", "search-whole-word-probe.mjs", "search-ignore-case-probe.mjs", "repo-status-staged-probe.mjs", "sysinfo-probe.mjs", "diff-report-probe.mjs", "repo-diff-head-probe.mjs", "probe-registry-probe.mjs"];
 
 const args = process.argv.slice(2);
 const onlyIndex = args.indexOf("--only");
@@ -135,6 +136,13 @@ const groupIndex = args.indexOf("--group");
 const group = groupIndex >= 0 ? String(args[groupIndex + 1] || "") : "";
 const all = args.includes("--all");
 const available = new Set(readdirSync(HERE).filter((name) => name.endsWith(".mjs")));
+// A probe file that nobody listed never runs, and nothing says so. Every round adds
+// one, so the registry is checked before the run instead of being trusted.
+const unregistered = [...available].filter((name) => name.endsWith("-probe.mjs") && !ASSERTING.includes(name)).sort();
+const missing = ASSERTING.filter((name) => !available.has(name)).sort();
+if (unregistered.length) console.error("audit: unregistered probe(s), not in ASSERTING: " + unregistered.join(", "));
+if (missing.length) console.error("audit: ASSERTING names with no file: " + missing.join(", "));
+if (unregistered.length || missing.length) process.exitCode = 1;
 const chosen = group === "fast" ? FAST : group === "slow" ? ASSERTING.filter((name) => !FAST.includes(name)) : all ? [...available].filter((name) => /probe/.test(name)).sort() : ASSERTING;
 const plan = chosen
   .filter((name) => available.has(name))
