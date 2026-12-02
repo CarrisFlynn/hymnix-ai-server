@@ -5066,6 +5066,22 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
  * The empty state DSH ships: a document and a clock, drawn inline so it inherits the
  * theme colours instead of shipping a bitmap per theme.
  */
+function PlusGlyph() {
+  return <svg className="automation-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" /></svg>;
+}
+function ChevronGlyph() {
+  return <svg className="automation-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6.5 8 10.5l4-4" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" /></svg>;
+}
+function SearchGlyph() {
+  return <svg className="automation-icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.2" fill="none" stroke="currentColor" strokeWidth="1.2" /><path d="M10.2 10.2 13.5 13.5" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" /></svg>;
+}
+function ClearGlyph() {
+  return <svg className="automation-icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeWidth="1.2" /><path d="M5.8 5.8l4.4 4.4M10.2 5.8l-4.4 4.4" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" /></svg>;
+}
+function ClockGlyph() {
+  return <svg className="automation-icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeWidth="1.2" /><path d="M8 4.6V8l2.6 1.6" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" /></svg>;
+}
+
 function AutomationGlyph() {
   // The illustration DSH ships: a document with a clock, drawn inline so it takes the
   // theme's colours instead of a bitmap per theme.
@@ -5104,9 +5120,9 @@ function renderAutomation() {
       <div className="automation-heading">
         <h2>{t("Automation tasks")}</h2>
         <span className="automation-create-group" role="group" aria-label={t("Create")}>
-          <button type="button" className="btn primary automation-create-primary" onClick={askAgentForTask}><span aria-hidden="true">＋</span>{t("New")}</button>
+          <button type="button" className="btn primary automation-create-primary" onClick={askAgentForTask}><PlusGlyph />{t("New")}</button>
           <div className="conversation-menu-wrap" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setAutomationMenuOpen(false); }}>
-            <button type="button" className="btn primary automation-create-more" aria-label={t("Choose a creation method")} aria-haspopup="menu" aria-expanded={automationMenuOpen} onClick={() => setAutomationMenuOpen((open) => !open)}>▾</button>
+            <button type="button" className="btn primary automation-create-more" aria-label={t("Choose a creation method")} aria-haspopup="menu" aria-expanded={automationMenuOpen} onClick={() => setAutomationMenuOpen((open) => !open)}><ChevronGlyph /></button>
             {automationMenuOpen && <div className="conversation-menu" role="menu">
               <button type="button" role="menuitem" onClick={() => { setAutomationMenuOpen(false); askAgentForTask(); }}>{t("Create in a session")}</button>
               <button type="button" role="menuitem" onClick={() => { setAutomationMenuOpen(false); openAutomationForm(); }}>{t("Create manually")}</button>
@@ -5123,9 +5139,9 @@ function renderAutomation() {
 
       <div className="automation-search-tools">
         <div className="automation-search-field">
-          <span className="automation-search-icon" aria-hidden="true">⌕</span>
+          <span className="automation-search-icon" aria-hidden="true"><SearchGlyph /></span>
           <input type="search" aria-label={t("Search tasks")} placeholder={t("Search automation tasks")} value={automationQuery} onChange={(event) => setAutomationQuery(event.target.value)} />
-          {automationQuery !== "" && <button type="button" className="automation-search-clear" aria-label={t("Clear search")} onClick={() => setAutomationQuery("")}>×</button>}
+          {automationQuery !== "" && <button type="button" className="automation-search-clear" aria-label={t("Clear search")} onClick={() => setAutomationQuery("")}><ClearGlyph /></button>}
         </div>
         {endedCount > 0 && <div className="conversation-menu-wrap" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setAutomationMenuOpen(false); }}>
           <button type="button" className="btn ghost automation-list-more" aria-label={t("Task catalog actions")} onClick={() => void clearEndedTasks()}>{tf("Clear ended tasks ({count})", { count: String(endedCount) })}</button>
@@ -5145,7 +5161,7 @@ function renderAutomation() {
                 const state = statusOf(task);
                 return <li key={task.id}>
                   <button type="button" className={"automation-row" + (automationSelected === task.id ? " selected" : "") + (state !== "active" ? " inactive" : "")} aria-expanded={automationSelected === task.id} onClick={() => { setAutomationSelected(task.id); openTaskEditor(task); }}>
-                    <span className="automation-row-icon" aria-hidden="true">◷</span>
+                    <span className="automation-row-icon" aria-hidden="true"><ClockGlyph /></span>
                     <span className="automation-row-body">
                       <strong>{task.title}</strong>
                       <small>{t("Next scheduled time: ")}{automationNext(task)} · {automationText(task)}</small>
@@ -5202,7 +5218,15 @@ function renderAutomation() {
             <div className="automation-field"><span>{t("Run in")}</span>
               <div className="segmented">{(['session', 'new_once', 'new'] as const).map((kind) => <button key={kind} type="button" className={form.target === kind ? "active" : ""} aria-pressed={form.target === kind} onClick={() => setAutomationForm({ ...form, target: kind, dirty: true })}>{t(kind === "session" ? "Current linked session" : kind === "new_once" ? "Create a session and reuse it" : "New session for every run")}</button>)}</div>
             </div>
-            <label className="automation-field"><span>{t("Linked workspace")}</span><input value={form.cwd} onChange={(event) => setAutomationForm({ ...form, cwd: event.target.value, dirty: true })} placeholder={t("Default workspace")} spellCheck={false} /></label>
+            <label className="automation-field"><span>{t("Linked workspace")}</span>
+              <select value={form.cwd === (filesRoot || "") ? "@default" : form.cwd === "" ? "@ungrouped" : form.cwd} onChange={(event) => {
+                const value = event.target.value;
+                setAutomationForm({ ...form, cwd: value === "@default" ? (filesRoot || "") : value === "@ungrouped" ? "" : value, dirty: true });
+              }}>
+                <option value="@default">{t("Default workspace")}{filesRoot ? " — " + filesRoot : ""}</option>
+                <option value="@ungrouped">{t("Ungrouped")}</option>
+              </select>
+            </label>
           </> : <div className="automation-records">
             {(() => {
               const task = form.id ? automationTasks.find((item) => item.id === form.id) : undefined;

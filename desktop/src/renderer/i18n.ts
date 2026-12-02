@@ -1,6 +1,7 @@
 export type Lang = "en" | "zh";
 
 export const zh: Record<string, string> = {
+  "Ungrouped": "未分组",
   "This task changed elsewhere. Review the latest values with your edits, or discard your changes.": "任务已在其他位置更新。可保留修改并复核最新值，或放弃更改。",
   "New session for every run": "每次新建会话",
   "Create a session and reuse it": "新建会话并复用",
