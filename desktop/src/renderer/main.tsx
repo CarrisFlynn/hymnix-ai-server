@@ -311,6 +311,7 @@ const SLASH_COMMANDS = [
   { name: "/compact", detail: "Fold the conversation into a summary now" },
   { name: "/mcp", detail: "Show MCP servers and the tools they registered" },
   { name: "/git", detail: "Show the branch, its tracking state and what changed" },
+  { name: "/diff", detail: "Show the uncommitted patch in this conversation" },
 ];
 
 const DEFAULT_UI_SETTINGS = { betaChannel: false, runAtStartup: false, dpiScaling: false, startFullscreen: false, autoUpdate: true, smoothScroll: true, gpuAcceleration: true, cacheDir: "", previewMode: "inapp" as "inapp" | "browser" };
@@ -2888,6 +2889,26 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     setMessages((current) => current.concat([{ role: "assistant", content: lines.join("\n"), at: stamp() }]));
   }
 
+  /** /diff: the uncommitted patch itself, capped, so a review needs no second window. */
+  async function showGitDiff(): Promise<void> {
+    const answer = await window.hymnix.tools.call({ requestId: "slash-diff-" + Date.now(), tool: "repo.diff", args: { max_chars: 4000 } }).catch(() => null);
+    const payload = answer && answer.ok ? (answer.result as { ok?: boolean; files?: number; added?: number; removed?: number; patch?: string; truncated?: boolean; patch_chars?: number; clean?: boolean; error?: string }) : null;
+    const inner = payload && payload.ok !== false ? payload : null;
+    if (!inner) {
+      setToast({ message: t("This workspace is not a git repository") });
+      window.setTimeout(() => setToast(null), 3200);
+      return;
+    }
+    if (inner.clean) {
+      setMessages((current) => current.concat([{ role: "assistant", content: "Diff: no uncommitted changes.", at: stamp() }]));
+      return;
+    }
+    const heading = "Diff: " + String(inner.files || 0) + " file" + (inner.files === 1 ? "" : "s") + " · +" + String(inner.added || 0) + " −" + String(inner.removed || 0) + (inner.truncated ? " · first " + String((inner.patch || "").length) + " of " + String(inner.patch_chars || 0) + " characters" : "");
+    // Fenced so the patch reads as code, not as prose the bubble would reflow.
+    const body = heading + "\n\n```diff\n" + String(inner.patch || "").replace(/```/g, "```") + "```";
+    setMessages((current) => current.concat([{ role: "assistant", content: body, at: stamp() }]));
+  }
+
   /** /mcp: say which servers are live and why any are not, in the conversation. */
   async function showMcpStatus(): Promise<void> {
     const status = await window.hymnix.mcp.status().catch(() => null);
@@ -2911,6 +2932,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     }
     if (command === "mcp") { void showMcpStatus(); return true; }
     if (command === "git") { void showGitStatus(); return true; }
+    if (command === "diff") { void showGitDiff(); return true; }
     if (command === "clear") { clearCurrentConversation(); return true; }
     if (command === "compact") { compactNow(); return true; }
     if (command === "export") { void exportChat(); return true; }
