@@ -3329,10 +3329,11 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     if (previous.some((item) => item.id === currentSessionId)) startFreshSession();
   }
   /** Write one conversation as Markdown; the same routine for the tab and for a row. */
-  async function exportConversation(record: { name: string; model?: string; createdAt?: string; updatedAt?: string; messages: Message[] }): Promise<void> {
+  async function exportConversation(record: { name: string; model?: string; createdAt?: string; updatedAt?: string; messages: Message[] }, activity: Array<{ title: string; detail?: string; status?: string; durationMs?: number | null }> = []): Promise<void> {
     if (!record.messages.length) { setToast({ message: t("Nothing to export yet.") }); window.setTimeout(() => setToast(null), 3000); return; }
     const markdown = sessionToMarkdown({ name: record.name, model: record.model || "", createdAt: record.createdAt, updatedAt: record.updatedAt || new Date().toISOString(), messages: record.messages }, {
-      labels: { user: t("You"), assistant: t("Hymnix Orbit"), folded: t("Folded context"), exported: t("Exported"), model: t("Model"), messages: t("Messages"), created: t("Started"), updated: t("Updated"), error: t("Error") },
+      labels: { user: t("You"), assistant: t("Hymnix Orbit"), folded: t("Folded context"), exported: t("Exported"), model: t("Model"), messages: t("Messages"), created: t("Started"), updated: t("Updated"), error: t("Error"), activity: t("Tool activity") },
+      activity,
     });
     // The main process owns the file name too: one namer, one date suffix.
     const result = await window.hymnix.sessionExport.write({ name: record.name, markdown }).catch((reason: unknown) => ({ ok: false, path: "", error: String(reason) }));
@@ -3344,7 +3345,9 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
   // written by the main process so it does not depend on a browser download.
   async function exportChat(): Promise<void> {
     const record = savedSessions.find((item) => item.id === currentSessionId);
-    await exportConversation({ name: sessionName, model: model || record?.model || "", createdAt: record?.createdAt, messages });
+    // The current conversation's tool runs go with it; a history row has only text.
+    const activity = evidence.filter((row) => row.kind === "tool").map((row) => ({ title: row.title, detail: row.detail, status: row.status, durationMs: row.durationMs }));
+    await exportConversation({ name: sessionName, model: model || record?.model || "", createdAt: record?.createdAt, messages }, activity);
   }
   function StarBanner() {
     return <button className="star-banner" onClick={() => void window.hymnix.system.openExternal("https://github.com/CarrisFlynn/hymnix-ai-server")} type="button">

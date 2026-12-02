@@ -32,6 +32,7 @@ export function sessionToMarkdown(session, options = {}) {
     created: "Started",
     updated: "Updated",
     error: "Error",
+    activity: "Tool activity",
     ...(options.labels || {}),
   };
   const title = String((session && session.name) || "").trim() || labels.user;
@@ -53,5 +54,19 @@ export function sessionToMarkdown(session, options = {}) {
     if (message && message.error && body) lines.push("> " + labels.error + ": " + message.error, "");
     if (index < rows.length - 1) lines.push("---", "");
   });
+  // What the agent did, not only what it said: a shared transcript that lists the tool
+  // runs carries the reasoning behind the answer instead of a wall of prose.
+  const activity = Array.isArray(options.activity) ? options.activity : [];
+  if (activity.length) {
+    lines.push("---", "", "## " + (labels.activity || "Tool activity"), "");
+    for (const row of activity) {
+      const detail = String((row && row.detail) || "").trim();
+      // A missing duration is not "0 ms": only a real number gets a time.
+      const took = row && row.durationMs != null ? Number(row.durationMs) : Number.NaN;
+      const status = String((row && row.status) || "").trim();
+      lines.push("- `" + String((row && row.title) || "tool") + "`" + (detail ? " — " + detail.slice(0, 200) : "") + (Number.isFinite(took) ? " (" + Math.round(took) + " ms)" : "") + (status && status !== "ok" ? " [" + status + "]" : ""));
+    }
+    lines.push("");
+  }
   return lines.join("\n").replace(/\n{4,}/g, "\n\n\n").trimEnd() + "\n";
 }
