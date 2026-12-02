@@ -110,7 +110,7 @@ export type RepoStatus = {
   ahead: number;
   behind: number;
   clean: boolean;
-  changed: Array<{ status: string; path: string }>;
+  changed: Array<{ status: string; index: string; worktree: string; path: string }>;
   count: number;
   omitted: number;
 };
@@ -129,9 +129,18 @@ export function parseStatus(text: string, limit = STATUS_LIMIT): RepoStatus {
   const ahead = Number((head.match(/ahead (\d+)/) || [])[1] || 0);
   const behind = Number((head.match(/behind (\d+)/) || [])[1] || 0);
   const changed = rest.map((line) => {
-    const code = line.slice(0, 2).trim() || line.slice(0, 2);
+    // Porcelain has two columns: index (staged) and work tree. Collapsing them lost the
+    // difference between "ready to commit" and "not staged yet", so both are reported
+    // next to the combined code the callers already read.
+    const xy = line.slice(0, 2);
+    const code = xy.trim() || xy;
     const path = line.slice(3).trim();
-    return { status: code, path };
+    return {
+      status: code,
+      index: xy[0] === " " || xy[0] === undefined ? "" : xy[0],
+      worktree: xy[1] === " " || xy[1] === undefined ? "" : xy[1],
+      path,
+    };
   }).filter((row) => row.path);
   const kept = changed.slice(0, limit);
   return {

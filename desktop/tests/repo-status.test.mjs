@@ -33,7 +33,7 @@ test("ahead, behind and changed files", () => {
   assert.equal(status.behind, 1);
   assert.equal(status.clean, false);
   assert.equal(status.count, 2);
-  assert.deepEqual(status.changed[1], { status: "??", path: "docs/new.md" });
+  assert.deepEqual(status.changed[1], { status: "??", index: "?", worktree: "?", path: "docs/new.md" });
 });
 
 test("a detached head has no branch name", () => {
@@ -67,4 +67,20 @@ test("a real repository reports its branch and its dirty file", async () => {
   assert.equal(status.ok, true, status.error);
   assert.equal(status.status.clean, false);
   assert.equal(status.status.changed.some((row) => row.path === "a.txt"), true, JSON.stringify(status.status));
+});
+
+test("the two porcelain columns stay separate", () => {
+  const status = parseStatus([
+    "## main",
+    "M  staged-only.ts",
+    " M unstaged-only.ts",
+    "MM both.ts",
+    "?? new.ts",
+  ].join("\n"));
+  const by = (name) => status.changed.find((row) => row.path === name);
+  assert.deepEqual([by("staged-only.ts").index, by("staged-only.ts").worktree], ["M", ""]);
+  assert.deepEqual([by("unstaged-only.ts").index, by("unstaged-only.ts").worktree], ["", "M"]);
+  assert.deepEqual([by("both.ts").index, by("both.ts").worktree], ["M", "M"]);
+  assert.equal(by("new.ts").status, "??");
+  assert.equal(by("staged-only.ts").status, "M", "the combined code still reads as before");
 });
