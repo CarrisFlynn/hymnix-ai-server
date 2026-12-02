@@ -617,13 +617,28 @@ registerTool({
       };
     }
     const raw = await readFile(target);
+    const whole = size <= READ_LIMIT;
     // A truncated window can end in the middle of a character, so a large file is
     // decoded leniently — but the head still decides whether this is text at all.
-    const text = size <= READ_LIMIT ? decodeTextOrFail(raw) : (raw.subarray(0, BINARY_SNIFF_BYTES).includes(0) ? fail("not_text") : raw.subarray(0, READ_LIMIT).toString("utf8"));
+    const text = whole ? decodeTextOrFail(raw) : (raw.subarray(0, BINARY_SNIFF_BYTES).includes(0) ? fail("not_text") : raw.subarray(0, READ_LIMIT).toString("utf8"));
     if (!wantsSlice) {
       const body = numbered ? numberLines(text) : text;
       const totalLines = countLines(text);
-      return { path: displayPath(target), text: body, truncated: size > READ_LIMIT, bytes: size, start: 1, returned: totalLines, totalLines, ...(numbered ? { numbered: true } : {}) };
+      // A byte cut that lands inside a line leaves a half line at the end that reads
+      // like the whole one. truncated already says the file continues; this says the
+      // last thing in the answer is not a complete line.
+      const partial = !whole && !text.endsWith("\n");
+      return {
+        path: displayPath(target),
+        text: body,
+        truncated: !whole,
+        bytes: size,
+        start: 1,
+        returned: totalLines,
+        totalLines,
+        ...(numbered ? { numbered: true } : {}),
+        ...(partial ? { last_line_partial: true, notice: "The file was cut at " + Math.round(READ_LIMIT / 1024) + " KB and the last line is only its beginning; read that line with start/lines to see it whole." } : {}),
+      };
     }
     // A slice is normalised to \n and numbered by its place in the file, not by its
     // place in the answer, so a cited line number still means the same line.
