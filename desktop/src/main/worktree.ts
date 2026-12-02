@@ -244,3 +244,54 @@ registerTool({
     return result;
   },
 });
+
+/** One commit row, as the model reads it. */
+export type CommitRow = { hash: string; short: string; author: string; date: string; subject: string };
+
+/** Pure: `git log` with %x1f separators in, rows out. */
+export function parseCommits(text: string): CommitRow[] {
+  return String(text || "").split(/\r?\n/).filter((line) => line.includes("\u001f")).map((line) => {
+    const [hash, author, date, subject] = line.split("\u001f");
+    return { hash: String(hash || ""), short: String(hash || "").slice(0, 7), author: String(author || ""), date: String(date || ""), subject: String(subject || "") };
+  });
+}
+
+/** The most recent commits, optionally restricted to one path. */
+export async function repoLog(root: string, input: { limit?: number; path?: string } = {}) {
+  if (!(await isRepo(root))) return { ok: false as const, error: "not_a_repository" };
+  const limit = Math.min(Math.max(Number(input.limit) || 20, 1), 100);
+  const target = String(input.path || "").trim();
+  const args = ["log", "--no-color", "--date=iso-strict", "--pretty=format:%H%x1f%an%x1f%ad%x1f%s", "-n", String(limit + 1), ...(target ? ["--", target] : [])];
+  const result = await git(root, args, 20_000);
+  if (!result.ok) return { ok: false as const, error: (result.err || "git_failed").slice(0, 300) };
+  const rows = parseCommits(result.out);
+  // One extra row is asked for only to know whether the list was cut.
+  const more = rows.length > limit;
+  const kept = rows.slice(0, limit);
+  return {
+    ok: true as const,
+    path: target || ".",
+    limit,
+    commits: kept,
+    more,
+    ...(more ? { notice: "There are older commits than these " + kept.length + "; raise limit (max 100) or pass path to narrow." } : {}),
+  };
+}
+
+registerTool({
+  name: "repo.log",
+  description: "The most recent commits: hash, author, date and subject, newest first, optionally restricted to one path. Read-only history, so understanding a change does not need a shell approval. It says when older commits exist beyond the limit.",
+  schema: {
+    type: "object",
+    properties: {
+      limit: { type: "number", description: "How many commits, 1-100, default 20" },
+      path: { type: "string", description: "Only commits that touched this file or folder" },
+    },
+  },
+  danger: false,
+  handler: async (args) => {
+    const result = await repoLog(toolRoot(), { limit: Number(args.limit) || undefined, path: typeof args.path === "string" ? args.path : "" });
+    if (!result.ok) fail(result.error || "git_failed");
+    return result;
+  },
+});
