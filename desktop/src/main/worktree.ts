@@ -6,6 +6,7 @@
  * real git message when a command fails rather than a generic error.
  */
 import { execFile } from "node:child_process";
+import { realpathSync } from "node:fs";
 import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fail, registerTool, toolRoot } from "./agent-tools.ts";
@@ -95,7 +96,16 @@ export async function removeWorktree(root: string, input: { path?: unknown }): P
   if (!target || target.length > 400) return { ok: false, error: "invalid_path" };
   const listed = await listWorktrees(root);
   if (!listed.ok) return { ok: false, error: listed.error };
-  const known = (listed.worktrees || []).find((row) => resolve(row.path) === resolve(target));
+  // git prints the path it recorded, which on a Windows runner can be the long form
+  // of a directory whose short name (RUNNER~1) is what the caller passed in. Compare
+  // the resolved real paths instead of the strings git echoed back.
+  const real = (value: string): string => {
+    const resolved = resolve(value);
+    try { return realpathSync.native(resolved); } catch { return resolved; }
+  };
+  const wanted = real(target);
+  const same = (a: string, b: string): boolean => (process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b);
+  const known = (listed.worktrees || []).find((row) => same(real(row.path), wanted));
   if (!known) return { ok: false, error: "not_a_worktree" };
   if (known.current) return { ok: false, error: "refuses_main_checkout" };
   const removed = await git(root, ["worktree", "remove", known.path], 60_000);
