@@ -80,6 +80,9 @@ try {
   for (const row of results) {
     console.log((row.rendered ? "ok   " : "FAIL ") + row.page.padEnd(12) + " text=" + String(row.text).padStart(4) + " controls=" + String(row.controls).padStart(2) + "  " + row.sample);
   }
+  // Report the count itself: counting the log lines from outside is a guess that
+  // breaks the moment one page prints a different shape.
+  console.log("check-pages: " + results.length + " pages rendered");
   const blank = results.filter((row) => !row.rendered).map((row) => row.page);
   if (blank.length) problems.push("blank pages: " + blank.join(", "));
 } catch (error) {

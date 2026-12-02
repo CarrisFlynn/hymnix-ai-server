@@ -68,9 +68,9 @@ function listLength(file, name) {
 function renderedPages() {
   ensureDevBundle();
   const out = run("node", ["scripts/check-pages.mjs"], process.cwd());
-  const pages = [...out.matchAll(/^ok\s+/gm)].length;
-  if (!pages) throw new Error("check-pages did not report any page");
-  return pages;
+  const reported = /check-pages: (\d+) pages rendered/.exec(out);
+  if (!reported) throw new Error("check-pages did not report a count: " + out.slice(-200));
+  return Number(reported[1]);
 }
 
 const facts = {
@@ -89,6 +89,8 @@ try { current = readFileSync(target, "utf8"); } catch { current = ""; }
 if (checkOnly) {
   if (current !== serialized) {
     console.error("facts: docs/facts.json is out of date — run pnpm facts");
+    console.error("  file: " + current.replace(/\s+/g, " ").trim());
+    console.error("  real: " + serialized.replace(/\s+/g, " ").trim());
     process.exit(1);
   }
   console.log("facts: " + JSON.stringify(facts));
