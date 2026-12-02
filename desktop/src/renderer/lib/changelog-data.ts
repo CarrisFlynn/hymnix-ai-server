@@ -20,9 +20,97 @@ export type ChangelogRelease = {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    "version": "1.5.4",
+    "date": "2026-12-02",
+    "latest": true,
+    "headline": {
+      "zh": "能力补齐：MCP、线性正则、免审批读仓库",
+      "en": "Capability batch: MCP, linear regex, reading the repo without an approval"
+    },
+    "sections": [
+      {
+        "title": {
+          "zh": "MCP",
+          "en": "MCP"
+        },
+        "items": [
+          {
+            "label": "mcp__*",
+            "zh": "MCP 服务器的工具交给模型，信任跟随工具定义，/mcp 区分死了还是卡住。",
+            "en": "MCP server tools reach the model; trust follows the definition; /mcp tells dead from wedged."
+          },
+          {
+            "label": "mcp.json",
+            "zh": "热重载不必重启，重载后立刻对模型可见。",
+            "en": "Hot reload without a restart."
+          }
+        ]
+      },
+      {
+        "title": {
+          "zh": "搜索与仓库",
+          "en": "Search and repository"
+        },
+        "items": [
+          {
+            "label": "regex",
+            "zh": "线性时间引擎，恶意回溯表达式 6 万字符 39 ms；不支持的语法直接拒绝。",
+            "en": "Linear-time engine; unsupported syntax is refused."
+          },
+          {
+            "label": "repo.*",
+            "zh": "status/diff/log/branches 免审批，/git 与 /diff 把结果放进对话。",
+            "en": "status/diff/log/branches without approval; /git and /diff in the conversation."
+          }
+        ]
+      },
+      {
+        "title": {
+          "zh": "文件与运行时",
+          "en": "Files and runtime"
+        },
+        "items": [
+          {
+            "label": "symlink",
+            "zh": "删除与移动只动链接本身；删除文件需先读。",
+            "en": "Delete and move touch the link itself; deleting needs a read first."
+          },
+          {
+            "label": "jobs",
+            "zh": "超时的命令与测试转为后台 job，日志可翻页。",
+            "en": "Outlived timeouts become jobs with paged logs."
+          },
+          {
+            "label": "concurrency",
+            "zh": "只读调用并发 8、回合上限 40、提问超时不等于同意。",
+            "en": "Eight parallel reads, forty rounds, a timeout is not consent."
+          }
+        ]
+      },
+      {
+        "title": {
+          "zh": "发布工程",
+          "en": "Release engineering"
+        },
+        "items": [
+          {
+            "label": "facts.json",
+            "zh": "发布数字由 pnpm facts 实测生成，CI 独立 job 校验。",
+            "en": "Release numbers are measured into docs/facts.json and checked in CI."
+          },
+          {
+            "label": "python",
+            "zh": "Python 测试全量 30 项纳入门禁。",
+            "en": "All thirty Python tests are in the gate."
+          }
+        ]
+      }
+    ]
+  },
+  {
     "version": "1.5.3",
     "date": "2026-12-01",
-    "latest": true,
+    "latest": false,
     "headline": {
       "zh": "自动化交给 Agent，工具输出不再虚报",
       "en": "Automation your agent creates, and tool output that stops overclaiming"
