@@ -946,20 +946,26 @@ registerTool({
   },
   danger: true,
   handler: (args) => {
-    const from = safePath(args.from);
-    const to = safePath(args.to);
-    // Renaming a file onto itself would look like a move and change nothing.
+    // A move renames the entry that was named, not what a link points at: moving a link
+    // must leave the folder behind it where it is.
+    const from = entryPath(args.from);
+    const to = entryPath(args.to);
     if (from === to) fail("same_path");
-    const source = statSync(from);
-    const existing = (() => { try { return statSync(to); } catch { return null; } })();
+    const link = lstatSync(from).isSymbolicLink();
+    // A real move still obeys the workspace scope rules; a link to somewhere else is
+    // just an entry here, and moving it touches nothing outside.
+    if (!link) safePath(args.from);
+    const existing = lstatSync(to, { throwIfNoEntry: false });
     if (existing) {
       // A rename replaces the destination wholesale, which is exactly what the read
       // before write rule exists to prevent: the model may never have opened the file
-      // it is about to erase.
+      // it is about to erase. Replacing a link destroys the link, not any content.
       if (!args.overwrite) fail("destination_exists", displayPath(to));
-      if (!existing.isFile() || !source.isFile()) fail("not_a_file", displayPath(to) + " is a folder; a folder is never replaced by a move.");
-      const verdict = checkWrite(to, existing);
-      if (!verdict.ok) fail(verdict.code, verdict.hint);
+      if (existing.isDirectory()) fail("not_a_file", displayPath(to) + " is a folder; a folder is never replaced by a move.");
+      if (existing.isFile()) {
+        const verdict = checkWrite(to, existing);
+        if (!verdict.ok) fail(verdict.code, verdict.hint);
+      }
     }
     mkdirSync(resolve(to, ".."), { recursive: true });
     renameSync(from, to);
@@ -967,7 +973,7 @@ registerTool({
     // is what a later write or edit will see.
     observeAbsent(from);
     observeVersion(to);
-    return { from: relPath(from), to: relPath(to), ...(existing ? { overwritten: true } : {}) };
+    return { from: relPath(from), to: relPath(to), ...(link ? { kind: "link" } : {}), ...(existing ? { overwritten: true } : {}) };
   },
 });
 
