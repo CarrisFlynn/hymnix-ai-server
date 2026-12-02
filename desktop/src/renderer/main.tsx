@@ -55,6 +55,7 @@ import { buildSkillCatalog } from "./lib/skill-catalog.js";
 import { needsApproval } from "./lib/approval-gate.js";
 import { CONTEXT_BUDGET_TOKENS, contextBudgetFor } from "./lib/context-window.js";
 import { sessionToMarkdown } from "./lib/session-export.js";
+import { buildDiffReport } from "./lib/diff-report.js";
 import { approvalPreview, previewText } from "./lib/diff.js";
 import { lastSessionId, rememberSession, recoverInterrupted } from "./lib/session-resume.js";
 import { formatTokenCount, sessionUsage, usageTotals } from "./lib/usage.js";
@@ -2892,21 +2893,20 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
 
   /** /diff: the uncommitted patch itself, capped, so a review needs no second window. */
   async function showGitDiff(): Promise<void> {
-    const answer = await window.hymnix.tools.call({ requestId: "slash-diff-" + Date.now(), tool: "repo.diff", args: { max_chars: 4000 } }).catch(() => null);
-    const payload = answer && answer.ok ? (answer.result as { ok?: boolean; files?: number; added?: number; removed?: number; patch?: string; truncated?: boolean; patch_chars?: number; clean?: boolean; error?: string }) : null;
-    const inner = payload && payload.ok !== false ? payload : null;
-    if (!inner) {
-      setToast({ message: t("This workspace is not a git repository") });
-      window.setTimeout(() => setToast(null), 3200);
-      return;
-    }
-    if (inner.clean) {
-      setMessages((current) => current.concat([{ role: "assistant", content: "Diff: no uncommitted changes.", at: stamp() }]));
-      return;
-    }
-    const heading = "Diff: " + String(inner.files || 0) + " file" + (inner.files === 1 ? "" : "s") + " · +" + String(inner.added || 0) + " −" + String(inner.removed || 0) + (inner.truncated ? " · first " + String((inner.patch || "").length) + " of " + String(inner.patch_chars || 0) + " characters" : "");
-    // Fenced so the patch reads as code, not as prose the bubble would reflow.
-    const body = heading + "\n\n```diff\n" + String(inner.patch || "").replace(/```/g, "```") + "```";
+    // Both views: git diff alone answers "since the last add", so a user who staged
+    // everything used to be told there were no changes.
+    const call = (staged: boolean) => window.hymnix.tools.call({
+      requestId: "slash-diff-" + (staged ? "staged-" : "work-") + Date.now(),
+      tool: "repo.diff",
+      args: staged ? { staged: true, max_chars: 3000 } : { max_chars: 3000 },
+    }).catch(() => null);
+    const [workingAnswer, stagedAnswer] = await Promise.all([call(false), call(true)]);
+    type DiffView = { ok?: boolean; clean?: boolean; files?: number; added?: number; removed?: number; patch?: string; truncated?: boolean; patch_chars?: number };
+    const view = (answer: { ok?: boolean; result?: unknown } | null): DiffView | null => {
+      const payload = answer && answer.ok ? (answer.result as DiffView | undefined) : undefined;
+      return payload && payload.ok !== false ? payload : null;
+    };
+    const body = buildDiffReport({ working: view(workingAnswer), staged: view(stagedAnswer) });
     setMessages((current) => current.concat([{ role: "assistant", content: body, at: stamp() }]));
   }
 
