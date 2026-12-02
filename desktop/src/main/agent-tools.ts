@@ -13,6 +13,7 @@
  * line endings cannot be rewritten.
  */
 import { appendFileSync, createReadStream, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { cpus, freemem, totalmem, uptime } from "node:os";
 import { cutAtCharBoundary } from "./text-boundary.ts";
 import { StringDecoder } from "node:string_decoder";
 import { retainItems, retentionNotice } from "./retention.ts";
@@ -493,11 +494,14 @@ registerTool({
   handler: () => ({
     platform: process.platform,
     arch: process.arch,
-    cpus: require("node:os").cpus().length,
-    totalMemGb: Math.round((require("node:os").totalmem() / 1073741824) * 10) / 10,
-    freeMemGb: Math.round((require("node:os").freemem() / 1073741824) * 10) / 10,
-    uptimeHours: Math.round(require("node:os").uptime() / 3600),
+    // Static imports, not require(): a tool that reaches for require() cannot run under
+    // the ESM test runner, which is where its answer is checked.
+    cpus: cpus().length,
+    totalMemGb: Math.round((totalmem() / 1073741824) * 10) / 10,
+    freeMemGb: Math.round((freemem() / 1073741824) * 10) / 10,
+    uptimeHours: Math.round(uptime() / 3600),
     node: process.versions.node,
+    ...(process.versions.electron ? { electron: process.versions.electron } : {}),
   }),
 });
 
