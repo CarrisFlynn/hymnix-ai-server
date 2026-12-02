@@ -994,7 +994,11 @@ function walk(root: string, depth: number, out: string[], limit = 2000, tally?: 
       tally.seen += 1;
     }
     const full = join(root, entry.name);
-    if (out.length < limit) out.push(relPath(full) + (entry.isDirectory() ? "/" : ""));
+    // A link to a folder is a folder for the reader: without the slash it looked like a
+    // file, and nothing in the tree said otherwise. It is still not entered — following
+    // links would turn one cycle into an endless walk.
+    const folder = entry.isDirectory() || (entry.isSymbolicLink() && Boolean(statSync(full, { throwIfNoEntry: false })?.isDirectory()));
+    if (out.length < limit) out.push(relPath(full) + (folder ? "/" : ""));
     if (!entry.isDirectory()) continue;
     // A folder at the last allowed level is counted, not silently dropped: the answer
     // can then say that something was too deep to look at.
