@@ -3,7 +3,7 @@ import { createWorktree, listWorktrees, removeWorktree } from "./worktree.ts";
 import { runLspQuery } from "./lsp.ts";
 import { runProgram } from "./run-code.ts";
 import { extractTar } from "./tar.ts";
-import { callLocalTool, configureToolOutputDir, configureTools, hasLocalTool, isDangerousTool, listToolDefs, safePath } from "./agent-tools.ts";
+import { callLocalTool, configureToolOutputDir, configureTools, hasLocalTool, isDangerousTool, listToolDefs, safePath, safeReadPath } from "./agent-tools.ts";
 import { readProjectInstructions } from "./project-instructions.ts";
 import { describeToolFailure } from "./tool-errors.ts";
 // Registers shell.run, term.* and web.fetch alongside the file tools.
@@ -329,6 +329,14 @@ function readImageForModel(rawPath: unknown): ImageForModel {
     original: { width: measured.width, height: measured.height, bytes: info.size },
     resized: { width: fit.width, height: fit.height },
   };
+}
+
+/** Whether an absolute path is readable under the same rule fs.read follows. */
+function isReadableAbsolute(real: string): boolean {
+  try {
+    const allowed = safeReadPath(real);
+    return resolve(allowed) === resolve(real);
+  } catch { return false; }
 }
 
 function resolveStatPath(raw: unknown): { real: string; rel: string | null } {

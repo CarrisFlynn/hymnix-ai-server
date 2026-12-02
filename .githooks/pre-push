@@ -1,0 +1,20 @@
+#!/bin/sh
+# Push guard, on by default.
+#
+# Uploads are the one thing that must never happen on their own: a commit is local
+# and reversible, a push is neither. The user's rule is "do not upload unless I say
+# so in this conversation", so the hook refuses every push unless the operator sets
+# HYMNIX_PUSH_OK=yes for that one command, after the user asked.
+#
+# This does not cover the GitHub API (blobs, trees, commits, refs), which is why the
+# API path is written down as forbidden too, in HANDOFF.md and in the scheduled
+# task's prompt.
+if [ "$HYMNIX_PUSH_OK" != "yes" ]; then
+  echo "" >&2
+  echo "push refused: uploading needs the user's explicit instruction." >&2
+  echo "If the user just asked for it, re-run as:" >&2
+  echo "  HYMNIX_PUSH_OK=yes git push <remote> <ref>" >&2
+  echo "" >&2
+  exit 1
+fi
+exit 0

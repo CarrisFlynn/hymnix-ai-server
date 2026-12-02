@@ -25,6 +25,20 @@ The gateway and the desktop app deliberately differ here: the gateway refuses a 
 
 Requests made from the settings page (test a connection, list models) go straight from the desktop process and are not subject to the rule above — otherwise a local Ollama on `127.0.0.1:11434` could never be tested. Those requests are reachable only from the local window; no model-side tool exposes them.
 
+## Revoking a share
+
+A share password is also the credential a guest trades for the gateway key. Changing the password, turning sharing off, or sending `revoke_tokens` to `/admin/network` **rotates that key**, so guests who already hold it stop working — the response carries the new key once, for the host's own panel. While sharing is off, a key presented from any peer other than this machine is refused even if it was issued earlier.
+
+## What an absolute path may reach
+
+`read_image`, `fs.stat` and the deliverable check accept a workspace-relative path, or an absolute path that is inside the workspace, inside the tool-log folder, or inside a folder you granted through `access.request`. Any other absolute path answers `out_of_scope`. This is the same rule `fs.read` follows; it used to be looser for images, which meant a poisoned page could have the model open a private picture and send it to a cloud model.
+
+## Which tools ask first
+
+- Main-process tools declare `danger: true`; the renderer asks before calling them.
+- Renderer-native tools that change this machine — `worktree.create`, `worktree.remove`, `job.kill` — are approved at the dispatcher entrance, before any branch runs.
+- Approval cards redact password, token, key and cookie arguments.
+
 ## Approval prompts
 
 - Tools that change this machine ask first; read-only tools do not.

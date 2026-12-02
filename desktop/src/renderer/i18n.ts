@@ -1,6 +1,9 @@
 export type Lang = "en" | "zh";
 
 export const zh: Record<string, string> = {
+  "Stops a background job you started": "停止你启动的后台任务",
+  "Deletes a git worktree directory": "删除一个 git worktree 目录",
+  "Creates a git worktree and a branch outside the workspace folder": "在工作区之外创建一个 git worktree 与分支",
   "RRULE": "RRULE 规则",
   "Recurring rule": "重复规则",
   "No delivery yet.": "还没有投递。",
