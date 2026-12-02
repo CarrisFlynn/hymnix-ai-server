@@ -124,3 +124,26 @@ export function tailOutput(text, maxChars = 8000) {
   if (value.length <= cap) return { text: value, truncated: false };
   return { text: value.slice(value.length - cap), truncated: true };
 }
+
+/**
+ * One window of a job log: the tail by default, or the window an offset asks for.
+ *
+ * tailOutput answers "how did it end", which is what a failed build needs. A long log
+ * also has a middle, and a model reading only the last 8 KB cannot see the line that
+ * explains the failure. The answer says which characters it covers so the caller can
+ * page instead of guessing.
+ */
+export function sliceJobOutput(text, options = {}) {
+  const value = String(text == null ? "" : text);
+  const total = value.length;
+  const raw = Number(options.maxChars);
+  const cap = Math.min(Math.max(Number.isFinite(raw) ? raw : 8000, 200), 200000);
+  const asked = Number(options.offset);
+  if (Number.isFinite(asked)) {
+    const start = Math.min(Math.max(Math.floor(asked), 0), total);
+    const end = Math.min(start + cap, total);
+    return { text: value.slice(start, end), start, end, total, truncated: start > 0 || end < total };
+  }
+  const start = Math.max(0, total - cap);
+  return { text: value.slice(start), start, end: total, total, truncated: start > 0 };
+}

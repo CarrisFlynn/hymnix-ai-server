@@ -30,3 +30,4 @@ export declare function summarizeJob(job: JobView | null | undefined, now?: numb
 export declare function jobForModel(jobs: JobView[] | null | undefined, input?: { status?: string; limit?: number }, now?: number): { total: number; jobs: Array<Record<string, unknown> | null> };
 export declare function findJob<T extends JobView>(jobs: T[] | null | undefined, id: string): { job: T } | { error: string };
 export declare function tailOutput(text: string | null | undefined, maxChars?: number): { text: string; truncated: boolean };
+export declare function sliceJobOutput(text: string | null | undefined, options?: { maxChars?: number; offset?: number }): { text: string; start: number; end: number; total: number; truncated: boolean };

@@ -61,7 +61,7 @@ import { lastSessionId, rememberSession, recoverInterrupted } from "./lib/sessio
 import { formatTokenCount, sessionUsage, usageTotals } from "./lib/usage.js";
 import { costOf, formatCost, readPricePerMillion, writePricePerMillion } from "./lib/cost.js";
 import { retryPlan, shouldRetryStream, wait } from "./lib/retry.js";
-import { activeJobCount, filterJobs, findJob, formatElapsed, jobElapsed, jobForModel, jobStatusLabel, mergeJob, sortJobs, summarizeJob, tailOutput } from "./lib/jobs.js";
+import { activeJobCount, filterJobs, findJob, formatElapsed, jobElapsed, jobForModel, jobStatusLabel, mergeJob, sliceJobOutput, sortJobs, summarizeJob, tailOutput } from "./lib/jobs.js";
 import { buildSchedulePatch, isEmptyPatch, scheduleForModel, summarizeTask } from "./lib/schedule-view.js";
 import { allSkipped, buildAnswers, normalizeQuestions, type AskQuestion } from "./lib/ask.js";
 import { leafName, normalizeDeliverables, type Deliverable } from "./lib/deliverables.js";
@@ -1557,9 +1557,9 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
         if ("error" in found) return JSON.stringify({ ok: false, error: found.error });
         job = found.job;
       }
-      const tail = tailOutput(job.output || "", Number(args.maxChars) || 8000);
+      const slice = sliceJobOutput(job.output || "", { maxChars: Number(args.maxChars) || 8000, offset: Number(args.offset) });
       recordEvidence({ kind: "tool", title: "job.output", detail: job.title.slice(0, 100), status: "ok", durationMs: Math.round(performance.now() - started) });
-      return JSON.stringify({ ok: true, id: job.id, title: job.title, status: job.status, exitCode: job.exitCode, elapsedMs: jobElapsed(job), truncated: tail.truncated, output: tail.text });
+      return JSON.stringify({ ok: true, id: job.id, title: job.title, status: job.status, exitCode: job.exitCode, elapsedMs: jobElapsed(job), total: slice.total, start: slice.start, end: slice.end, truncated: slice.truncated, output: slice.text });
     }
     if (call.name === "job.kill") {
       const listing = await window.hymnix.jobs.list().catch(() => ({ ok: false, jobs: [] as JobView[] }));
