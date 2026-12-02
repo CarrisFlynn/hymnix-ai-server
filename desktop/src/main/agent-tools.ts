@@ -973,6 +973,23 @@ function previewLine(raw: string, cap: number): { text: string; clipped: boolean
 }
 
 
+/** A word character, as \b means it: letters, digits and the underscore. */
+const WORD_CHAR = /[A-Za-z0-9_]/;
+
+/** True when the needle appears at least once with no word character on either side. */
+function hasWholeWord(line: string, needle: string): boolean {
+  if (!needle) return false;
+  let from = 0;
+  for (;;) {
+    const at = line.indexOf(needle, from);
+    if (at < 0) return false;
+    const before = at === 0 ? "" : line[at - 1];
+    const after = at + needle.length >= line.length ? "" : line[at + needle.length];
+    if (!WORD_CHAR.test(before) && !WORD_CHAR.test(after)) return true;
+    from = at + 1;
+  }
+}
+
 /** Walk the workspace once, skipping heavy folders. */
 const WALK_SKIP = new Set(["node_modules", ".git", "dist", "release"]);
 /** The one folder no search reads, even when the caller asks for everything. */
@@ -1128,7 +1145,7 @@ registerTool({
 registerTool({
   name: "repo.search",
   description: "Find text in the workspace and return file, line and the matching text. q is a literal string unless regex is true; a regex is matched line by line by a linear-time engine — alternation, groups, classes, ^ $, \\b and {m,n} work, backreferences and lookaround are refused rather than risk a hang. Ask for context lines to see the neighbours, and for blocks when several hits belong together. path searches one folder, include narrows it to one glob (\"*.ts\", \"src/**/*.md\"); when the answer stops at limit or the file list fills up, it says so and how much was not scanned.",
-  schema: { type: "object", properties: { q: { type: "string" }, regex: { type: "boolean", description: "Treat q as a regular expression, matched per line: no backreferences, lookaround, named groups or \\p{...}" }, path: { type: "string", description: "Folder to search inside, workspace-relative; default the whole workspace" }, max_files: { type: "number", description: "Stop collecting files after this many, 1-20000, default 4000" }, limit: { type: "number" }, include: { type: "string", description: "Only files whose path matches this glob, e.g. *.ts or src/**/*.md (one positive glob: no negation, no comma lists)" }, context: { type: "number", description: "Lines around each hit, 0-3, default 0" }, blocks: { type: "boolean", description: "Merge hits that sit in one neighbourhood into a single block (needs context)" }, all_files: { type: "boolean", description: "Include node_modules, dist and release; .git is never read" } }, required: ["q"] },
+  schema: { type: "object", properties: { q: { type: "string" }, regex: { type: "boolean", description: "Treat q as a regular expression, matched per line: no backreferences, lookaround, named groups or \\p{...}" }, path: { type: "string", description: "Folder to search inside, workspace-relative; default the whole workspace" }, max_files: { type: "number", description: "Stop collecting files after this many, 1-20000, default 4000" }, limit: { type: "number" }, include: { type: "string", description: "Only files whose path matches this glob, e.g. *.ts or src/**/*.md (one positive glob: no negation, no comma lists)" }, context: { type: "number", description: "Lines around each hit, 0-3, default 0" }, blocks: { type: "boolean", description: "Merge hits that sit in one neighbourhood into a single block (needs context)" }, whole_word: { type: "boolean", description: "Only match the literal when it stands on its own (not inside a longer identifier); literal queries only" }, all_files: { type: "boolean", description: "Include node_modules, dist and release; .git is never read" } }, required: ["q"] },
   danger: false,
   handler: async (args) => {
     const needle = String(args.q || "");
@@ -1147,7 +1164,10 @@ registerTool({
         throw error;
       }
     }
-    const lineMatches = matcher ?? ((row: string) => row.includes(needle));
+    // whole_word keeps "id" from matching inside "width": the literal has to stand on
+    // its own, which is the difference between a useful search and a wall of noise.
+    const wholeWord = args.whole_word === true && !matcher;
+    const lineMatches = matcher ?? (wholeWord ? (row: string) => hasWholeWord(row, needle) : (row: string) => row.includes(needle));
     const limit = Math.min(Math.max(Number(args.limit) || 50, 1), 500);
     const context = Math.min(Math.max(Number(args.context) || 0, 0), 3);
     const merge = Boolean(args.blocks) && context > 0;
@@ -1158,6 +1178,7 @@ registerTool({
     const blocks: Array<{ rel: string; startLine: number; endLine: number; lines: Array<{ line: number; text: string; hit: boolean }>; clipped?: boolean }> = [];
     const from = safePath(args.path ?? ".", "read");
     if (!statSync(from).isDirectory()) fail("not_a_directory");
+    if (args.whole_word === true && args.regex === true) fail("whole_word_literal_only");
     const maxFiles = Math.min(Math.max(Number(args.max_files) || SEARCH_FILE_CAP, 1), SEARCH_FILE_MAX);
     const skip = args.all_files ? VCS_SKIP : WALK_SKIP;
     const hidden = skippedFolders(from, skip);
