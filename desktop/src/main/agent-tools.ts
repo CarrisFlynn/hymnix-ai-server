@@ -1145,7 +1145,7 @@ registerTool({
 registerTool({
   name: "repo.search",
   description: "Find text in the workspace and return file, line and the matching text. q is a literal string unless regex is true; a regex is matched line by line by a linear-time engine — alternation, groups, classes, ^ $, \\b and {m,n} work, backreferences and lookaround are refused rather than risk a hang. Ask for context lines to see the neighbours, and for blocks when several hits belong together. path searches one folder, include narrows it to one glob (\"*.ts\", \"src/**/*.md\"); when the answer stops at limit or the file list fills up, it says so and how much was not scanned.",
-  schema: { type: "object", properties: { q: { type: "string" }, regex: { type: "boolean", description: "Treat q as a regular expression, matched per line: no backreferences, lookaround, named groups or \\p{...}" }, path: { type: "string", description: "Folder to search inside, workspace-relative; default the whole workspace" }, max_files: { type: "number", description: "Stop collecting files after this many, 1-20000, default 4000" }, limit: { type: "number" }, include: { type: "string", description: "Only files whose path matches this glob, e.g. *.ts or src/**/*.md (one positive glob: no negation, no comma lists)" }, context: { type: "number", description: "Lines around each hit, 0-3, default 0" }, blocks: { type: "boolean", description: "Merge hits that sit in one neighbourhood into a single block (needs context)" }, whole_word: { type: "boolean", description: "Only match the literal when it stands on its own (not inside a longer identifier); literal queries only" }, all_files: { type: "boolean", description: "Include node_modules, dist and release; .git is never read" } }, required: ["q"] },
+  schema: { type: "object", properties: { q: { type: "string" }, regex: { type: "boolean", description: "Treat q as a regular expression, matched per line: no backreferences, lookaround, named groups or \\p{...}" }, path: { type: "string", description: "Folder to search inside, workspace-relative; default the whole workspace" }, max_files: { type: "number", description: "Stop collecting files after this many, 1-20000, default 4000" }, limit: { type: "number" }, include: { type: "string", description: "Only files whose path matches this glob, e.g. *.ts or src/**/*.md (one positive glob: no negation, no comma lists)" }, context: { type: "number", description: "Lines around each hit, 0-3, default 0" }, blocks: { type: "boolean", description: "Merge hits that sit in one neighbourhood into a single block (needs context)" }, whole_word: { type: "boolean", description: "Only match the literal when it stands on its own (not inside a longer identifier); literal queries only" }, ignore_case: { type: "boolean", description: "Match ASCII case-insensitively; literal queries only (a regex keeps its own case rules)" }, all_files: { type: "boolean", description: "Include node_modules, dist and release; .git is never read" } }, required: ["q"] },
   danger: false,
   handler: async (args) => {
     const needle = String(args.q || "");
@@ -1167,7 +1167,14 @@ registerTool({
     // whole_word keeps "id" from matching inside "width": the literal has to stand on
     // its own, which is the difference between a useful search and a wall of noise.
     const wholeWord = args.whole_word === true && !matcher;
-    const lineMatches = matcher ?? (wholeWord ? (row: string) => hasWholeWord(row, needle) : (row: string) => row.includes(needle));
+    // Case folding for literals: a model searching TODO should find todo, and there is
+    // nothing subtle about comparing two lowercase strings. A regex keeps its own case
+    // rules (lowercasing a pattern would turn \D into \d).
+    const foldCase = args.ignore_case === true && !matcher;
+    const needleKey = foldCase ? needle.toLowerCase() : needle;
+    const lineMatches = matcher ?? (wholeWord
+      ? (row: string) => hasWholeWord(foldCase ? row.toLowerCase() : row, needleKey)
+      : (row: string) => (foldCase ? row.toLowerCase() : row).includes(needleKey));
     const limit = Math.min(Math.max(Number(args.limit) || 50, 1), 500);
     const context = Math.min(Math.max(Number(args.context) || 0, 0), 3);
     const merge = Boolean(args.blocks) && context > 0;
@@ -1179,6 +1186,7 @@ registerTool({
     const from = safePath(args.path ?? ".", "read");
     if (!statSync(from).isDirectory()) fail("not_a_directory");
     if (args.whole_word === true && args.regex === true) fail("whole_word_literal_only");
+    if (args.ignore_case === true && args.regex === true) fail("ignore_case_literal_only");
     const maxFiles = Math.min(Math.max(Number(args.max_files) || SEARCH_FILE_CAP, 1), SEARCH_FILE_MAX);
     const skip = args.all_files ? VCS_SKIP : WALK_SKIP;
     const hidden = skippedFolders(from, skip);
@@ -1221,7 +1229,7 @@ registerTool({
       // A literal can be ruled out before the file is split into lines; a pattern
       // cannot, because a digit class or an anchor can match text that does not
       // contain the pattern's own characters.
-      if (!matcher && !text.includes(needle)) continue;
+      if (!matcher && !text.toLowerCase().includes(needle.toLowerCase())) continue;
       const rows = text.split(/\r?\n/);
       // A file that ends with a newline has an empty last row; it is not a line.
       if (rows.length && rows[rows.length - 1] === "") rows.pop();
