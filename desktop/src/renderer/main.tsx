@@ -310,6 +310,7 @@ const SLASH_COMMANDS = [
   { name: "/system", detail: "Set a system prompt", insert: "/system " },
   { name: "/compact", detail: "Fold the conversation into a summary now" },
   { name: "/mcp", detail: "Show MCP servers and the tools they registered" },
+  { name: "/git", detail: "Show the branch, its tracking state and what changed" },
 ];
 
 const DEFAULT_UI_SETTINGS = { betaChannel: false, runAtStartup: false, dpiScaling: false, startFullscreen: false, autoUpdate: true, smoothScroll: true, gpuAcceleration: true, cacheDir: "", previewMode: "inapp" as "inapp" | "browser" };
@@ -2866,6 +2867,27 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
       return current.map((item, index) => index === current.length - 1 ? { ...item, tokensPerSecond: rate, reasoningMs: reasoningMs || item.reasoningMs } : item);
     });
   }
+  /** /git: the branch and what is dirty, in the conversation, without a model turn. */
+  async function showGitStatus(): Promise<void> {
+    const answer = await window.hymnix.tools.call({ requestId: "slash-git-" + Date.now(), tool: "repo.status", args: {} }).catch(() => null);
+    const payload = answer && answer.ok ? (answer.result as { ok?: boolean; branch?: string; detached?: boolean; ahead?: number; behind?: number; clean?: boolean; count?: number; changed?: Array<{ status: string; path: string }>; error?: string }) : null;
+    const inner = payload && payload.ok !== false ? payload : null;
+    if (!inner) {
+      setToast({ message: t("This workspace is not a git repository") });
+      window.setTimeout(() => setToast(null), 3200);
+      return;
+    }
+    const lines = [inner.clean
+      ? "Git: " + (inner.detached ? "detached HEAD" : inner.branch) + " · clean"
+      : "Git: " + (inner.detached ? "detached HEAD" : inner.branch) + " · " + String(inner.count || 0) + " changed file" + (inner.count === 1 ? "" : "s")];
+    if (inner.ahead) lines[0] += " · ahead " + inner.ahead;
+    if (inner.behind) lines[0] += " · behind " + inner.behind;
+    const changed = inner.changed || [];
+    for (const row of changed.slice(0, 12)) lines.push("- " + row.status + " " + row.path);
+    if (changed.length > 12) lines.push("- … " + (changed.length - 12) + " more");
+    setMessages((current) => current.concat([{ role: "assistant", content: lines.join("\n"), at: stamp() }]));
+  }
+
   /** /mcp: say which servers are live and why any are not, in the conversation. */
   async function showMcpStatus(): Promise<void> {
     const status = await window.hymnix.mcp.status().catch(() => null);
@@ -2888,6 +2910,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
       return true;
     }
     if (command === "mcp") { void showMcpStatus(); return true; }
+    if (command === "git") { void showGitStatus(); return true; }
     if (command === "clear") { clearCurrentConversation(); return true; }
     if (command === "compact") { compactNow(); return true; }
     if (command === "export") { void exportChat(); return true; }

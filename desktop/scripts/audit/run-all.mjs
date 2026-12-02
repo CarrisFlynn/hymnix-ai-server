@@ -110,6 +110,7 @@ const ASSERTING = [
   "repo-diff-probe.mjs",
   "repo-log-probe.mjs",
   "repo-branches-probe.mjs",
+  "slash-git-probe.mjs",
 ];
 
 /** Probes that run under plain node and finish in about a second: cheap enough for the gate. */
