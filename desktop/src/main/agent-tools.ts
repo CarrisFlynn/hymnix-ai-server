@@ -274,8 +274,9 @@ async function readLineWindow(path: string, start: number, count: number, budget
     if (room <= 0) { stopped = true; return false; }
     if (line.length > room) {
       // A single line longer than the whole budget: return its head and stop, so one
-      // minified file cannot become the answer.
-      lines.push(line.slice(0, room));
+      // minified file cannot become the answer. The head ends on a character boundary,
+      // not inside an emoji or between a letter and its combining mark.
+      lines.push(line.slice(0, cutAtCharBoundary(line, room)));
       clipped = true;
       stopped = true;
       return true;
@@ -931,16 +932,27 @@ function previewLine(raw: string, cap: number): { text: string; clipped: boolean
   // A cut lands on a character boundary, not inside one: half a surrogate pair is
   // not text, and a lone emoji half survives into logs and JSON as a replacement box.
   // DSH caps its matched-line preview by bytes while preserving UTF-8 boundaries.
-  let cut = cap;
-  const edge = trimmed.charCodeAt(cut - 1);
-  if (edge >= 0xd800 && edge <= 0xdbff) cut -= 1;
-  // A combining mark without its base is the same kind of damage; step past it.
-  while (cut > 0 && COMBINING.test(String.fromCharCode(trimmed.charCodeAt(cut - 1)))) cut -= 1;
-  return { text: trimmed.slice(0, Math.max(cut, 1)) + "…", clipped: true };
+  return { text: trimmed.slice(0, cutAtCharBoundary(trimmed, cap)) + "…", clipped: true };
 }
 
 /** Combining marks and zero-width joiners belong to the character before them. */
 const COMBINING = /[\u0300-\u036f\u1ab0-\u1aff\u20d0-\u20ff\ufe00-\ufe0f\u200d]/;
+
+/**
+ * How far to keep when a text has to be cut at `cap` units.
+ *
+ * slice(0, cap) counts UTF-16 units, so a cut can land between the halves of an emoji
+ * (a lone surrogate) or right after the base of a combining mark. Both survive into
+ * JSON and logs as replacement boxes, so the cut steps back to a character boundary.
+ */
+function cutAtCharBoundary(text: string, cap: number): number {
+  if (text.length <= cap) return text.length;
+  let cut = Math.max(cap, 1);
+  const edge = text.charCodeAt(cut - 1);
+  if (edge >= 0xd800 && edge <= 0xdbff) cut -= 1;
+  while (cut > 0 && COMBINING.test(String.fromCharCode(text.charCodeAt(cut - 1)))) cut -= 1;
+  return Math.max(cut, 1);
+}
 
 /** Walk the workspace once, skipping heavy folders. */
 const WALK_SKIP = new Set(["node_modules", ".git", "dist", "release"]);
