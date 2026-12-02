@@ -20,9 +20,61 @@ export type ChangelogRelease = {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
-    "version": "1.5.4",
+    "version": "1.5.5",
     "date": "2026-12-02",
     "latest": true,
+    "headline": {
+      "zh": "安全修复：三条被走通的边界",
+      "en": "Security: three boundaries that were walked through"
+    },
+    "sections": [
+      {
+        "title": {
+          "zh": "审批",
+          "en": "Approval"
+        },
+        "items": [
+          {
+            "label": "worktree.* / job.kill",
+            "zh": "渲染层工具在分发入口就审批，不再绕过门禁。",
+            "en": "Renderer-native tools are approved at the entrance."
+          },
+          {
+            "label": "redact",
+            "zh": "审批卡对密码、token、key 打码。",
+            "en": "Approval cards redact secrets."
+          }
+        ]
+      },
+      {
+        "title": {
+          "zh": "文件与共享",
+          "en": "Files and sharing"
+        },
+        "items": [
+          {
+            "label": "read_image",
+            "zh": "绝对路径走 fs.read 同一套边界，工作区外返回 out_of_scope。",
+            "en": "Absolute paths follow the same rule as fs.read."
+          },
+          {
+            "label": "revoke",
+            "zh": "改密码/关共享/revoke_tokens 会轮换网关密钥，旧访客立即失效。",
+            "en": "Changing the password or turning sharing off rotates the key."
+          },
+          {
+            "label": "identity",
+            "zh": "配额与工具门禁用同一个转发身份判定。",
+            "en": "One forwarded-identity rule for both gates."
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "version": "1.5.4",
+    "date": "2026-12-02",
+    "latest": false,
     "headline": {
       "zh": "能力补齐：MCP、线性正则、免审批读仓库",
       "en": "Capability batch: MCP, linear regex, reading the repo without an approval"

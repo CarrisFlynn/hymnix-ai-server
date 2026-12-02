@@ -1322,18 +1322,28 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         pass
 
+    def _forwarded_identity(self):
+        """The identity a trusted proxy reports, or None.
+
+        One helper, used by both the quota/ban bucket and the tool gate, so the two
+        cannot disagree about who the caller is: the identity that decides whether
+        tools may run is the same identity that pays for the request.
+        """
+        if self.client_address[0] not in ("127.0.0.1", "::1"):
+            return None
+        if not bool(CFG.get("trust_proxy_headers", False)):
+            return None
+        fwd = self.headers.get("CF-Connecting-IP", "").strip()
+        if not fwd:
+            xff = self.headers.get("X-Forwarded-For", "")
+            fwd = xff.split(",")[0].strip() if xff else ""
+        return fwd or None
+
     def _ip(self):
         # Forwarded headers are only believable when a proxy we trust wrote them.
         # Any local process can send CF-Connecting-IP over a loopback socket, so
         # this is opt-in (trust_proxy_headers) and off by default.
-        if self.client_address[0] in ("127.0.0.1", "::1") and bool(CFG.get("trust_proxy_headers", False)):
-            fwd = self.headers.get("CF-Connecting-IP", "").strip()
-            if not fwd:
-                xff = self.headers.get("X-Forwarded-For", "")
-                fwd = xff.split(",")[0].strip() if xff else ""
-            if fwd:
-                return fwd
-        return self.client_address[0]
+        return self._forwarded_identity() or self.client_address[0]
 
     def _direct_local(self):
         """True only for a request that reached the loopback socket without a proxy.
@@ -1875,19 +1885,35 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(400, {"ok": False, "error": "invalid_payload"})
         if isinstance(payload.get("host_name"), str) and payload["host_name"].strip():
             CFG["host_name"] = payload["host_name"].strip()[:40]
+        password_changed = False
         password = payload.get("host_password")
         if isinstance(password, str) and password.strip():
             problem = share_password_problem(password)
             if problem:
                 return self._json(400, {"ok": False, "error": problem, "min_length": SHARE_PASSWORD_MIN})
+            password_changed = password.strip() != CFG.get("host_password")
             CFG["host_password"] = password.strip()[:64]
+        remote_disabled = False
         if "allow_remote" in payload:
-            CFG["allow_remote"] = bool(payload.get("allow_remote"))
+            wanted = bool(payload.get("allow_remote"))
+            remote_disabled = bool(CFG.get("allow_remote")) and not wanted
+            CFG["allow_remote"] = wanted
+        # A share password is also the credential a guest trades for this key: leaving
+        # the key untouched after a password change means the guest you just removed
+        # keeps working forever. Rotating is the only revocation this gateway has.
+        rotated = None
+        if payload.get("revoke_tokens") or password_changed or remote_disabled:
+            rotated = secrets.token_urlsafe(32)
+            CFG["api_key"] = rotated
+            globals()["API_KEY"] = rotated
         try:
             _write_text_atomic(CONFIG_PATH, json.dumps(CFG, ensure_ascii=False, indent=2))
         except Exception:
             pass
         _tunnel_note("host identity updated")
+        if rotated:
+            # Shown once, to the host's own admin surface; never in /health.
+            return self._json(200, {"ok": True, "rotated": True, "api_key": rotated})
         return self._json(200, {"ok": True, "host_name": CFG.get("host_name"), "has_password": bool(CFG.get("host_password"))})
 
     def _admin_tunnel(self):
@@ -2421,13 +2447,21 @@ class Handler(BaseHTTPRequestHandler):
         peer = self.client_address[0] if self.client_address else ""
         if peer not in ("127.0.0.1", "::1"):
             return False
-        if self.headers.get("CF-Connecting-IP") or self.headers.get("X-Forwarded-For"):
-            return False
-        return True
+        # The same rule _ip() uses: a forwarded identity counts only when a trusted
+        # proxy is running. Otherwise a local process could claim to be remote and
+        # read tools through a hand-written header.
+        return self._forwarded_identity() is None
 
     def _api_key_ok(self):
         got = self._key()
-        return bool(got and hmac.compare_digest(got.encode(), API_KEY.encode()))
+        if not (got and hmac.compare_digest(got.encode(), API_KEY.encode())):
+            return False
+        # Turning sharing off stops new guests at /connect, but a guest who already
+        # holds the key would keep working. Refuse the key from any peer that is not
+        # this machine while sharing is off.
+        if not CFG.get("allow_remote", False) and not _direct_local(self):
+            return False
+        return True
 
     # ---------- 管理接口 ----------
     def _admin_ok(self):

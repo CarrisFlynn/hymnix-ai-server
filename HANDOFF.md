@@ -9,7 +9,8 @@
 
 ## 一、红线（用户明确要求过的，违反一次就会被骂）
 
-1. **绝对不许擅自发布。** 不许 push、不许打 tag、不许建 GitHub Release，除非用户当面对你说「发布 / 推送 / 上传」。
+1. **绝对不许擅自发布。** 不许 push、不许打远端 tag、不许建或改 GitHub Release、不许覆盖已有 Release 资产、不许用 GitHub API 造提交（blob/tree/commit/ref 都算），除非用户**在这次对话里**亲口说「发布 / 推送 / 上传」。「修」「继续」「看着办」一律不算授权。
+   - 仓库已装 `.githooks/pre-push`：默认拒绝一切推送，只有 `HYMNIX_PUSH_OK=yes` 才放行；API 路径不经过 hook，但同样受这条管。
    - 事故记录：我在用户只说「修」的时候自行发布了 1.4.1 和 1.4.2，被明确警告「没我的允许你不准发布！」。用户选择保留现状（不删除），但规矩立下了。
    - 默认动作：**只做本地 commit**，然后告诉用户「已就绪，等你发布」。
 2. **只允许用用户本人的 GitHub 账号**（`CarrisFlynn`）：仓库是 `https://github.com/CarrisFlynn/hymnix-ai-server`。不许 fork、不许克隆体、不许占位仓库、不许换账号。

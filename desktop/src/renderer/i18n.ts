@@ -1,6 +1,9 @@
 export type Lang = "en" | "zh";
 
 export const zh: Record<string, string> = {
+  "Stops a background job you started": "停止你启动的后台任务",
+  "Deletes a git worktree directory": "删除一个 git worktree 目录",
+  "Creates a git worktree and a branch outside the workspace folder": "在工作区之外创建一个 git worktree 与分支",
   "RRULE": "RRULE 规则",
   "Recurring rule": "重复规则",
   "No delivery yet.": "还没有投递。",
@@ -1435,6 +1438,5 @@ export function tf(template: string, values: any): string {
   const localized = t(template);
   return Object.keys(values).reduce((acc: string, key: string) => acc.split("{" + key + "}").join(values[key]), localized);
 }
-
 
 

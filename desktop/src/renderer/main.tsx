@@ -177,6 +177,8 @@ const SHORTCUT_KEY = "hymnix.shortcuts.v1";
 /** Tools the main process executes itself and that change this machine. They ask first. */
 const DANGER_LOCAL_TOOLS = new Set(["fs.write", "fs.edit", "patch.apply", "fs.mkdir", "fs.move", "fs.remove", "shell.run", "term.start", "term.write", "term.stop", "test.run", "lsp.rename", "schedule.edit", "access.request"]);
 
+const RENDERER_DANGER_TOOLS = new Set(["worktree.create", "worktree.remove", "job.kill"]);
+
 const ADVERTISED_TOOLS = new Set(["time.now", "calc", "sysinfo", "fs.list", "fs.read", "fs.stat", "fs.write", "fs.edit", "patch.apply", "shell.run", "term.start", "term.write", "term.read", "term.stop", "term.list", "repo.tree", "repo.glob", "repo.search", "repo.read", "repo.status", "repo.diff", "repo.log", "repo.branches", "web.fetch", "test.run", "lsp.rename", "schedule.create", "schedule.list", "schedule.view", "schedule.edit", "access.request", "mcp.reload"]);
 
 /**
@@ -1161,10 +1163,30 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     return () => window.removeEventListener("keydown", onKey, true);
   }, [askOpen]);
 
+  // Approval cards are shown and archived, so a key or a password must not travel
+  // through them in clear text. The gateway already redacts; this is the local half.
+  function redactApprovalArgs(args: Record<string, unknown>): Record<string, unknown> {
+    const secret = /pass(word)?|token|secret|api[_-]?key|authorization|cookie/i;
+    const walk = (value: unknown, depth: number): unknown => {
+      if (depth > 4) return "[deep]";
+      if (Array.isArray(value)) return value.slice(0, 20).map((item) => walk(item, depth + 1));
+      if (value && typeof value === "object") {
+        const out: Record<string, unknown> = {};
+        for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+          out[key] = secret.test(key) ? "[redacted]" : walk(item, depth + 1);
+        }
+        return out;
+      }
+      if (typeof value === "string" && value.length > 300) return value.slice(0, 300) + "…";
+      return value;
+    };
+    return walk(args, 0) as Record<string, unknown>;
+  }
+
   function requestLocalApproval(tool: string, args: Record<string, unknown>, reasons: string[]): Promise<boolean> {
     const id = "local-" + crypto.randomUUID();
     const record: ApprovalRecord = {
-      id, requestId: id, tool, argsRedacted: args, risk: "danger", reasons,
+      id, requestId: id, tool, argsRedacted: redactApprovalArgs(args), risk: "danger", reasons,
       createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 55_000).toISOString(),
     };
     return new Promise((resolve) => {
@@ -1375,6 +1397,21 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
       catch {
         recordEvidence({ kind: "tool", title: call.name, detail: t("Arguments were not valid JSON"), status: "error", durationMs: 0 });
         return JSON.stringify({ ok: false, error: "invalid_json_arguments" });
+      }
+    }
+    // Renderer-native tools return from this dispatcher before the general gate far
+    // below, so a prompt-injected model could create or remove a worktree, or kill a
+    // background job, with nobody asked. They are approved here, at the entrance,
+    // before any branch runs.
+    if (RENDERER_DANGER_TOOLS.has(call.name)) {
+      const reasons: string[] = [];
+      if (call.name === "worktree.create") reasons.push(t("Creates a git worktree and a branch outside the workspace folder"));
+      if (call.name === "worktree.remove") reasons.push(t("Deletes a git worktree directory"));
+      if (call.name === "job.kill") reasons.push(t("Stops a background job you started"));
+      const approved = await requestLocalApproval(call.name, args as Record<string, unknown>, reasons);
+      if (!approved) {
+        recordEvidence({ kind: "approval", title: call.name, detail: t("You denied this call"), status: "denied", durationMs: Math.round(performance.now() - started) });
+        return JSON.stringify({ ok: false, error: "denied_by_user" });
       }
     }
     if (call.name === "todo_write") {
