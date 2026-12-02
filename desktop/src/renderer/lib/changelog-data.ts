@@ -20,9 +20,61 @@ export type ChangelogRelease = {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    "version": "1.5.6",
+    "date": "2026-12-03",
+    "latest": true,
+    "headline": {
+      "zh": "能装完的更新，像任务列表的自动化页",
+      "en": "Updates that finish, and an automation page that reads like a task list"
+    },
+    "sections": [
+      {
+        "title": {
+          "zh": "更新",
+          "en": "Updates"
+        },
+        "items": [
+          {
+            "label": "auto check",
+            "zh": "每 10 分钟自检，±20% 抖动，失败退避到 1 小时；不擅自下载。",
+            "en": "Checks every ten minutes with jitter and backoff; never downloads on its own."
+          },
+          {
+            "label": "download",
+            "zh": "检查 → 下载（带百分比）→ 重启安装，失败说明是哪一步。",
+            "en": "Check → download with progress → restart to install."
+          },
+          {
+            "label": "portable",
+            "zh": "便携版明说无法自我更新。",
+            "en": "A portable build says it cannot update."
+          }
+        ]
+      },
+      {
+        "title": {
+          "zh": "自动化",
+          "en": "Automation"
+        },
+        "items": [
+          {
+            "label": "filters",
+            "zh": "已启用/已暂停/已结束/全部 + 搜索；已结束可一键清除。",
+            "en": "Enabled/Paused/Ended/All with search; ended tasks clear in one action."
+          },
+          {
+            "label": "editor",
+            "zh": "规则与记录双标签、工作区目录、版本冲突时草稿保留。",
+            "en": "Rules and Records tabs, workspace folder, drafts kept on conflict."
+          }
+        ]
+      }
+    ]
+  },
+  {
     "version": "1.5.5",
     "date": "2026-12-02",
-    "latest": true,
+    "latest": false,
     "headline": {
       "zh": "四个安全修复：审批绕过、任意图片、反代越界、密钥不可撤销",
       "en": "Four security fixes: an approval bypass, any picture, a proxy boundary, a key that could not be revoked"

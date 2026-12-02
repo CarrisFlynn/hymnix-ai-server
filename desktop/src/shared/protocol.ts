@@ -727,6 +727,10 @@ export type AutomationTask = {
   target: AutomationTarget;
   enabled: boolean;
   createdAt: number;
+  /** Last write; the editor sends it back so a stale draft cannot overwrite a newer task. */
+  updatedAt: number;
+  /** Workspace directory the task's conversations start in, when one was chosen. */
+  cwd?: string;
   nextAt: number | null;
   lastAt: number | null;
   /** Newest last, capped; a task with no execution yet has an empty list. */
@@ -735,8 +739,8 @@ export type AutomationTask = {
 
 export type AutomationApi = {
   list: () => Promise<{ ok: boolean; tasks: AutomationTask[] }>;
-  create: (input: { title: string; prompt: string; rule: ScheduleRule; target?: AutomationTarget }) => Promise<{ ok: boolean; task?: AutomationTask; error?: string }>;
-  update: (id: string, patch: Partial<Pick<AutomationTask, "title" | "prompt" | "enabled" | "target">> & { rule?: ScheduleRule }) => Promise<{ ok: boolean; task?: AutomationTask; error?: string }>;
+  create: (input: { title: string; prompt: string; rule: ScheduleRule; target?: AutomationTarget; cwd?: string }) => Promise<{ ok: boolean; task?: AutomationTask; error?: string }>;
+  update: (id: string, patch: Partial<Pick<AutomationTask, "title" | "prompt" | "enabled" | "target" | "cwd">> & { rule?: ScheduleRule; expectedUpdatedAt?: number }) => Promise<{ ok: boolean; task?: AutomationTask; error?: string }>;
   remove: (id: string) => Promise<{ ok: boolean }>;
   runNow: (id: string) => Promise<{ ok: boolean }>;
   /** What happened after a task fired; only the renderer knows. */
@@ -819,7 +823,11 @@ export type DesktopApi = {
   credentials: CredentialsApi;
   github: { stars: () => Promise<{ ok: boolean; stars: number | null }> };
   changelog: { get: (lang?: "zh" | "en") => Promise<{ ok: boolean; text: string }> };
-  updates: { check: () => Promise<{ ok: boolean; current?: string; version?: string; url?: string; newer?: boolean; error?: string }> };
+  updates: {
+    state: () => Promise<unknown>;
+    download: () => Promise<unknown>;
+    install: () => Promise<unknown>;
+    onState: (listener: (state: unknown) => void) => () => void; check: () => Promise<{ ok: boolean; current?: string; version?: string; url?: string; newer?: boolean; error?: string }> };
   cloud: CloudApi;
   providers: ProvidersApi;
   provider: ProviderApi;

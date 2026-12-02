@@ -17,7 +17,17 @@ const api: DesktopApi & { adminHistory: (adminKey: string, query?: AdminHistoryQ
   },
   github: { stars: () => ipcRenderer.invoke("github:stars") },
   changelog: { get: (lang?: "zh" | "en"): Promise<{ ok: boolean; text: string }> => ipcRenderer.invoke("changelog:get", lang) },
-  updates: { check: () => ipcRenderer.invoke("update:check") },
+  updates: {
+    check: () => ipcRenderer.invoke("update:check"),
+    state: () => ipcRenderer.invoke("update:state"),
+    download: () => ipcRenderer.invoke("update:download"),
+    install: () => ipcRenderer.invoke("update:install"),
+    onState: (listener: (state: unknown) => void) => {
+      const handler = (_event: unknown, state: unknown) => listener(state);
+      ipcRenderer.on("update:state", handler);
+      return () => ipcRenderer.removeListener("update:state", handler);
+    },
+  },
   bootstrap: () => ipcRenderer.invoke("app:bootstrap"),
   log: (message: string) => ipcRenderer.invoke("app:log", message),
   restartGateway: () => ipcRenderer.invoke("gateway:restart"),

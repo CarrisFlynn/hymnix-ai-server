@@ -31,6 +31,9 @@ import {TerminalBridge} from "./terminal-bridge";
 import {JobCenter} from "./job-center";
 import {AutomationCenter} from "./automation";
 import {setScheduleBridge} from "./agent-tools";
+import { attachUpdater, checkNow, downloadNow, installNow, updaterEnabled } from "./updater";
+import { UpdateMachine, nextCheckDelay } from "../shared/update-machine.ts";
+import { autoUpdater } from "electron-updater";
 import {scanSkills, readSkill} from "./skills";
 import {fitImageSize} from "./image-fit.ts";
 import {closeMcpConnections, connectMcp, mcpStatus} from "./mcp.ts";
@@ -118,6 +121,27 @@ const automation = new AutomationCenter(
 
   },
 );
+// Updates: check on a timer, offer before downloading, install on request.
+const updateMachine = new UpdateMachine(app.getVersion(), updaterEnabled(), (state) => {
+  const target = mainWindow;
+  if (!target || target.isDestroyed() || target.webContents.isDestroyed()) return;
+  target.webContents.send("update:state", state);
+});
+let updateDetach: (() => void) | null = null;
+let updateTimer: NodeJS.Timeout | null = null;
+let updateChecksFailed = 0;
+function scheduleUpdateCheck(): void {
+  if (updateTimer) clearTimeout(updateTimer);
+  updateTimer = setTimeout(async () => {
+    if (updateMachine.get().phase !== "downloading" && updateMachine.get().phase !== "installing") {
+      const state = await checkNow(updateMachine, autoUpdater as never);
+      updateChecksFailed = state.phase === "error" ? updateChecksFailed + 1 : 0;
+    }
+    scheduleUpdateCheck();
+  }, nextCheckDelay(updateChecksFailed > 0));
+  if (typeof updateTimer.unref === "function") updateTimer.unref();
+}
+
 // The agent creates tasks through these four tools; the page shows and manages them.
 setScheduleBridge({
   create: (input) => automation.create(input),
@@ -1624,6 +1648,9 @@ function registerSettingsIpc(): void {
     } catch { return { ok: false, stars: null }; }
   });
   // A real update check instead of opening the releases page and calling it done.
+  ipcMain.handle("update:state", (event) => { assertSender(event); return updateMachine.get(); });
+  ipcMain.handle("update:download", async (event) => { assertSender(event); return downloadNow(updateMachine, autoUpdater as never); });
+  ipcMain.handle("update:install", (event) => { assertSender(event); return installNow(updateMachine, autoUpdater as never); });
   ipcMain.handle("update:check", async (event) => {
     assertSender(event);
     try {
@@ -1909,6 +1936,12 @@ if (!bootSettings.gpuAcceleration) { try { app.disableHardwareAcceleration(); } 
 const userDataDir = app.getPath("userData");
 const defaultCacheDir = join(userDataDir, "Cache");
 try { const cacheDir = bootSettings.cacheDir || defaultCacheDir; mkdirSync(cacheDir, { recursive: true }); app.setPath("cache", cacheDir); } catch { /* ignore */ }
+app.whenReady().then(() => {
+  if (updaterEnabled()) {
+    updateDetach = attachUpdater(updateMachine, autoUpdater as never);
+    scheduleUpdateCheck();
+  }
+});
 app.whenReady().then(async()=>{if (!hasInstanceLock) return; const bootT0=Date.now();bootLog("boot start");
   // The picker asks which launchers exist before anything is opened, so the path
   // has to be known from the start rather than on the first launch.

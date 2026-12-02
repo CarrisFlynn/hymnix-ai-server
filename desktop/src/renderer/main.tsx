@@ -598,7 +598,7 @@ function App() {
   const [qrOpen, setQrOpen] = useState(false);
   const [savedHosts, setSavedHosts] = useState<SavedHost[]>(readSavedHosts);
   const [shareTest, setShareTest] = useState<{ state: "idle" | "testing" | "ok" | "fail"; message: string; category?: string }>({ state: "idle", message: "" });
-  const [updateState, setUpdateState] = useState<{ status: "idle" | "checking" | "current" | "available" | "error"; detail: string; url: string }>({ status: "idle", detail: "", url: "" });
+  const [updateState, setUpdateState] = useState<{ status: "idle" | "checking" | "current" | "available" | "downloading" | "ready" | "installing" | "error" | "unsupported"; detail: string; url: string }>({ status: "idle", detail: "", url: "" });
   // ---- Codex-style shell state -------------------------------------------
   /** What the user picked before connecting to a host, so it can be restored. */
   const surfaceBeforeRemoteRef = useRef<"ai" | "orbit" | null>(null);
@@ -651,7 +651,13 @@ function App() {
     kind: "daily" | "weekly" | "every" | "at" | "cron" | "rrule";
     time: string; weekdays: number[]; minutes: number; atLocal: string; expression: string; rruleText: string;
     target: "session" | "new_once" | "new";
+    cwd: string; dirty: boolean; conflict: boolean; baseline: number;
   }>(null);
+  const [automationFilter, setAutomationFilter] = useState<"enabled" | "paused" | "ended" | "all">("enabled");
+  const [automationQuery, setAutomationQuery] = useState("");
+  const [automationSelected, setAutomationSelected] = useState<string | null>(null);
+  const [automationTab, setAutomationTab] = useState<"rules" | "records">("rules");
+  const [automationMenuOpen, setAutomationMenuOpen] = useState(false);
   const [automationError, setAutomationError] = useState("");
   const [receiptsFor, setReceiptsFor] = useState<string | null>(null);
   const currentSessionIdRef = useRef(currentSessionId);
@@ -2268,6 +2274,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
   useEffect(() => {
     let active = true;
     void window.hymnix.automation.list().then((result) => { if (active) setAutomationTasks(result.tasks || []); }).catch(() => undefined);
+    const offUpdater = window.hymnix.updates.onState((state) => applyUpdateStateRef.current(state));
     const offUpdate = window.hymnix.automation.onUpdate((task) => setAutomationTasks((current) => {
       const index = current.findIndex((item) => item.id === task.id);
       return index < 0 ? current.concat([task]) : current.map((item) => (item.id === task.id ? task : item));
@@ -2325,7 +2332,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
       };
       window.setTimeout(attempt, 400);
     });
-    return () => { active = false; offUpdate(); offFire(); };
+    return () => { active = false; offUpdate(); offFire(); offUpdater(); };
   }, []);
   // Jobs live in the main process: subscribe once, then let events drive the list.
   useEffect(() => {
@@ -4709,22 +4716,48 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     window.setTimeout(() => setToast(null), 2400);
     void loadHealth(true);
   }
+  // The update card is a state machine, not a button that opens a page: check,
+  // download, install, and say which of those failed. Portable builds report that
+  // they cannot update at all instead of offering a dead end.
+  const applyUpdateStateRef = useRef<(state: unknown) => void>(() => undefined);
   async function checkUpdates(): Promise<void> {
     setUpdateState({ status: "checking", detail: t("Checking..."), url: "" });
     try {
       const result = await window.hymnix.updates.check();
-      if (!result.ok) {
-        setUpdateState({ status: "error", detail: result.error || t("Could not check for updates."), url: "" });
-        return;
-      }
-      if (result.newer && result.version) {
-        setUpdateState({ status: "available", detail: tf("Version {version} is available.", { version: result.version }), url: result.url || "" });
-      } else {
-        setUpdateState({ status: "current", detail: tf("You are on the latest version ({version}).", { version: result.current || __APP_VERSION__ }), url: "" });
-      }
+      applyUpdateState(result);
     } catch (reason) {
       setUpdateState({ status: "error", detail: reason instanceof Error ? reason.message : String(reason), url: "" });
     }
+  }
+  function applyUpdateState(raw: unknown): void {
+    const state = (raw || {}) as { phase?: string; current?: string; version?: string; percent?: number; failedOperation?: string; error?: string; upToDate?: boolean };
+    const version = state.version || "";
+    if (state.phase === "disabled") {
+      setUpdateState({ status: "unsupported", detail: t("This portable build cannot update itself. Download the installer to move to a new version."), url: "" });
+      return;
+    }
+    if (state.phase === "checking") { setUpdateState({ status: "checking", detail: t("Checking..."), url: "" }); return; }
+    if (state.phase === "available") { setUpdateState({ status: "available", detail: tf("Version {version} is available.", { version }), url: "" }); return; }
+    if (state.phase === "downloading") { setUpdateState({ status: "downloading", detail: tf("Downloading… {percent}%", { percent: String(state.percent ?? 0) }), url: "" }); return; }
+    if (state.phase === "ready") { setUpdateState({ status: "ready", detail: tf("Version {version} is downloaded. Restart to install it.", { version }), url: "" }); return; }
+    if (state.phase === "installing") { setUpdateState({ status: "installing", detail: t("Restarting to install…"), url: "" }); return; }
+    if (state.phase === "error") {
+      const where = state.failedOperation === "download" ? t("The download failed.") : state.failedOperation === "install" ? t("The install failed.") : t("Could not check for updates.");
+      setUpdateState({ status: "error", detail: where + (state.error ? " " + state.error : ""), url: "" });
+      return;
+    }
+    setUpdateState({ status: "current", detail: tf("You are on the latest version ({version}).", { version: state.current || __APP_VERSION__ }), url: "" });
+  }
+  applyUpdateStateRef.current = applyUpdateState;
+  async function downloadUpdate(): Promise<void> {
+    setUpdateState({ status: "downloading", detail: tf("Downloading… {percent}%", { percent: "0" }), url: "" });
+    try { applyUpdateState(await window.hymnix.updates.download()); }
+    catch (reason) { setUpdateState({ status: "error", detail: reason instanceof Error ? reason.message : String(reason), url: "" }); }
+  }
+  async function installUpdate(): Promise<void> {
+    setUpdateState({ status: "installing", detail: t("Restarting to install…"), url: "" });
+    try { applyUpdateState(await window.hymnix.updates.install()); }
+    catch (reason) { setUpdateState({ status: "error", detail: reason instanceof Error ? reason.message : String(reason), url: "" }); }
   }
   async function guestConnect(): Promise<boolean> {
     setNetBusy(true); setNetError("");
@@ -4853,7 +4886,12 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
             <span className="panel-note">{t("A combination can only belong to one command; the editor refuses a duplicate.")}</span>
           </div>
         </div>}
-        {settingsSection === "About" && <div className="card">{head("About", "About")}<div className="about-brand"><img src={brandIcon} alt="" /><span><strong>Hymnix Orbit</strong><small>{__APP_VERSION__} · Hymnix Studio</small></span></div><div className="setting-row"><label>{t("Updates")}<span className="hint">{updateState.detail || tf("Installed version {version}", { version: __APP_VERSION__ })}</span></label><div className="controls"><button className="btn" onClick={() => void checkUpdates()} disabled={updateState.status === "checking"}>{t(updateState.status === "checking" ? "Checking..." : "Check for updates")}</button>{updateState.status === "available" && updateState.url && <button className="btn primary" onClick={() => void window.hymnix.system.openExternal(updateState.url)}>{t("Open download page")}</button>}<button className="btn ghost" onClick={() => void window.hymnix.system.openExternal("https://github.com/CarrisFlynn/hymnix-ai-server/releases")}>{t("View releases")}</button></div></div><div className="setting-row"><label>{t("Help")}</label><div className="controls"><button className="btn" onClick={() => setActive("Support")}>{t("Sponsor")}</button><button className="btn ghost" onClick={() => setActive("Changelog")}>{t("Changelog")}</button></div></div></div>}
+        {settingsSection === "About" && <div className="card">{head("About", "About")}<div className="about-brand"><img src={brandIcon} alt="" /><span><strong>Hymnix Orbit</strong><small>{__APP_VERSION__} · Hymnix Studio</small></span></div><div className="setting-row"><label>{t("Updates")}<span className="hint">{updateState.detail || tf("Installed version {version}", { version: __APP_VERSION__ })}</span></label><div className="controls">
+              <button className="btn" onClick={() => void checkUpdates()} disabled={updateState.status === "checking" || updateState.status === "downloading" || updateState.status === "installing"}>{t(updateState.status === "checking" ? "Checking..." : "Check for updates")}</button>
+              {updateState.status === "available" && <button className="btn primary" onClick={() => void downloadUpdate()}>{t("Download update")}</button>}
+              {updateState.status === "ready" && <button className="btn primary" onClick={() => void installUpdate()}>{t("Restart and install")}</button>}
+              <button className="btn ghost" onClick={() => void window.hymnix.system.openExternal("https://github.com/CarrisFlynn/hymnix-ai-server/releases")}>{t("View releases")}</button>
+            </div></div><div className="setting-row"><label>{t("Help")}</label><div className="controls"><button className="btn" onClick={() => setActive("Support")}>{t("Sponsor")}</button><button className="btn ghost" onClick={() => setActive("Changelog")}>{t("Changelog")}</button></div></div></div>}
       </div></div>
     </section>;
   }
@@ -4876,7 +4914,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
   function openAutomationForm(task?: import("../shared/protocol").AutomationTask): void {
     setAutomationError("");
     if (!task) {
-      setAutomationForm({ id: "", title: "", prompt: "", kind: "daily", time: "09:00", weekdays: [1], minutes: 60, atLocal: "", expression: "0 9 * * 1-5", rruleText: "DTSTART:20261201T090000\nRRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR", target: "session" });
+      setAutomationForm({ id: "", title: "", prompt: "", kind: "daily", time: "09:00", weekdays: [1], minutes: 60, atLocal: "", expression: "0 9 * * 1-5", rruleText: "DTSTART:20261201T090000\nRRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR", target: "session", cwd: "", dirty: true, conflict: false, baseline: 0 });
       return;
     }
     const rule = task.rule;
@@ -4890,8 +4928,48 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
       expression: rule.kind === "cron" ? rule.expression : "0 9 * * 1-5",
       rruleText: rule.kind === "rrule" ? rule.rrule : "DTSTART:20261201T090000\nRRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR",
       target: task.target?.kind || "session",
+      cwd: task.cwd || "",
+      dirty: false, conflict: false, baseline: task.updatedAt,
     });
   }
+  function askAgentForTask(): void {
+    setActive("Chat");
+    startFreshSession();
+    setDraft(t("Create a scheduled task: "));
+    window.setTimeout(() => composerRef.current?.focus(), 0);
+  }
+  function openTaskEditor(task: import("../shared/protocol").AutomationTask): void {
+    openAutomationForm(task);
+    setAutomationTab("rules");
+  }
+  function closeAutomationEditor(): void {
+    // A draft survives navigation on purpose, but closing the editor drops it.
+    setAutomationForm(null);
+    setAutomationError("");
+  }
+  async function clearEndedTasks(): Promise<void> {
+    const ended = automationTasks.filter((task) => !task.enabled && task.rule.kind === "at" && (task.nextAt == null || task.nextAt < Date.now()));
+    for (const task of ended) await window.hymnix.automation.remove(task.id).catch(() => undefined);
+    const list = await window.hymnix.automation.list();
+    setAutomationTasks(list.tasks || []);
+  }
+  async function discardConflict(): Promise<void> {
+    const form = automationForm;
+    if (!form || !form.id) { closeAutomationEditor(); return; }
+    const latest = automationTasks.find((task) => task.id === form.id);
+    if (!latest) { closeAutomationEditor(); return; }
+    openAutomationForm(latest);
+  }
+  async function reviewConflict(): Promise<void> {
+    // Reapply the draft's fields onto the newest record, without writing.
+    const form = automationForm;
+    if (!form || !form.id) return;
+    const latest = automationTasks.find((task) => task.id === form.id);
+    if (!latest) return;
+    setAutomationForm({ ...form, baseline: latest.updatedAt, conflict: false, dirty: true });
+    setAutomationError("");
+  }
+
   async function saveAutomation(): Promise<void> {
     if (!automationForm) return;
     const form = automationForm;
@@ -4909,9 +4987,14 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     setAutomationError("");
     try {
       const result = form.id
-        ? await window.hymnix.automation.update(form.id, { title: form.title, prompt: form.prompt, rule, target: { kind: form.target } })
-        : await window.hymnix.automation.create({ title: form.title, prompt: form.prompt, rule, target: { kind: form.target } });
-      if (!result.ok) { setAutomationError(t(automationErrorText(result.error))); return; }
+        ? await window.hymnix.automation.update(form.id, { title: form.title, prompt: form.prompt, rule, target: { kind: form.target }, cwd: form.cwd.trim(), expectedUpdatedAt: form.baseline })
+        : await window.hymnix.automation.create({ title: form.title, prompt: form.prompt, rule, target: { kind: form.target }, cwd: form.cwd.trim() });
+      if (!result.ok) {
+        // A newer revision wins; keep the draft and let the user review or discard it.
+        if (result.error === "conflict") { setAutomationForm({ ...form, conflict: true }); setAutomationError(t("This task changed while you were editing.")); return; }
+        setAutomationError(t(automationErrorText(result.error)));
+        return;
+      }
       const list = await window.hymnix.automation.list();
       setAutomationTasks(list.tasks || []);
       setAutomationForm(null);
@@ -4979,36 +5062,86 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     </section>;
   }
   // ---- agents and code pages ------------------------------------------------
-  function renderAutomation() {
+  /**
+ * The empty state DSH ships: a document and a clock, drawn inline so it inherits the
+ * theme colours instead of shipping a bitmap per theme.
+ */
+function AutomationGlyph() {
+  return <svg className="automation-glyph" viewBox="0 0 96 72" role="presentation" aria-hidden="true">
+    <rect x="10" y="12" width="40" height="48" rx="4" fill="none" stroke="currentColor" strokeWidth="2" />
+    <line x1="18" y1="24" x2="42" y2="24" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+    <line x1="18" y1="32" x2="38" y2="32" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+    <line x1="18" y1="40" x2="42" y2="40" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+    <circle cx="66" cy="42" r="16" fill="none" stroke="currentColor" strokeWidth="2" />
+    <line x1="66" y1="42" x2="66" y2="33" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+    <line x1="66" y1="42" x2="73" y2="46" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+  </svg>;
+}
+
+function renderAutomation() {
     const form = automationForm;
+    const all = automationTasks;
+    const statusOf = (task: import("../shared/protocol").AutomationTask): "enabled" | "paused" | "ended" => {
+      if (task.enabled) return "enabled";
+      // A one-off that will never fire again has ended; everything else is paused.
+      if (task.rule.kind === "at" && (task.nextAt == null || task.nextAt < Date.now())) return "ended";
+      return "paused";
+    };
+    const query = automationQuery.trim().toLowerCase();
+    const visible = all
+      .filter((task) => automationFilter === "all" || statusOf(task) === automationFilter)
+      .filter((task) => !query || task.title.toLowerCase().includes(query) || task.prompt.toLowerCase().includes(query) || (task.target && "sessionId" in task.target ? String(task.target.sessionId || "").includes(query) : false));
+    const selected = automationSelected ? all.find((task) => task.id === automationSelected) : undefined;
+    const endedCount = all.filter((task) => statusOf(task) === "ended").length;
+    const dirty = Boolean(form && (form.id === "" ? (form.title.trim() || form.prompt.trim()) : form.dirty));
     return <section className="view-page automation-page">
       <div className="page-head"><div><label>{t("DEVELOPER")}</label><h2>{t("Automation")}</h2><p>{t("Scheduled prompts: a task opens a new conversation and sends its prompt on the schedule you pick.")}</p></div>
-        <div className="page-actions"><button type="button" className="btn primary" onClick={() => {
-          // Tasks are created by the agent, not by a form: the user states the schedule
-          // in the conversation and the model calls schedule.create.
-          setActive("Chat");
-          startFreshSession();
-          setDraft(t("Create a scheduled task: "));
-          window.setTimeout(() => composerRef.current?.focus(), 0);
-        }}>{t("Ask the agent to create one")}</button></div>
+        <div className="page-actions">
+          <div className="conversation-menu-wrap" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setAutomationMenuOpen(false); }}>
+            <button type="button" className="btn ghost icon-button" aria-haspopup="menu" aria-expanded={automationMenuOpen} aria-label={t("Task actions")} onClick={() => setAutomationMenuOpen((open) => !open)}>⋯</button>
+            {automationMenuOpen && <div className="conversation-menu" role="menu">
+              <button type="button" role="menuitem" onClick={() => { setAutomationMenuOpen(false); askAgentForTask(); }}>{t("Create in a session")}</button>
+              <button type="button" role="menuitem" onClick={() => { setAutomationMenuOpen(false); openAutomationForm(); }}>{t("Create manually")}</button>
+              <hr />
+              <button type="button" role="menuitem" className="danger" disabled={!endedCount} onClick={() => { setAutomationMenuOpen(false); void clearEndedTasks(); }}>{tf("Clear ended tasks ({count})", { count: String(endedCount) })}</button>
+            </div>}
+          </div>
+          <button type="button" className="btn primary" onClick={askAgentForTask}>{t("Ask the agent to create one")}</button>
+        </div>
       </div>
-      {automationTasks.length === 0
-        ? <div className="card automation-empty"><strong>{t("No scheduled tasks yet.")}</strong><span>{t("A task is a prompt plus a rule: once, every N minutes, daily or weekly.")}</span><button type="button" className="btn" onClick={() => { setActive("Chat"); startFreshSession(); setDraft(t("Create a scheduled task: ")); window.setTimeout(() => composerRef.current?.focus(), 0); }}>{t("Ask the agent to create one")}</button></div>
-        : <ul className="automation-list">{automationTasks.map((task) => <li key={task.id} className={"automation-row" + (task.enabled ? "" : " paused")}>
-            <div className="automation-main">
-              <strong>{task.title}</strong>
-              <small>{automationText(task)} · {t(task.target?.kind === "new" ? "New conversation each run" : task.target?.kind === "new_once" ? "One saved conversation" : "This conversation")} · {t("Next")} {automationNext(task)}{task.lastAt ? " · " + t("Last ran") + " " + automationStamp(task.lastAt) : ""}</small>
-              <p className="automation-prompt">{task.prompt}</p>
-              {task.runs.length > 0 && <small className="automation-history">{t("Recent runs")}: {recentRuns(task.runs, 3).map((run) => automationStamp(run.at) + " " + t(automationRunLabel(run.status)) + (run.detail ? " · " + run.detail.slice(0, 60) : "")).join("  ·  ")}</small>}
+
+      <div className="automation-toolbar">
+        <div className="segmented" role="tablist">{(['enabled', 'paused', 'ended', 'all'] as const).map((key) => <button key={key} type="button" role="tab" aria-selected={automationFilter === key} className={automationFilter === key ? "active" : ""} onClick={() => setAutomationFilter(key)}>{t(key === "enabled" ? "Enabled" : key === "paused" ? "Paused" : key === "ended" ? "Ended" : "All")}</button>)}</div>
+        <input className="automation-search" value={automationQuery} onChange={(event) => setAutomationQuery(event.target.value)} placeholder={t("Search title, instruction or conversation")} aria-label={t("Search tasks")} />
+      </div>
+
+      {all.length === 0
+        ? <div className="card automation-empty">
+            <AutomationGlyph />
+            <strong>{t("No scheduled tasks yet.")}</strong>
+            <span>{t("A task is a prompt plus a rule. Ask the agent to create one, or write it yourself.")}</span>
+            <div className="automation-empty-actions">
+              <button type="button" className="btn primary" onClick={askAgentForTask}>{t("Ask the agent to create one")}</button>
+              <button type="button" className="btn" onClick={() => openAutomationForm()}>{t("Create manually")}</button>
             </div>
-            <div className="automation-actions">
-              <button type="button" className={"switch" + (task.enabled ? " on" : "")} aria-pressed={task.enabled} aria-label={t(task.enabled ? "Pause" : "Resume")} onClick={() => void toggleAutomation(task)}><span /></button>
-              <button type="button" className="btn ghost" onClick={() => setReceiptsFor(task.id)}>{t("Deliveries")}</button>
-              <button type="button" className="btn ghost" onClick={() => void runAutomationNow(task)}>{t("Run now")}</button>
-              <button type="button" className="btn ghost" onClick={() => openAutomationForm(task)}>{t("Edit")}</button>
-              <button type="button" className="btn danger" onClick={() => void removeAutomation(task)}>{t("Delete")}</button>
-            </div>
-          </li>)}</ul>}
+          </div>
+        : visible.length === 0
+          ? <div className="card automation-empty"><strong>{t("Nothing matches this filter.")}</strong><span>{t("Try All, or clear the search.")}</span></div>
+          : <ul className="automation-list">{visible.map((task) => {
+              const state = statusOf(task);
+              return <li key={task.id} className={"automation-row " + state}>
+                <button type="button" className="automation-open" onClick={() => openTaskEditor(task)}>
+                  <strong>{task.title}</strong>
+                  <small>{automationText(task)} · {t(task.target?.kind === "new" ? "New conversation each run" : task.target?.kind === "new_once" ? "One saved conversation" : "This conversation")} · {t("Next")} {automationNext(task)}{task.lastAt ? " · " + t("Last ran") + " " + automationStamp(task.lastAt) : ""}</small>
+                  <p className="automation-prompt">{task.prompt}</p>
+                </button>
+                <div className="automation-actions">
+                  <span className={"status-pill " + (state === "enabled" ? "success" : state === "ended" ? "neutral" : "warning")}>{t(state === "enabled" ? "Enabled" : state === "ended" ? "Ended" : "Paused")}</span>
+                  <button type="button" className="btn ghost" onClick={() => void runAutomationNow(task)}>{t("Run now")}</button>
+                </div>
+              </li>;
+            })}</ul>}
+
       {receiptsFor && (() => {
         const task = automationTasks.find((item) => item.id === receiptsFor);
         if (!task) return null;
@@ -5028,27 +5161,52 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
           </section>
         </div>;
       })()}
-      {form && <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setAutomationForm(null); }}>
-        <section className="confirm-dialog automation-dialog" role="dialog" aria-modal="true" aria-labelledby="automation-form-title">
+
+      {form && <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) closeAutomationEditor(); }}>
+        <section className="confirm-dialog automation-dialog automation-editor" role="dialog" aria-modal="true" aria-labelledby="automation-form-title">
           <h3 id="automation-form-title">{t(form.id ? "Edit task" : "New task")}</h3>
-          <label className="automation-field"><span>{t("Name")}</span><input value={form.title} onChange={(event) => setAutomationForm({ ...form, title: event.target.value })} placeholder={t("Morning repository check")} /></label>
-          <label className="automation-field"><span>{t("Prompt")}</span><textarea value={form.prompt} onChange={(event) => setAutomationForm({ ...form, prompt: event.target.value })} rows={4} placeholder={t("Review the uncommitted changes and report risks.")} /></label>
-          <div className="automation-field"><span>{t("Repeat")}</span>
-            <div className="segmented">{(['daily', 'weekly', 'every', 'at', 'cron', 'rrule'] as const).map((kind) => <button key={kind} type="button" className={form.kind === kind ? "active" : ""} aria-pressed={form.kind === kind} onClick={() => setAutomationForm({ ...form, kind })}>{t(kind === "daily" ? "Daily" : kind === "weekly" ? "Weekly" : kind === "every" ? "Interval" : kind === "at" ? "Once" : kind === "cron" ? "Cron" : "RRULE")}</button>)}</div>
-          </div>
-          {(form.kind === "daily" || form.kind === "weekly") && <label className="automation-field"><span>{t("Time")}</span><input type="time" value={form.time} onChange={(event) => setAutomationForm({ ...form, time: event.target.value })} /></label>}
-          {form.kind === "weekly" && <div className="automation-field"><span>{t("Days")}</span><div className="automation-days">{WEEKDAY_KEYS.map((key, index) => <button key={key} type="button" className={form.weekdays.includes(index) ? "active" : ""} aria-pressed={form.weekdays.includes(index)} onClick={() => setAutomationForm({ ...form, weekdays: form.weekdays.includes(index) ? form.weekdays.filter((day) => day !== index) : form.weekdays.concat([index]) })}>{t(key)}</button>)}</div></div>}
-          {form.kind === "every" && <label className="automation-field"><span>{t("Every (minutes)")}</span><input type="number" min={1} value={form.minutes} onChange={(event) => setAutomationForm({ ...form, minutes: Math.max(1, Number(event.target.value) || 1) })} /></label>}
-          {form.kind === "at" && <label className="automation-field"><span>{t("When")}</span><input type="datetime-local" value={form.atLocal} onChange={(event) => setAutomationForm({ ...form, atLocal: event.target.value })} /></label>}
-          {form.kind === "rrule" && <label className="automation-field"><span>{t("RRULE")}</span><textarea value={form.rruleText} onChange={(event) => setAutomationForm({ ...form, rruleText: event.target.value })} rows={3} spellCheck={false} /></label>}
-          {form.kind === "cron" && <label className="automation-field"><span>{t("Cron expression")}</span><input value={form.expression} onChange={(event) => setAutomationForm({ ...form, expression: event.target.value })} placeholder="0 9 * * 1-5" spellCheck={false} /></label>}
-          <div className="automation-field"><span>{t("Deliver to")}</span>
-            <div className="segmented">{(['session', 'new_once', 'new'] as const).map((kind) => <button key={kind} type="button" className={form.target === kind ? "active" : ""} aria-pressed={form.target === kind} onClick={() => setAutomationForm({ ...form, target: kind })}>{t(kind === "session" ? "This conversation" : kind === "new_once" ? "One saved conversation" : "A new conversation")}</button>)}</div>
-          </div>
+          {form.conflict && <div className="automation-conflict" role="alert">
+            <strong>{t("This task changed while you were editing.")}</strong>
+            <span>{t("Your draft is kept. Review it against the newer values, or discard it.")}</span>
+            <div className="automation-conflict-actions">
+              <button type="button" className="btn" onClick={() => void reviewConflict()}>{t("Review with my edits")}</button>
+              <button type="button" className="btn ghost" onClick={() => void discardConflict()}>{t("Discard")}</button>
+            </div>
+          </div>}
+          <div className="segmented" role="tablist">{(['rules', 'records'] as const).map((tab) => <button key={tab} type="button" role="tab" aria-selected={automationTab === tab} className={automationTab === tab ? "active" : ""} onClick={() => setAutomationTab(tab)}>{t(tab === "rules" ? "Rules" : "Records")}</button>)}</div>
+          {automationTab === "rules" ? <>
+            <label className="automation-field"><span>{t("Name")}</span><input value={form.title} onChange={(event) => setAutomationForm({ ...form, title: event.target.value, dirty: true })} placeholder={t("Morning repository check")} /></label>
+            <label className="automation-field"><span>{t("Prompt")}</span><textarea value={form.prompt} onChange={(event) => setAutomationForm({ ...form, prompt: event.target.value, dirty: true })} rows={4} placeholder={t("Review the uncommitted changes and report risks.")} /></label>
+            <div className="automation-field"><span>{t("Repeat")}</span>
+              <div className="segmented">{(['daily', 'weekly', 'every', 'at', 'cron', 'rrule'] as const).map((kind) => <button key={kind} type="button" className={form.kind === kind ? "active" : ""} aria-pressed={form.kind === kind} onClick={() => setAutomationForm({ ...form, kind, dirty: true })}>{t(kind === "daily" ? "Daily" : kind === "weekly" ? "Weekly" : kind === "every" ? "Interval" : kind === "at" ? "Once" : kind === "cron" ? "Cron" : "RRULE")}</button>)}</div>
+            </div>
+            {(form.kind === "daily" || form.kind === "weekly") && <label className="automation-field"><span>{t("Time")}</span><input type="time" value={form.time} onChange={(event) => setAutomationForm({ ...form, time: event.target.value, dirty: true })} /></label>}
+            {form.kind === "weekly" && <div className="automation-field"><span>{t("Days")}</span><div className="automation-days">{WEEKDAY_KEYS.map((key, index) => <button key={key} type="button" className={form.weekdays.includes(index) ? "active" : ""} aria-pressed={form.weekdays.includes(index)} onClick={() => setAutomationForm({ ...form, weekdays: form.weekdays.includes(index) ? form.weekdays.filter((day) => day !== index) : form.weekdays.concat([index]), dirty: true })}>{t(key)}</button>)}</div></div>}
+            {form.kind === "every" && <label className="automation-field"><span>{t("Every (minutes)")}</span><input type="number" min={1} value={form.minutes} onChange={(event) => setAutomationForm({ ...form, minutes: Math.max(1, Number(event.target.value) || 1), dirty: true })} /></label>}
+            {form.kind === "at" && <label className="automation-field"><span>{t("When")}</span><input type="datetime-local" value={form.atLocal} onChange={(event) => setAutomationForm({ ...form, atLocal: event.target.value, dirty: true })} /></label>}
+            {form.kind === "rrule" && <label className="automation-field"><span>{t("RRULE")}</span><textarea value={form.rruleText} onChange={(event) => setAutomationForm({ ...form, rruleText: event.target.value, dirty: true })} rows={3} spellCheck={false} /></label>}
+            {form.kind === "cron" && <label className="automation-field"><span>{t("Cron expression")}</span><input value={form.expression} onChange={(event) => setAutomationForm({ ...form, expression: event.target.value, dirty: true })} placeholder="0 9 * * 1-5" spellCheck={false} /></label>}
+            <div className="automation-field"><span>{t("Deliver to")}</span>
+              <div className="segmented">{(['session', 'new_once', 'new'] as const).map((kind) => <button key={kind} type="button" className={form.target === kind ? "active" : ""} aria-pressed={form.target === kind} onClick={() => setAutomationForm({ ...form, target: kind, dirty: true })}>{t(kind === "session" ? "This conversation" : kind === "new_once" ? "One saved conversation" : "A new conversation")}</button>)}</div>
+            </div>
+            <label className="automation-field"><span>{t("Workspace folder")}</span><input value={form.cwd} onChange={(event) => setAutomationForm({ ...form, cwd: event.target.value, dirty: true })} placeholder={t("Leave empty for the current workspace")} spellCheck={false} /></label>
+          </> : <div className="automation-records">
+            {(() => {
+              const task = form.id ? automationTasks.find((item) => item.id === form.id) : undefined;
+              const runs = task ? task.runs.slice().reverse() : [];
+              if (!runs.length) return <p className="empty-inline">{t("No delivery yet.")}</p>;
+              return runs.map((run, index) => <div className="automation-receipt" key={index}>
+                <span className={"status-pill " + (run.status === "sent" ? "success" : run.status === "blocked" ? "neutral" : "danger")}>{t(automationRunLabel(run.status))}</span>
+                <span className="automation-receipt-time">{automationStamp(run.at)}</span>
+                <span className="automation-receipt-detail">{run.detail || "—"}</span>
+              </div>);
+            })()}
+          </div>}
           {automationError && <p className="error" role="alert">{automationError}</p>}
           <div className="dialog-actions">
-            <button type="button" className="btn" onClick={() => setAutomationForm(null)}>{t("Cancel")}</button>
-            <button type="button" className="btn primary" disabled={!form.title.trim() || !form.prompt.trim()} onClick={() => void saveAutomation()}>{t("Save task")}</button>
+            <button type="button" className="btn ghost" onClick={() => closeAutomationEditor()}>{t("Close")}</button>
+            {form.id && <button type="button" className="btn danger" onClick={() => void removeAutomation({ id: form.id } as never)}>{t("Delete")}</button>}
+            <button type="button" className="btn primary" disabled={!dirty || !form.title.trim() || !form.prompt.trim()} onClick={() => void saveAutomation()}>{t("Save task")}</button>
           </div>
         </section>
       </div>}

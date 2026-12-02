@@ -92,6 +92,8 @@ export class AutomationCenter {
         return [{
           id, title: title.slice(0, MAX_TITLE), prompt: prompt.slice(0, MAX_PROMPT), rule, enabled,
           createdAt: Number(value.createdAt) || now,
+          updatedAt: Number(value.updatedAt) || Number(value.createdAt) || now,
+          ...(typeof value.cwd === "string" && value.cwd ? { cwd: value.cwd } : {}),
           target,
           nextAt: enabled ? nextAt : null,
           lastAt: typeof value.lastAt === "number" ? value.lastAt : null,
@@ -114,7 +116,7 @@ export class AutomationCenter {
 
   list(): AutomationTask[] { return this.tasks.map((task) => ({ ...task })); }
 
-  create(input: { title?: unknown; prompt?: unknown; rule?: unknown; target?: unknown }): { ok: boolean; task?: AutomationTask; error?: string } {
+  create(input: { title?: unknown; prompt?: unknown; rule?: unknown; target?: unknown; cwd?: unknown }): { ok: boolean; task?: AutomationTask; error?: string } {
     const title = String(input.title ?? "").trim().slice(0, MAX_TITLE);
     const prompt = String(input.prompt ?? "").trim().slice(0, MAX_PROMPT);
     if (!title) return { ok: false, error: "title_required" };
@@ -133,16 +135,22 @@ export class AutomationCenter {
       return { ok: false, error: "frequency_too_high" };
     }
     if (this.tasks.length >= MAX_TASKS) return { ok: false, error: "too_many_tasks" };
-    const task: AutomationTask = { id: randomUUID().slice(0, 8), title, prompt, rule, target, enabled: true, createdAt: now, nextAt: next, lastAt: null, runs: [] };
+    const cwd = typeof input.cwd === "string" && input.cwd.trim() ? input.cwd.trim() : undefined;
+    const task: AutomationTask = { id: randomUUID().slice(0, 8), title, prompt, rule, target, enabled: true, createdAt: now, updatedAt: now, ...(cwd ? { cwd } : {}), nextAt: next, lastAt: null, runs: [] };
     this.tasks.push(task);
     this.save();
     this.publish(task);
     return { ok: true, task: { ...task } };
   }
 
-  update(id: string, patch: { title?: unknown; prompt?: unknown; rule?: unknown; enabled?: unknown; target?: unknown }): { ok: boolean; task?: AutomationTask; error?: string } {
+  update(id: string, patch: { title?: unknown; prompt?: unknown; rule?: unknown; enabled?: unknown; target?: unknown; cwd?: unknown; expectedUpdatedAt?: unknown }): { ok: boolean; task?: AutomationTask; error?: string } {
     const task = this.tasks.find((item) => item.id === id);
     if (!task) return { ok: false, error: "not_found" };
+    // The editor sends the revision it started from; a newer write wins and the caller
+    // keeps its draft instead of silently overwriting someone else's change.
+    if (patch.expectedUpdatedAt !== undefined && Number(patch.expectedUpdatedAt) !== task.updatedAt) {
+      return { ok: false, error: "conflict", task: { ...task } };
+    }
     // Validate into locals first: a rejected patch must not leave the live task
     // half-edited, even when nothing is saved.
     let title = task.title;
@@ -176,7 +184,12 @@ export class AutomationCenter {
     task.prompt = prompt;
     task.rule = rule;
     task.target = target;
+    if (patch.cwd !== undefined) {
+      const cwd = String(patch.cwd).trim();
+      task.cwd = cwd || undefined;
+    }
     task.enabled = enabled;
+    task.updatedAt = this.clock();
     task.nextAt = nextAt;
     this.save();
     this.publish(task);
