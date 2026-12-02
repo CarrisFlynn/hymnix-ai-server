@@ -15,7 +15,8 @@ A security release: three boundaries the red-team reports walked through are clo
 
 - **A share can be revoked.** Changing the password, turning sharing off, or sending `revoke_tokens` rotates the gateway key, so a guest who already holds it stops working; the new key is returned once to the host's own panel.
 - **A refused key stays refused.** While sharing is off, a key presented from any peer other than this machine is rejected, not just new `/connect` calls.
-- **One identity rule.** The quota and ban bucket and the tool gate now read the forwarded identity through the same helper, so they cannot disagree about who is calling.
+- **A reverse proxy is not this machine.** Any forwarded header on a loopback request means the request came through a proxy, so tools stay refused whether or not the proxy is trusted; only the quota bucket may read the identity, and only while the app's own tunnel runs.
+- **One identity rule for the bucket.** The quota and ban bucket and the tool gate now read the forwarded identity through the same helper, so they cannot disagree about who is calling.
 
 ### Verification
 
