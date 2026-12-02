@@ -1087,6 +1087,7 @@ registerTool({
     type: "object",
     properties: {
       pattern: { type: "string", description: "Glob to match, e.g. *.ts or docs/**/*.md" },
+      exclude: { type: "string", description: "Skip paths matching this glob, e.g. *.test.ts (same single-glob rule as the pattern)" },
       path: { type: "string", description: "Folder to search inside, workspace-relative; default the whole workspace" },
       limit: { type: "number", description: "How many paths to show, 1-1000, default 100" },
       all_files: { type: "boolean", description: "Include node_modules, dist and release; .git is never read" },
@@ -1114,9 +1115,14 @@ registerTool({
     const scanned = filesCapped ? files.slice(0, GLOB_SCAN_CAP) : files;
     const root = resolve(toolRoot());
     const rows: Array<{ rel: string; mtimeMs: number; size: number }> = [];
+    // The same exclude rule as repo.search: "everything but the tests" is one call.
+    const exclude = parseInclude(args.exclude);
+    if (exclude && "error" in exclude) fail(exclude.error);
+    const excludePattern = exclude && "pattern" in exclude ? exclude.pattern : "";
     for (const rel of scanned) {
       if (rel.endsWith("/")) continue;
       if (!matchesGlob(rel, pattern)) continue;
+      if (excludePattern && matchesGlob(rel, excludePattern)) continue;
       try {
         const info = statSync(join(root, rel));
         rows.push({ rel, mtimeMs: info.mtimeMs, size: info.size });
@@ -1153,7 +1159,7 @@ registerTool({
 registerTool({
   name: "repo.search",
   description: "Find text in the workspace and return file, line and the matching text. q is a literal string unless regex is true; a regex is matched line by line by a linear-time engine — alternation, groups, classes, ^ $, \\b and {m,n} work, backreferences and lookaround are refused rather than risk a hang. Ask for context lines to see the neighbours, and for blocks when several hits belong together. path searches one folder, include narrows it to one glob (\"*.ts\", \"src/**/*.md\"); when the answer stops at limit or the file list fills up, it says so and how much was not scanned.",
-  schema: { type: "object", properties: { q: { type: "string" }, regex: { type: "boolean", description: "Treat q as a regular expression, matched per line: no backreferences, lookaround, named groups or \\p{...}" }, path: { type: "string", description: "Folder to search inside, workspace-relative; default the whole workspace" }, max_files: { type: "number", description: "Stop collecting files after this many, 1-20000, default 4000" }, limit: { type: "number" }, include: { type: "string", description: "Only files whose path matches this glob, e.g. *.ts or src/**/*.md (one positive glob: no negation, no comma lists)" }, context: { type: "number", description: "Lines around each hit, 0-3, default 0" }, blocks: { type: "boolean", description: "Merge hits that sit in one neighbourhood into a single block (needs context)" }, whole_word: { type: "boolean", description: "Only match the literal when it stands on its own (not inside a longer identifier); literal queries only" }, ignore_case: { type: "boolean", description: "Match ASCII case-insensitively; literal queries only (a regex keeps its own case rules)" }, all_files: { type: "boolean", description: "Include node_modules, dist and release; .git is never read" } }, required: ["q"] },
+  schema: { type: "object", properties: { q: { type: "string" }, regex: { type: "boolean", description: "Treat q as a regular expression, matched per line: no backreferences, lookaround, named groups or \\p{...}" }, path: { type: "string", description: "Folder to search inside, workspace-relative; default the whole workspace" }, max_files: { type: "number", description: "Stop collecting files after this many, 1-20000, default 4000" }, limit: { type: "number" }, include: { type: "string", description: "Only files whose path matches this glob, e.g. *.ts or src/**/*.md (one positive glob: no negation, no comma lists)" }, exclude: { type: "string", description: "Skip files whose path matches this glob, e.g. *.test.ts (same single-glob rule as include)" }, context: { type: "number", description: "Lines around each hit, 0-3, default 0" }, blocks: { type: "boolean", description: "Merge hits that sit in one neighbourhood into a single block (needs context)" }, whole_word: { type: "boolean", description: "Only match the literal when it stands on its own (not inside a longer identifier); literal queries only" }, ignore_case: { type: "boolean", description: "Match ASCII case-insensitively; literal queries only (a regex keeps its own case rules)" }, all_files: { type: "boolean", description: "Include node_modules, dist and release; .git is never read" } }, required: ["q"] },
   danger: false,
   handler: async (args) => {
     const needle = String(args.q || "");
@@ -1189,6 +1195,11 @@ registerTool({
     const include = parseInclude(args.include);
     if (include && "error" in include) fail(include.error);
     const pattern = include && "pattern" in include ? include.pattern : "";
+    // "find X but not the tests" is half of every real search; exclude is the same
+    // single-glob rule as include, so a wrong shape is refused the same way.
+    const exclude = parseInclude(args.exclude);
+    if (exclude && "error" in exclude) fail(exclude.error);
+    const excludePattern = exclude && "pattern" in exclude ? exclude.pattern : "";
     const results: Array<{ rel: string; line: number; text: string; clipped?: boolean; before?: string[]; after?: string[] }> = [];
     const blocks: Array<{ rel: string; startLine: number; endLine: number; lines: Array<{ line: number; text: string; hit: boolean }>; clipped?: boolean }> = [];
     const from = safePath(args.path ?? ".", "read");
@@ -1205,7 +1216,9 @@ registerTool({
     // answer "not found" about files that were never opened.
     const filesCapped = files.length >= maxFiles;
     const searchable = files.filter((rel) => !rel.endsWith("/"));
-    const candidates = pattern ? searchable.filter((rel) => matchesGlob(rel, pattern)) : searchable;
+    const candidates = searchable
+      .filter((rel) => (pattern ? matchesGlob(rel, pattern) : true))
+      .filter((rel) => (excludePattern ? !matchesGlob(rel, excludePattern) : true));
     // A search that stops at its limit is not an answer to "where is this used": say how
     // much of the tree it never looked at instead of letting the caller read the cut as
     // "there is nothing else" (the same mistake the capped listings made).
