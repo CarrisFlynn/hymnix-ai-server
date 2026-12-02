@@ -205,15 +205,19 @@ export function parseNumstat(text: string): { files: number; added: number; remo
 }
 
 /** The working tree diff (or the staged one), capped and reported honestly. */
-export async function repoDiff(root: string, input: { path?: string; staged?: boolean; maxChars?: number } = {}) {
+export async function repoDiff(root: string, input: { path?: string; staged?: boolean; base?: string; maxChars?: number } = {}) {
   if (!(await isRepo(root))) return { ok: false as const, error: "not_a_repository" };
   const target = String(input.path || "").trim();
   const scope = target ? ["--", target] : [];
-  const which = input.staged ? ["--cached"] : [];
+  // Three views, one flag each: the working tree (default), the index (staged), and
+  // everything since the last commit (base: "head"). Reviewing your own work usually
+  // wants the third, because it does not care what was added to the index.
+  const againstHead = String(input.base || "").toLowerCase() === "head";
+  const which = againstHead ? ["HEAD"] : input.staged ? ["--cached"] : [];
   const numbers = await git(root, ["diff", "--numstat", "--no-color", ...which, ...scope], 20_000);
   if (!numbers.ok) return { ok: false as const, error: (numbers.err || "git_failed").slice(0, 300) };
   const stats = parseNumstat(numbers.out);
-  if (!stats.files) return { ok: true as const, path: target || ".", staged: Boolean(input.staged), files: 0, added: 0, removed: 0, binary: 0, patch: "", truncated: false, clean: true };
+  if (!stats.files) return { ok: true as const, path: target || ".", staged: Boolean(input.staged), base: againstHead ? "head" : "worktree", files: 0, added: 0, removed: 0, binary: 0, patch: "", truncated: false, clean: true };
   const patch = await git(root, ["diff", "--no-color", "--unified=3", ...which, ...scope], 20_000);
   if (!patch.ok) return { ok: false as const, error: (patch.err || "git_failed").slice(0, 300) };
   const budget = Math.min(Math.max(Number(input.maxChars) || 40_000, 500), 200_000);
@@ -227,6 +231,7 @@ export async function repoDiff(root: string, input: { path?: string; staged?: bo
     ok: true as const,
     path: target || ".",
     staged: Boolean(input.staged),
+    base: againstHead ? "head" : "worktree",
     files: stats.files, added: stats.added, removed: stats.removed, binary: stats.binary,
     patch: body,
     truncated,
@@ -243,12 +248,13 @@ registerTool({
     properties: {
       path: { type: "string", description: "One file or folder inside the repository; omit for everything" },
       staged: { type: "boolean", description: "Diff the index against HEAD instead of the working tree" },
+      base: { type: "string", description: "Set to \"head\" for everything changed since the last commit (index and working tree together)" },
       max_chars: { type: "number", description: "Patch budget, 500-200000, default 40000" },
     },
   },
   danger: false,
   handler: async (args) => {
-    const result = await repoDiff(toolRoot(), { path: typeof args.path === "string" ? args.path : "", staged: args.staged === true, maxChars: Number(args.max_chars) || undefined });
+    const result = await repoDiff(toolRoot(), { path: typeof args.path === "string" ? args.path : "", staged: args.staged === true, base: typeof args.base === "string" ? args.base : "", maxChars: Number(args.max_chars) || undefined });
     if (!result.ok) fail(result.error || "git_failed");
     return result;
   },

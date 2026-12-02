@@ -78,3 +78,20 @@ test("the staged view is separate from the working tree", async () => {
   assert.equal(staged.files, 1);
   assert.match(String(staged.patch), /\+two/);
 });
+
+test("base: head sees staged and unstaged together", async () => {
+  const dir = await repo();
+  writeFileSync(join(dir, "a.txt"), "one\ntwo\n", "utf8");
+  await run(dir, ["add", "a.txt"]);
+  writeFileSync(join(dir, "a.txt"), "one\ntwo\nthree\n", "utf8");
+  const working = await repoDiff(dir);
+  const staged = await repoDiff(dir, { staged: true });
+  const head = await repoDiff(dir, { base: "head" });
+  assert.equal(working.files, 1, "the unstaged change");
+  assert.equal(staged.files, 1, "the staged one");
+  assert.equal(head.files, 1);
+  assert.equal(head.base, "head");
+  assert.match(String(head.patch), /\+two/, "both edits are in the head view");
+  assert.match(String(head.patch), /\+three/);
+  assert.equal(working.base, "worktree", "the default stays the working tree");
+});
