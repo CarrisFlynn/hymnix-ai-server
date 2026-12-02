@@ -122,6 +122,7 @@ const ASSERTING = [
   "probe-registry-probe.mjs",
   "fs-write-create-only-probe.mjs",
   "repo-exclude-probe.mjs",
+  "worktree-probe.mjs",
 ];
 
 /** Probes that run under plain node and finish in about a second: cheap enough for the gate. */
