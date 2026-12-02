@@ -121,7 +121,7 @@ export function killTree(pid: number): void {
 
 registerTool({
   name: "shell.run",
-  description: "Run one shell command inside the workspace. If it is still running at timeout_s (default 30, max 120) it is kept as a background job and the answer names job_id, so a long build is not killed and restarted; job.output reads it and job.kill stops it. Long output keeps its tail — where a build says what failed — and the complete log is written to a file whose path is returned; fs.read can open that path.",
+  description: "Run one shell command inside the workspace. The call itself succeeds even when the command fails: read success (and exit_code) for the command's verdict. If it is still running at timeout_s (default 30, max 120) it is kept as a background job and the answer names job_id, so a long build is not killed and restarted; job.output reads it and job.kill stops it. Long output keeps its tail — where a build says what failed — and the complete log is written to a file whose path is returned; fs.read can open that path.",
   schema: {
     type: "object",
     properties: { command: { type: "string" }, cwd: { type: "string" }, timeout_s: { type: "number" } },
@@ -190,6 +190,9 @@ registerTool({
         ...(dropped > 0 ? ["[log capped at " + CAPTURE_LIMIT + " bytes per stream; " + dropped + " bytes were not stored]"] : []),
       ].join("\n")) : "";
       return {
+        // The tool call succeeded; the command may not have. Saying both is the
+        // difference between "the shell answered" and "the build passed".
+        success: !timedOut && !promoted && code === 0,
         exit_code: code,
         timed_out: timedOut,
         stdout,
@@ -209,6 +212,7 @@ registerTool({
             }
           : {}),
         duration_ms: Date.now() - started,
+        ...(!promoted && !timedOut && code !== 0 ? { note: "The command ran and exited " + String(code) + "; success is false." } : {}),
       };
     };
     let done = false;
