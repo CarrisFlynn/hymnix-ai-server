@@ -653,7 +653,7 @@ function App() {
     target: "session" | "new_once" | "new";
     cwd: string; dirty: boolean; conflict: boolean; baseline: number;
   }>(null);
-  const [automationFilter, setAutomationFilter] = useState<"enabled" | "paused" | "ended" | "all">("enabled");
+  const [automationFilter, setAutomationFilter] = useState<"active" | "paused" | "ended" | "all">("active");
   const [automationQuery, setAutomationQuery] = useState("");
   const [automationSelected, setAutomationSelected] = useState<string | null>(null);
   const [automationTab, setAutomationTab] = useState<"rules" | "records">("rules");
@@ -5067,80 +5067,94 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
  * theme colours instead of shipping a bitmap per theme.
  */
 function AutomationGlyph() {
-  return <svg className="automation-glyph" viewBox="0 0 96 72" role="presentation" aria-hidden="true">
-    <rect x="10" y="12" width="40" height="48" rx="4" fill="none" stroke="currentColor" strokeWidth="2" />
-    <line x1="18" y1="24" x2="42" y2="24" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-    <line x1="18" y1="32" x2="38" y2="32" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-    <line x1="18" y1="40" x2="42" y2="40" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-    <circle cx="66" cy="42" r="16" fill="none" stroke="currentColor" strokeWidth="2" />
-    <line x1="66" y1="42" x2="66" y2="33" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-    <line x1="66" y1="42" x2="73" y2="46" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+  // The illustration DSH ships: a document with a clock, drawn inline so it takes the
+  // theme's colours instead of a bitmap per theme.
+  return <svg className="automation-glyph" viewBox="0 0 110 92" role="presentation" aria-hidden="true">
+    <rect x="14" y="10" width="52" height="66" rx="6" fill="none" stroke="currentColor" strokeWidth="2" />
+    <line x1="24" y1="26" x2="56" y2="26" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+    <line x1="24" y1="36" x2="50" y2="36" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+    <line x1="24" y1="46" x2="56" y2="46" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+    <line x1="24" y1="56" x2="44" y2="56" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+    <circle cx="72" cy="58" r="20" fill="none" stroke="currentColor" strokeWidth="2" />
+    <line x1="72" y1="58" x2="72" y2="46" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+    <line x1="72" y1="58" x2="81" y2="63" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
   </svg>;
 }
 
 function renderAutomation() {
     const form = automationForm;
-    const all = automationTasks;
-    const statusOf = (task: import("../shared/protocol").AutomationTask): "enabled" | "paused" | "ended" => {
-      if (task.enabled) return "enabled";
-      // A one-off that will never fire again has ended; everything else is paused.
+    const statusOf = (task: import("../shared/protocol").AutomationTask): "active" | "paused" | "ended" => {
+      if (task.enabled) return "active";
       if (task.rule.kind === "at" && (task.nextAt == null || task.nextAt < Date.now())) return "ended";
       return "paused";
     };
     const query = automationQuery.trim().toLowerCase();
-    const visible = all
+    const rows = automationTasks
       .filter((task) => automationFilter === "all" || statusOf(task) === automationFilter)
-      .filter((task) => !query || task.title.toLowerCase().includes(query) || task.prompt.toLowerCase().includes(query) || (task.target && "sessionId" in task.target ? String(task.target.sessionId || "").includes(query) : false));
-    const selected = automationSelected ? all.find((task) => task.id === automationSelected) : undefined;
-    const endedCount = all.filter((task) => statusOf(task) === "ended").length;
+      .filter((task) => !query || task.title.toLowerCase().includes(query) || task.prompt.toLowerCase().includes(query) || (task.target && "sessionId" in task.target ? String(task.target.sessionId || "").toLowerCase().includes(query) : false))
+      .slice()
+      .sort((left, right) => (left.nextAt ?? Number.MAX_SAFE_INTEGER) - (right.nextAt ?? Number.MAX_SAFE_INTEGER));
+    const emptyTitle = query ? t("No matching tasks")
+      : automationFilter === "paused" ? t("No paused automation tasks")
+        : automationFilter === "ended" ? t("No ended automation tasks")
+          : automationFilter === "active" ? t("No active automation tasks") : t("No tasks yet. Tasks created in your sessions appear here.");
+    const endedCount = automationTasks.filter((task) => statusOf(task) === "ended").length;
     const dirty = Boolean(form && (form.id === "" ? (form.title.trim() || form.prompt.trim()) : form.dirty));
-    return <section className="view-page automation-page">
-      <div className="page-head"><div><label>{t("DEVELOPER")}</label><h2>{t("Automation")}</h2><p>{t("Scheduled prompts: a task opens a new conversation and sends its prompt on the schedule you pick.")}</p></div>
-        <div className="page-actions">
+    return <section className="view-page automation-page" aria-label={t("Automation tasks")}>
+      <div className="automation-heading">
+        <h2>{t("Automation tasks")}</h2>
+        <span className="automation-create-group" role="group" aria-label={t("Create")}>
+          <button type="button" className="btn primary automation-create-primary" onClick={askAgentForTask}><span aria-hidden="true">＋</span>{t("New")}</button>
           <div className="conversation-menu-wrap" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setAutomationMenuOpen(false); }}>
-            <button type="button" className="btn ghost icon-button" aria-haspopup="menu" aria-expanded={automationMenuOpen} aria-label={t("Task actions")} onClick={() => setAutomationMenuOpen((open) => !open)}>⋯</button>
+            <button type="button" className="btn primary automation-create-more" aria-label={t("Choose a creation method")} aria-haspopup="menu" aria-expanded={automationMenuOpen} onClick={() => setAutomationMenuOpen((open) => !open)}>▾</button>
             {automationMenuOpen && <div className="conversation-menu" role="menu">
               <button type="button" role="menuitem" onClick={() => { setAutomationMenuOpen(false); askAgentForTask(); }}>{t("Create in a session")}</button>
               <button type="button" role="menuitem" onClick={() => { setAutomationMenuOpen(false); openAutomationForm(); }}>{t("Create manually")}</button>
-              <hr />
-              <button type="button" role="menuitem" className="danger" disabled={!endedCount} onClick={() => { setAutomationMenuOpen(false); void clearEndedTasks(); }}>{tf("Clear ended tasks ({count})", { count: String(endedCount) })}</button>
             </div>}
           </div>
-          <button type="button" className="btn primary" onClick={askAgentForTask}>{t("Ask the agent to create one")}</button>
+        </span>
+      </div>
+
+      <div className="automation-filters">
+        <div className="automation-filter-tabs" role="group" aria-label={t("Task status")}>
+          {(['active', 'paused', 'ended', 'all'] as const).map((value) => <button key={value} type="button" aria-pressed={automationFilter === value} className={"automation-filter-tab" + (automationFilter === value ? " active" : "")} onClick={() => setAutomationFilter(value)}>{t(value === "all" ? "All" : value === "active" ? "Enabled" : value === "paused" ? "Paused" : "Ended")}</button>)}
         </div>
       </div>
 
-      <div className="automation-toolbar">
-        <div className="segmented" role="tablist">{(['enabled', 'paused', 'ended', 'all'] as const).map((key) => <button key={key} type="button" role="tab" aria-selected={automationFilter === key} className={automationFilter === key ? "active" : ""} onClick={() => setAutomationFilter(key)}>{t(key === "enabled" ? "Enabled" : key === "paused" ? "Paused" : key === "ended" ? "Ended" : "All")}</button>)}</div>
-        <input className="automation-search" value={automationQuery} onChange={(event) => setAutomationQuery(event.target.value)} placeholder={t("Search title, instruction or conversation")} aria-label={t("Search tasks")} />
+      <div className="automation-search-tools">
+        <div className="automation-search-field">
+          <span className="automation-search-icon" aria-hidden="true">⌕</span>
+          <input type="search" aria-label={t("Search tasks")} placeholder={t("Search automation tasks")} value={automationQuery} onChange={(event) => setAutomationQuery(event.target.value)} />
+          {automationQuery !== "" && <button type="button" className="automation-search-clear" aria-label={t("Clear search")} onClick={() => setAutomationQuery("")}>×</button>}
+        </div>
+        {endedCount > 0 && <div className="conversation-menu-wrap" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setAutomationMenuOpen(false); }}>
+          <button type="button" className="btn ghost automation-list-more" aria-label={t("Task catalog actions")} onClick={() => void clearEndedTasks()}>{tf("Clear ended tasks ({count})", { count: String(endedCount) })}</button>
+        </div>}
       </div>
 
-      {all.length === 0
-        ? <div className="card automation-empty">
-            <AutomationGlyph />
-            <strong>{t("No scheduled tasks yet.")}</strong>
-            <span>{t("A task is a prompt plus a rule. Ask the agent to create one, or write it yourself.")}</span>
-            <div className="automation-empty-actions">
-              <button type="button" className="btn primary" onClick={askAgentForTask}>{t("Ask the agent to create one")}</button>
-              <button type="button" className="btn" onClick={() => openAutomationForm()}>{t("Create manually")}</button>
+      <div className="automation-list-wrap">
+        {automationTasks.length === 0
+          ? <div className="automation-empty" role="status">
+              <AutomationGlyph />
+              <h2>{t("No tasks yet. Tasks created in your sessions appear here.")}</h2>
+              <button type="button" className="btn automation-empty-action" onClick={() => openAutomationForm()}>{t("New automation task")}</button>
             </div>
-          </div>
-        : visible.length === 0
-          ? <div className="card automation-empty"><strong>{t("Nothing matches this filter.")}</strong><span>{t("Try All, or clear the search.")}</span></div>
-          : <ul className="automation-list">{visible.map((task) => {
-              const state = statusOf(task);
-              return <li key={task.id} className={"automation-row " + state}>
-                <button type="button" className="automation-open" onClick={() => openTaskEditor(task)}>
-                  <strong>{task.title}</strong>
-                  <small>{automationText(task)} · {t(task.target?.kind === "new" ? "New conversation each run" : task.target?.kind === "new_once" ? "One saved conversation" : "This conversation")} · {t("Next")} {automationNext(task)}{task.lastAt ? " · " + t("Last ran") + " " + automationStamp(task.lastAt) : ""}</small>
-                  <p className="automation-prompt">{task.prompt}</p>
-                </button>
-                <div className="automation-actions">
-                  <span className={"status-pill " + (state === "enabled" ? "success" : state === "ended" ? "neutral" : "warning")}>{t(state === "enabled" ? "Enabled" : state === "ended" ? "Ended" : "Paused")}</span>
-                  <button type="button" className="btn ghost" onClick={() => void runAutomationNow(task)}>{t("Run now")}</button>
-                </div>
-              </li>;
-            })}</ul>}
+          : rows.length === 0
+            ? <div className="automation-empty" role="status"><h2>{emptyTitle}</h2></div>
+            : <ul className="automation-list" aria-label={t("Task catalog")}>{rows.map((task) => {
+                const state = statusOf(task);
+                return <li key={task.id}>
+                  <button type="button" className={"automation-row" + (automationSelected === task.id ? " selected" : "") + (state !== "active" ? " inactive" : "")} aria-expanded={automationSelected === task.id} onClick={() => { setAutomationSelected(task.id); openTaskEditor(task); }}>
+                    <span className="automation-row-icon" aria-hidden="true">◷</span>
+                    <span className="automation-row-body">
+                      <strong>{task.title}</strong>
+                      <small>{t("Next scheduled time: ")}{automationNext(task)} · {automationText(task)}</small>
+                    </span>
+                    <span className={"status-pill " + (state === "active" ? "success" : state === "ended" ? "neutral" : "warning")}>{t(state === "active" ? "Enabled" : state === "ended" ? "Ended" : "Paused")}</span>
+                  </button>
+                </li>;
+              })}</ul>}
+      </div>
 
       {receiptsFor && (() => {
         const task = automationTasks.find((item) => item.id === receiptsFor);
@@ -5164,32 +5178,31 @@ function renderAutomation() {
 
       {form && <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) closeAutomationEditor(); }}>
         <section className="confirm-dialog automation-dialog automation-editor" role="dialog" aria-modal="true" aria-labelledby="automation-form-title">
-          <h3 id="automation-form-title">{t(form.id ? "Edit task" : "New task")}</h3>
+          <h3 id="automation-form-title">{t(form.id ? "Task details" : "New automation task")}</h3>
           {form.conflict && <div className="automation-conflict" role="alert">
-            <strong>{t("This task changed while you were editing.")}</strong>
-            <span>{t("Your draft is kept. Review it against the newer values, or discard it.")}</span>
+            <strong>{t("This task changed elsewhere. Review the latest values with your edits, or discard your changes.")}</strong>
             <div className="automation-conflict-actions">
               <button type="button" className="btn" onClick={() => void reviewConflict()}>{t("Review with my edits")}</button>
               <button type="button" className="btn ghost" onClick={() => void discardConflict()}>{t("Discard")}</button>
             </div>
           </div>}
-          <div className="segmented" role="tablist">{(['rules', 'records'] as const).map((tab) => <button key={tab} type="button" role="tab" aria-selected={automationTab === tab} className={automationTab === tab ? "active" : ""} onClick={() => setAutomationTab(tab)}>{t(tab === "rules" ? "Rules" : "Records")}</button>)}</div>
+          <div className="segmented" role="tablist" aria-label={t("Task detail views")}>{(['rules', 'records'] as const).map((tab) => <button key={tab} type="button" role="tab" aria-selected={automationTab === tab} className={automationTab === tab ? "active" : ""} onClick={() => setAutomationTab(tab)}>{t(tab === "rules" ? "Rules" : "Records")}</button>)}</div>
           {automationTab === "rules" ? <>
-            <label className="automation-field"><span>{t("Name")}</span><input value={form.title} onChange={(event) => setAutomationForm({ ...form, title: event.target.value, dirty: true })} placeholder={t("Morning repository check")} /></label>
-            <label className="automation-field"><span>{t("Prompt")}</span><textarea value={form.prompt} onChange={(event) => setAutomationForm({ ...form, prompt: event.target.value, dirty: true })} rows={4} placeholder={t("Review the uncommitted changes and report risks.")} /></label>
+            <label className="automation-field"><span>{t("Name")}</span><input value={form.title} onChange={(event) => setAutomationForm({ ...form, title: event.target.value, dirty: true })} /></label>
+            <label className="automation-field"><span>{t("Instruction")}</span><textarea value={form.prompt} onChange={(event) => setAutomationForm({ ...form, prompt: event.target.value, dirty: true })} rows={4} /></label>
             <div className="automation-field"><span>{t("Repeat")}</span>
-              <div className="segmented">{(['daily', 'weekly', 'every', 'at', 'cron', 'rrule'] as const).map((kind) => <button key={kind} type="button" className={form.kind === kind ? "active" : ""} aria-pressed={form.kind === kind} onClick={() => setAutomationForm({ ...form, kind, dirty: true })}>{t(kind === "daily" ? "Daily" : kind === "weekly" ? "Weekly" : kind === "every" ? "Interval" : kind === "at" ? "Once" : kind === "cron" ? "Cron" : "RRULE")}</button>)}</div>
+              <div className="segmented">{(['daily', 'weekly', 'every', 'at', 'cron', 'rrule'] as const).map((kind) => <button key={kind} type="button" className={form.kind === kind ? "active" : ""} aria-pressed={form.kind === kind} onClick={() => setAutomationForm({ ...form, kind, dirty: true })}>{t(kind === "daily" ? "Daily" : kind === "weekly" ? "Weekly" : kind === "every" ? "Interval" : kind === "at" ? "Once" : kind === "cron" ? "Cron" : "Custom")}</button>)}</div>
             </div>
             {(form.kind === "daily" || form.kind === "weekly") && <label className="automation-field"><span>{t("Time")}</span><input type="time" value={form.time} onChange={(event) => setAutomationForm({ ...form, time: event.target.value, dirty: true })} /></label>}
             {form.kind === "weekly" && <div className="automation-field"><span>{t("Days")}</span><div className="automation-days">{WEEKDAY_KEYS.map((key, index) => <button key={key} type="button" className={form.weekdays.includes(index) ? "active" : ""} aria-pressed={form.weekdays.includes(index)} onClick={() => setAutomationForm({ ...form, weekdays: form.weekdays.includes(index) ? form.weekdays.filter((day) => day !== index) : form.weekdays.concat([index]), dirty: true })}>{t(key)}</button>)}</div></div>}
             {form.kind === "every" && <label className="automation-field"><span>{t("Every (minutes)")}</span><input type="number" min={1} value={form.minutes} onChange={(event) => setAutomationForm({ ...form, minutes: Math.max(1, Number(event.target.value) || 1), dirty: true })} /></label>}
             {form.kind === "at" && <label className="automation-field"><span>{t("When")}</span><input type="datetime-local" value={form.atLocal} onChange={(event) => setAutomationForm({ ...form, atLocal: event.target.value, dirty: true })} /></label>}
-            {form.kind === "rrule" && <label className="automation-field"><span>{t("RRULE")}</span><textarea value={form.rruleText} onChange={(event) => setAutomationForm({ ...form, rruleText: event.target.value, dirty: true })} rows={3} spellCheck={false} /></label>}
+            {form.kind === "rrule" && <label className="automation-field"><span>{t("Custom")}</span><textarea value={form.rruleText} onChange={(event) => setAutomationForm({ ...form, rruleText: event.target.value, dirty: true })} rows={3} spellCheck={false} /></label>}
             {form.kind === "cron" && <label className="automation-field"><span>{t("Cron expression")}</span><input value={form.expression} onChange={(event) => setAutomationForm({ ...form, expression: event.target.value, dirty: true })} placeholder="0 9 * * 1-5" spellCheck={false} /></label>}
-            <div className="automation-field"><span>{t("Deliver to")}</span>
-              <div className="segmented">{(['session', 'new_once', 'new'] as const).map((kind) => <button key={kind} type="button" className={form.target === kind ? "active" : ""} aria-pressed={form.target === kind} onClick={() => setAutomationForm({ ...form, target: kind, dirty: true })}>{t(kind === "session" ? "This conversation" : kind === "new_once" ? "One saved conversation" : "A new conversation")}</button>)}</div>
+            <div className="automation-field"><span>{t("Run in")}</span>
+              <div className="segmented">{(['session', 'new_once', 'new'] as const).map((kind) => <button key={kind} type="button" className={form.target === kind ? "active" : ""} aria-pressed={form.target === kind} onClick={() => setAutomationForm({ ...form, target: kind, dirty: true })}>{t(kind === "session" ? "Current linked session" : kind === "new_once" ? "Create a session and reuse it" : "New session for every run")}</button>)}</div>
             </div>
-            <label className="automation-field"><span>{t("Workspace folder")}</span><input value={form.cwd} onChange={(event) => setAutomationForm({ ...form, cwd: event.target.value, dirty: true })} placeholder={t("Leave empty for the current workspace")} spellCheck={false} /></label>
+            <label className="automation-field"><span>{t("Linked workspace")}</span><input value={form.cwd} onChange={(event) => setAutomationForm({ ...form, cwd: event.target.value, dirty: true })} placeholder={t("Default workspace")} spellCheck={false} /></label>
           </> : <div className="automation-records">
             {(() => {
               const task = form.id ? automationTasks.find((item) => item.id === form.id) : undefined;
@@ -5205,15 +5218,15 @@ function renderAutomation() {
           {automationError && <p className="error" role="alert">{automationError}</p>}
           <div className="dialog-actions">
             <button type="button" className="btn ghost" onClick={() => closeAutomationEditor()}>{t("Close")}</button>
-            {form.id && <button type="button" className="btn danger" onClick={() => void removeAutomation({ id: form.id } as never)}>{t("Delete")}</button>}
-            <button type="button" className="btn primary" disabled={!dirty || !form.title.trim() || !form.prompt.trim()} onClick={() => void saveAutomation()}>{t("Save task")}</button>
+            {form.id && <button type="button" className="btn danger" onClick={() => { const id = form.id; setAutomationForm(null); void window.hymnix.automation.remove(id).then(() => window.hymnix.automation.list()).then((list) => setAutomationTasks(list.tasks || [])); }}>{t("Delete")}</button>}
+            <button type="button" className="btn primary" disabled={!dirty || !form.title.trim() || !form.prompt.trim()} onClick={() => void saveAutomation()}>{t("Save")}</button>
           </div>
         </section>
       </div>}
     </section>;
   }
 
-  sendRef.current = send;
+    sendRef.current = send;
 
   function renderView() {
     if (active === "Chat") return renderChat();
