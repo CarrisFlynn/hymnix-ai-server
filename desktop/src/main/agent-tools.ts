@@ -13,6 +13,7 @@
  * line endings cannot be rewritten.
  */
 import { appendFileSync, createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { cutAtCharBoundary } from "./text-boundary.ts";
 import { StringDecoder } from "node:string_decoder";
 import { retainItems, retentionNotice } from "./retention.ts";
 import { matchesGlob, parseInclude } from "./glob-match.ts";
@@ -935,24 +936,6 @@ function previewLine(raw: string, cap: number): { text: string; clipped: boolean
   return { text: trimmed.slice(0, cutAtCharBoundary(trimmed, cap)) + "…", clipped: true };
 }
 
-/** Combining marks and zero-width joiners belong to the character before them. */
-const COMBINING = /[\u0300-\u036f\u1ab0-\u1aff\u20d0-\u20ff\ufe00-\ufe0f\u200d]/;
-
-/**
- * How far to keep when a text has to be cut at `cap` units.
- *
- * slice(0, cap) counts UTF-16 units, so a cut can land between the halves of an emoji
- * (a lone surrogate) or right after the base of a combining mark. Both survive into
- * JSON and logs as replacement boxes, so the cut steps back to a character boundary.
- */
-function cutAtCharBoundary(text: string, cap: number): number {
-  if (text.length <= cap) return text.length;
-  let cut = Math.max(cap, 1);
-  const edge = text.charCodeAt(cut - 1);
-  if (edge >= 0xd800 && edge <= 0xdbff) cut -= 1;
-  while (cut > 0 && COMBINING.test(String.fromCharCode(text.charCodeAt(cut - 1)))) cut -= 1;
-  return Math.max(cut, 1);
-}
 
 /** Walk the workspace once, skipping heavy folders. */
 const WALK_SKIP = new Set(["node_modules", ".git", "dist", "release"]);

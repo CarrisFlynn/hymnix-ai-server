@@ -12,7 +12,10 @@ import { existsSync, statSync } from "node:fs";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import { fail, registerTool, relPath, safePath, toolRoot, writeToolLog } from "./agent-tools.ts";
+import { request as httpRequest, type IncomingMessage, type RequestOptions } from "node:http";
+import { request as httpsRequest } from "node:https";
 import { encodeConsoleText } from "./gbk.ts";
+import { cutAtCharBoundary } from "./text-boundary.ts";
 import { htmlTitle, htmlToText, looksLikeHtml } from "./html-text.ts";
 import type { JobCenter } from "./job-center.ts";
 
@@ -308,7 +311,7 @@ registerTool({
     const session = termOf(args.id);
     const text = session.buffer.slice(session.cursor);
     session.cursor = session.buffer.length;
-    return { id: session.id, text: text.slice(0, OUTPUT_LIMIT), truncated: text.length > OUTPUT_LIMIT };
+    return { id: session.id, text: text.slice(0, cutAtCharBoundary(text, OUTPUT_LIMIT)), truncated: text.length > OUTPUT_LIMIT };
   },
 });
 
@@ -423,27 +426,34 @@ function requestPinned(url: URL, address: string): Promise<{ status: number; loc
   const port = url.port ? Number(url.port) : (secure ? 443 : 80);
   const hostname = url.hostname.replace(/^\[|\]$/g, "");
   const family = isIP(address) === 6 ? 6 : 4;
-  const module = secure ? require("node:https") : require("node:http");
+  // Static imports: a tool that needs require() cannot run under the ESM test
+  // runner, which is where its behaviour is checked.
+  const openRequest = (secure ? httpsRequest : httpRequest) as typeof httpRequest;
+  // The options are typed where they are built: the overloads of request() otherwise
+  // report an unrelated property when one of them does not fit.
+  // servername is a TLS option: http ignores it, https needs it for SNI.
+  const options: RequestOptions & { servername?: string } = {
+    // The connection goes to the checked address, never through a second lookup,
+    // so a hostile DNS answer cannot turn a public name into a private target.
+    host: address,
+    family,
+    port,
+    path: url.pathname + url.search,
+    method: "GET",
+    servername: secure ? hostname : undefined,
+    headers: { Host: url.host, "User-Agent": "Hymnix-Tool/1.0", Accept: "*/*" },
+    timeout: 8000,
+  };
   return new Promise((settle, reject) => {
-    const request = module.request({
-      // The connection goes to the checked address, never through a second lookup,
-      // so a hostile DNS answer cannot turn a public name into a private target.
-      host: address,
-      family,
-      port,
-      path: url.pathname + url.search,
-      method: "GET",
-      servername: secure ? hostname : undefined,
-      headers: { Host: url.host, "User-Agent": "Hymnix-Tool/1.0", Accept: "*/*" },
-      timeout: 8000,
-    }, (response: { statusCode?: number; headers: Record<string, string | undefined>; on: Function; resume: Function }) => {
+    const request = openRequest(options, (response: IncomingMessage) => {
       const chunks: Buffer[] = [];
       let size = 0;
       let capped = false;
-      response.on("data", (chunk: Buffer) => {
+      response.on("data", (chunk: Buffer | string) => {
+        const bytes = typeof chunk === "string" ? Buffer.from(chunk, "utf8") : chunk;
         if (size >= FETCH_MAX) { capped = true; return; }
-        size += chunk.length;
-        chunks.push(chunk);
+        size += bytes.length;
+        chunks.push(bytes);
       });
       // A body cut at the cap is a fact about the download, not about the answer: the
       // caller has to know whether what it holds is the whole page.
@@ -491,7 +501,9 @@ export function buildFetchAnswer(input: { url: string; status: number; body: Buf
   const title = html ? htmlTitle(decoded) : "";
   const meta = { ...(html ? { converted: "html" } : {}), ...(title ? { title } : {}) };
   const truncated = input.capped || converted.length > FETCH_LIMIT;
-  const text = truncated ? converted.slice(0, FETCH_LIMIT) : converted;
+  // The inline head ends on a character boundary: a page of emoji must not hand back
+  // half of one, the same rule the search preview and the file window follow.
+  const text = truncated ? converted.slice(0, cutAtCharBoundary(converted, FETCH_LIMIT)) : converted;
   if (!truncated) return { status: input.status, url: input.url, text, truncated: false, bytes: input.body.length, ...meta };
   const logPath = writeToolLog("web", [
     "$ GET " + input.url,
