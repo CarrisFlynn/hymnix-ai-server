@@ -103,6 +103,7 @@ const ASSERTING = [
   "environment-context-probe.mjs",
   "mcp-ping-probe.mjs",
   "symlink-walk-probe.mjs",
+  "ask-escape-probe.mjs",
 ];
 
 /** Probes that run under plain node and finish in about a second: cheap enough for the gate. */

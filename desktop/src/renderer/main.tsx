@@ -1143,6 +1143,20 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     resolve?.(answers);
   }
 
+  // Escape dismisses a question the way the backdrop does: skipped, not answered. A
+  // dialog that only responds to a mouse leaves the keyboard with no way out.
+  useEffect(() => {
+    if (!askOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      finishAsk(true);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [askOpen]);
+
   function requestLocalApproval(tool: string, args: Record<string, unknown>, reasons: string[]): Promise<boolean> {
     const id = "local-" + crypto.randomUUID();
     const record: ApprovalRecord = {
