@@ -295,3 +295,41 @@ registerTool({
     return result;
   },
 });
+
+/** One local branch, as the model reads it. */
+export type BranchRow = { name: string; short: string; date: string; upstream: string; subject: string; current: boolean };
+
+/** Pure: `for-each-ref` with %1f separators in, branch rows out. */
+export function parseBranches(text: string, current = ""): BranchRow[] {
+  return String(text || "").split(/\r?\n/).filter((line) => line.includes("\u001f")).map((line) => {
+    const [name, short, date, upstream, subject] = line.split("\u001f");
+    const branch = String(name || "").trim();
+    return { name: branch, short: String(short || ""), date: String(date || ""), upstream: String(upstream || ""), subject: String(subject || ""), current: Boolean(current) && branch === current };
+  }).filter((row) => row.name);
+}
+
+/** Local branches, newest commit first, with the current one marked. */
+export async function repoBranches(root: string) {
+  if (!(await isRepo(root))) return { ok: false as const, error: "not_a_repository" };
+  const head = await git(root, ["rev-parse", "--abbrev-ref", "HEAD"], 10_000);
+  if (!head.ok) return { ok: false as const, error: (head.err || "git_failed").slice(0, 300) };
+  const current = head.out.trim();
+  // One record per branch: the fields are separated by a unit separator so a subject
+  // with a tab or a pipe cannot split a row.
+  const listed = await git(root, ["for-each-ref", "--sort=-committerdate", "--format=%(refname:short)%1f%(objectname:short)%1f%(committerdate:iso-strict)%1f%(upstream:short)%1f%(contents:subject)", "refs/heads"], 20_000);
+  if (!listed.ok) return { ok: false as const, error: (listed.err || "git_failed").slice(0, 300) };
+  const branches = parseBranches(listed.out, current);
+  return { ok: true as const, current, detached: current === "HEAD", branches, count: branches.length };
+}
+
+registerTool({
+  name: "repo.branches",
+  description: "Local branches, newest commit first: name, short hash, date, upstream and subject, with the current branch marked. Read-only, so choosing a base for a worktree or checking what exists does not need a shell approval.",
+  schema: { type: "object", properties: {} },
+  danger: false,
+  handler: async () => {
+    const result = await repoBranches(toolRoot());
+    if (!result.ok) fail(result.error || "git_failed");
+    return result;
+  },
+});
