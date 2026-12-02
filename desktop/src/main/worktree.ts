@@ -8,6 +8,7 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { fail, registerTool, toolRoot } from "./agent-tools.ts";
 
 export type WorktreeRow = { path: string; branch: string; head: string; bare: boolean; current: boolean };
 
@@ -100,3 +101,80 @@ export async function removeWorktree(root: string, input: { path?: unknown }): P
   if (!removed.ok) return { ok: false, error: (removed.err || "git_failed").slice(0, 300) };
   return { ok: true };
 }
+
+/** One `git status --porcelain=v1 -b` answer, parsed. */
+export type RepoStatus = {
+  branch: string;
+  detached: boolean;
+  ahead: number;
+  behind: number;
+  clean: boolean;
+  changed: Array<{ status: string; path: string }>;
+  count: number;
+  omitted: number;
+};
+
+const STATUS_LIMIT = 200;
+
+/** Pure: the porcelain text in, the answer out. */
+export function parseStatus(text: string, limit = STATUS_LIMIT): RepoStatus {
+  const rows = String(text || "").split(/\r?\n/).filter((line) => line.length > 0);
+  const head = rows.length && rows[0].startsWith("## ") ? rows[0].slice(3) : "";
+  const rest = head ? rows.slice(1) : rows;
+  // "main...origin/main [ahead 1, behind 2]", "HEAD (no branch)", "main" after init.
+  const detached = /^HEAD \(no branch\)/.test(head) || /^[0-9a-f]{7,40}$/.test(head.trim());
+  const namePart = head.replace(/\[[^\]]*\]/, "").trim();
+  const branch = detached ? "" : (namePart.split("...")[0] || "").trim();
+  const ahead = Number((head.match(/ahead (\d+)/) || [])[1] || 0);
+  const behind = Number((head.match(/behind (\d+)/) || [])[1] || 0);
+  const changed = rest.map((line) => {
+    const code = line.slice(0, 2).trim() || line.slice(0, 2);
+    const path = line.slice(3).trim();
+    return { status: code, path };
+  }).filter((row) => row.path);
+  const kept = changed.slice(0, limit);
+  return {
+    branch,
+    detached,
+    ahead,
+    behind,
+    clean: changed.length === 0,
+    changed: kept,
+    count: changed.length,
+    omitted: Math.max(0, changed.length - kept.length),
+  };
+}
+
+/** Run git status in this repository and parse it. */
+export async function repoStatus(root: string, limit = STATUS_LIMIT): Promise<{ ok: boolean; status?: RepoStatus; error?: string }> {
+  if (!(await isRepo(root))) return { ok: false, error: "not_a_repository" };
+  const result = await git(root, ["status", "--porcelain=v1", "-b", "--untracked-files=normal"], 10_000);
+  if (!result.ok) return { ok: false, error: (result.err || "git_failed").slice(0, 300) };
+  return { ok: true, status: parseStatus(result.out, limit) };
+}
+
+registerTool({
+  name: "repo.status",
+  description: "The current git branch, how far it is ahead or behind its upstream, and which files differ from HEAD. Read-only: it answers where the work is without the approval a shell command needs.",
+  schema: { type: "object", properties: { limit: { type: "number", description: "How many changed paths to list, 1-2000, default 200" } } },
+  danger: false,
+  handler: async (args) => {
+    const limit = Math.min(Math.max(Number(args.limit) || STATUS_LIMIT, 1), 2000);
+    const result = await repoStatus(toolRoot(), limit);
+    if (!result.ok) fail(result.error || "git_failed");
+    const status = result.status as RepoStatus;
+    // A list that stopped is not a clean tree: say how many paths were not shown.
+    const notice = status.omitted > 0 ? status.omitted + " more changed path" + (status.omitted === 1 ? " was" : "s were") + " not listed; raise limit to see them." : "";
+    return {
+      branch: status.branch,
+      detached: status.detached,
+      ahead: status.ahead,
+      behind: status.behind,
+      clean: status.clean,
+      count: status.count,
+      changed: status.changed,
+      omitted: status.omitted,
+      ...(notice ? { notice } : {}),
+    };
+  },
+});
