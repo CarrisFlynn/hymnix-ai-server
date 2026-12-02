@@ -41,7 +41,7 @@ A release in two halves: automation your agent can create and you can audit, and
 
 ### Verification
 
-- 396 JavaScript tests, 22 Python tests, typecheck, design tokens, 279/279 contrast across nine themes, 56 tools, 8/8 fast probes, 6/6 behaviour probes, nine pages rendered.
+- The measured counts — JavaScript tests, Python tests, tools, probes, pages — are generated into `docs/facts.json` by `pnpm facts` and checked by `pnpm check`.
 
 ## 1.5.2
 

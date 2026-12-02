@@ -18,4 +18,4 @@
 
 ### 验证
 
-- 390 条 JavaScript 测试、22 条 Python 测试、typecheck、设计令牌、279/279 对比度、56 个工具、8/8 快速探针、9 页渲染。
+- 各项实测数字由 `pnpm facts` 生成到 `docs/facts.json`；`pnpm check` 会在文件过期时失败。

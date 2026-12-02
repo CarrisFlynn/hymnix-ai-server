@@ -51,7 +51,7 @@
 
 ### 验证
 
-- 396 条 JavaScript 测试、22 条 Python 测试、typecheck、设计令牌、279/279 对比度（9 套主题）、56 个工具、8/8 快速探针、6/6 行为探针、9 个页面渲染。
+- 各项实测数字（JavaScript 测试、Python 测试、工具数、探针数、页面数）由 `pnpm facts` 生成到 `docs/facts.json`，并由 `pnpm check` 校验，不再手写在文档里。
 
 ## 1.5.2
 
