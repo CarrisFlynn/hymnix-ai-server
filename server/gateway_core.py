@@ -44,11 +44,11 @@ _TOOL_APPROVAL_LOCK = threading.RLock()
 _TOOL_APPROVAL_ARGS = {}
 _TOOL_APPROVAL_TTL = 60.0
 _TOOL_APPROVAL_MAX = 256
-_SAFE_REMOTE_TOOLS = {"time.now", "calc", "fs.list", "fs.read", "fs.stat", "sysinfo", "repo.tree", "repo.search", "repo.read", "repo.status", "term.list", "term.read"}
+_SAFE_REMOTE_TOOLS = {"time.now", "calc", "fs.list", "fs.read", "fs.stat", "sysinfo", "repo.tree", "repo.search", "repo.read", "repo.status", "repo.diff", "term.list", "term.read"}
 
 # Tool classes for the three-level policy. Unknown tools count as exec: the most
 # restrictive class below "full".
-_TOOL_READ = {"repo.glob", "repo.status", "schedule.list", "schedule.view", "time.now", "calc", "sysinfo", "fs.list", "fs.read", "fs.stat", "repo.tree", "repo.search", "repo.read", "web.fetch", "term.read", "term.list"}
+_TOOL_READ = {"repo.glob", "repo.status", "repo.diff", "schedule.list", "schedule.view", "time.now", "calc", "sysinfo", "fs.list", "fs.read", "fs.stat", "repo.tree", "repo.search", "repo.read", "web.fetch", "term.read", "term.list"}
 # "write" means "changes this machine", so the workspace policy allows it and the
 # approval queue decides. shell.run belongs here: refusing it under the default
 # policy would make an agent-side command unusable without full access.

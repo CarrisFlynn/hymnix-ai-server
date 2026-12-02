@@ -9,6 +9,7 @@ import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fail, registerTool, toolRoot } from "./agent-tools.ts";
+import { cutAtCharBoundary } from "./text-boundary.ts";
 
 export type WorktreeRow = { path: string; branch: string; head: string; bare: boolean; current: boolean };
 
@@ -176,5 +177,70 @@ registerTool({
       omitted: status.omitted,
       ...(notice ? { notice } : {}),
     };
+  },
+});
+
+/** "3 files changed, 12 insertions(+), 4 deletions(-)" -> numbers, or zeros when git says nothing. */
+export function parseNumstat(text: string): { files: number; added: number; removed: number; binary: number } {
+  const rows = String(text || "").split(/\r?\n/).filter((line) => line.trim().length > 0);
+  let added = 0;
+  let removed = 0;
+  let binary = 0;
+  for (const row of rows) {
+    const [add, del] = row.split("\t");
+    if (add === "-" || del === "-") { binary += 1; continue; }
+    added += Number(add) || 0;
+    removed += Number(del) || 0;
+  }
+  return { files: rows.length, added, removed, binary };
+}
+
+/** The working tree diff (or the staged one), capped and reported honestly. */
+export async function repoDiff(root: string, input: { path?: string; staged?: boolean; maxChars?: number } = {}) {
+  if (!(await isRepo(root))) return { ok: false as const, error: "not_a_repository" };
+  const target = String(input.path || "").trim();
+  const scope = target ? ["--", target] : [];
+  const which = input.staged ? ["--cached"] : [];
+  const numbers = await git(root, ["diff", "--numstat", "--no-color", ...which, ...scope], 20_000);
+  if (!numbers.ok) return { ok: false as const, error: (numbers.err || "git_failed").slice(0, 300) };
+  const stats = parseNumstat(numbers.out);
+  if (!stats.files) return { ok: true as const, path: target || ".", staged: Boolean(input.staged), files: 0, added: 0, removed: 0, binary: 0, patch: "", truncated: false, clean: true };
+  const patch = await git(root, ["diff", "--no-color", "--unified=3", ...which, ...scope], 20_000);
+  if (!patch.ok) return { ok: false as const, error: (patch.err || "git_failed").slice(0, 300) };
+  const budget = Math.min(Math.max(Number(input.maxChars) || 40_000, 500), 200_000);
+  const text = patch.out;
+  // A cut patch ends on a character boundary and on a line, so a hunk is never
+  // half a line that reads like the whole change.
+  let body = text.length > budget ? text.slice(0, cutAtCharBoundary(text, budget)) : text;
+  if (body.length < text.length) body = body.slice(0, body.lastIndexOf("\n") + 1 || body.length);
+  const truncated = body.length < text.length;
+  return {
+    ok: true as const,
+    path: target || ".",
+    staged: Boolean(input.staged),
+    files: stats.files, added: stats.added, removed: stats.removed, binary: stats.binary,
+    patch: body,
+    truncated,
+    clean: false,
+    ...(truncated ? { patch_chars: text.length, notice: "The patch is " + text.length + " characters; the answer keeps the first " + body.length + ". Narrow path, or ask for one file at a time." } : {}),
+  };
+}
+
+registerTool({
+  name: "repo.diff",
+  description: "The uncommitted changes in this repository: how many files, how many lines added and removed, and the unified diff itself (capped, with the real size reported). Read-only: reviewing your own work does not need a shell approval. Pass staged: true for what is about to be committed, and path to look at one file.",
+  schema: {
+    type: "object",
+    properties: {
+      path: { type: "string", description: "One file or folder inside the repository; omit for everything" },
+      staged: { type: "boolean", description: "Diff the index against HEAD instead of the working tree" },
+      max_chars: { type: "number", description: "Patch budget, 500-200000, default 40000" },
+    },
+  },
+  danger: false,
+  handler: async (args) => {
+    const result = await repoDiff(toolRoot(), { path: typeof args.path === "string" ? args.path : "", staged: args.staged === true, maxChars: Number(args.max_chars) || undefined });
+    if (!result.ok) fail(result.error || "git_failed");
+    return result;
   },
 });
