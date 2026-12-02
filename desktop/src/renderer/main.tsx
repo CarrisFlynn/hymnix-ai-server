@@ -1184,6 +1184,9 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
   }
 
   function requestLocalApproval(tool: string, args: Record<string, unknown>, reasons: string[]): Promise<boolean> {
+    // The card offered "always allow" and "allow for this session" but the local path
+    // never read them, so the switch did nothing. Honour both before asking.
+    if (alwaysAllow.includes(tool) || sessionAllowRef.current.has(tool)) return Promise.resolve(true);
     const id = "local-" + crypto.randomUUID();
     const record: ApprovalRecord = {
       id, requestId: id, tool, argsRedacted: redactApprovalArgs(args), risk: "danger", reasons,

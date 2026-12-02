@@ -131,6 +131,7 @@ const ASSERTING = [
   "shell-success-probe.mjs",
   "test-verdict-probe.mjs",
   "session-search-report-probe.mjs",
+  "redteam-probe.mjs",
 ];
 
 /** Probes that run under plain node and finish in about a second: cheap enough for the gate. */

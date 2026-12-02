@@ -20,6 +20,7 @@ const PROBES = [
   "target-probe.mjs",
   "pin-race-probe.mjs",
   "readonly-approval-probe.mjs",
+  "redteam-probe.mjs",
 ];
 
 // The probes assume the desktop directory as their working directory: they resolve

@@ -343,7 +343,15 @@ function resolveStatPath(raw: unknown): { real: string; rel: string | null } {
   const value = typeof raw === "string" ? raw.trim() : "";
   if (!value || value.includes("\0") || value.length > 1000) throw filesError("invalid_path", "Path must be a non-empty string");
   const absolute = /^[A-Za-z]:[\\/]/.test(value) || value.startsWith("\\\\") || value.startsWith("/");
-  if (absolute) { let real: string; try { real = realpathSync(value); } catch { throw filesError("not_found", "Path does not exist"); } return { real, rel: null }; }
+  if (absolute) {
+    // An absolute path used to skip containment entirely: read_image could open any
+    // picture on the machine and attach it to the next model request. It now follows
+    // the same rule fs.read does — workspace, tool log, or a folder the user granted.
+    let real: string;
+    try { real = realpathSync(value); } catch { throw filesError("not_found", "Path does not exist"); }
+    if (!isReadableAbsolute(real)) throw filesError("out_of_scope", "Path is outside the workspace, the tool log and any granted folder");
+    return { real, rel: null };
+  }
   return { real: validateFilePath(value), rel: value.replaceAll("\\", "/") };
 }
 function validateFilePath(raw: unknown): string { if (typeof raw !== "string" || !raw.trim()) throw filesError("invalid_path","Path must be a non-empty relative path"); if (raw.includes("\0") || raw.includes("\\") || /^[A-Za-z]:[\\/]/.test(raw) || raw.startsWith("/") || raw.startsWith("\\")) throw filesError("invalid_path","Absolute, UNC, and NUL paths are not allowed"); const root=filesRootOrThrow(); const candidate=resolve(root,raw); const rel=relative(root,candidate); if (rel.startsWith(".."+sep) || rel===".." || rel.includes(".."+sep)) throw filesError("out_of_scope","Path is outside the selected root"); let real:string; try { real=realpathSync(candidate); } catch { throw filesError("not_found","Path does not exist"); } const rr=realpathSync(root); const rrel=relative(rr,real); if (rrel.startsWith(".."+sep) || rrel===".." || /^[A-Za-z]:/.test(rrel)) throw filesError("out_of_scope","Path is outside the selected root"); return real; }

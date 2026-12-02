@@ -2459,7 +2459,7 @@ class Handler(BaseHTTPRequestHandler):
         # Turning sharing off stops new guests at /connect, but a guest who already
         # holds the key would keep working. Refuse the key from any peer that is not
         # this machine while sharing is off.
-        if not CFG.get("allow_remote", False) and not _direct_local(self):
+        if not CFG.get("allow_remote", False) and not self._direct_local():
             return False
         return True
 
