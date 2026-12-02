@@ -498,7 +498,7 @@ export type PluginDescriptor = {
 };
 export type PluginsResponse = { ok: boolean; count: number; enabled: number; loaded: number; plugins: PluginDescriptor[] };
 export type PluginActionResult = { ok: boolean; action?: string; id?: string; permission?: string; enabled?: boolean; loaded?: boolean; error?: string; detail?: string; canceled?: boolean };
-export type McpStatusResponse = { ok: boolean; servers: Array<{ id: string; tools: string[]; alive: boolean }>; tools: number; errors: string[] };
+export type McpStatusResponse = { ok: boolean; servers: Array<{ id: string; tools: string[]; alive: boolean; responsive: boolean }>; tools: number; errors: string[] };
 export type McpApi = {
   status: () => Promise<McpStatusResponse>;
 };

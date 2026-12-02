@@ -101,6 +101,7 @@ const ASSERTING = [
   "fs-stat-symlink-probe.mjs",
   "export-activity-probe.mjs",
   "environment-context-probe.mjs",
+  "mcp-ping-probe.mjs",
 ];
 
 /** Probes that run under plain node and finish in about a second: cheap enough for the gate. */

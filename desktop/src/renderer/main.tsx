@@ -2857,7 +2857,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     const status = await window.hymnix.mcp.status().catch(() => null);
     if (!status) { setToast({ message: t("MCP status is unavailable") }); window.setTimeout(() => setToast(null), 3200); return; }
     const lines = ["MCP: " + status.servers.length + " server" + (status.servers.length === 1 ? "" : "s") + ", " + status.tools + " tool" + (status.tools === 1 ? "" : "s") + "."];
-    for (const server of status.servers) lines.push("- " + server.id + (server.alive === false ? " (exited)" : "") + ": " + server.tools.length + " tool" + (server.tools.length === 1 ? "" : "s") + (server.tools.length ? " (" + server.tools.slice(0, 6).join(", ") + (server.tools.length > 6 ? ", …" : "") + ")" : ""));
+    for (const server of status.servers) lines.push("- " + server.id + (server.alive === false ? " (exited)" : server.responsive === false ? " (not responding)" : "") + ": " + server.tools.length + " tool" + (server.tools.length === 1 ? "" : "s") + (server.tools.length ? " (" + server.tools.slice(0, 6).join(", ") + (server.tools.length > 6 ? ", …" : "") + ")" : ""));
     for (const error of status.errors) lines.push("- " + error);
     if (!status.servers.length && !status.errors.length) lines.push("No mcp.json was configured for this profile.");
     setMessages((current) => current.concat([{ role: "assistant", content: lines.join("\n"), at: stamp() }]));

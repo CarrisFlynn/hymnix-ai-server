@@ -1240,9 +1240,11 @@ function registerSkillsIpc(): void {
     assertSender(event);
     return { ok: true, skills: scanSkills(skillDirectories()) };
   });
-  ipcMain.handle("mcp:status", (event) => {
+  ipcMain.handle("mcp:status", async (event) => {
     assertSender(event);
-    return { ok: true, ...mcpStatus() };
+    // Each server is pinged, so a wedged process is reported as not responding
+    // instead of "alive" forever.
+    return { ok: true, ...(await mcpStatus()) };
   });
   ipcMain.handle("skills:read", (event, rawId: unknown) => {
     assertSender(event);

@@ -131,6 +131,26 @@ export class McpConnection {
     return this.running;
   }
 
+  /**
+   * Ask the server whether it is still working.
+   *
+   * A process can be alive and wedged: the pipe is open, the child never answers again.
+   * /mcp used to call that "alive". A JSON-RPC ping with a deadline is the difference
+   * between "there is a process" and "this server still works".
+   */
+  async ping(timeoutMs = 1500): Promise<boolean> {
+    if (!this.running) return false;
+    try {
+      await this.request("ping", {}, timeoutMs);
+      return true;
+    } catch (error) {
+      // ping is optional in MCP: a server that answers "method not found" is alive and
+      // working. Only a missed deadline, or a pipe that is gone, means it stopped.
+      const message = String(error instanceof Error ? error.message : error);
+      return this.running && !/did not answer within/.test(message) && !/not running/.test(message);
+    }
+  }
+
   private onData(chunk: string): void {
     this.buffer += chunk;
     for (;;) {
@@ -266,7 +286,7 @@ const connections: McpConnection[] = [];
 let activeConfig = "";
 /** What the last connect saw, per server: the user needs this when one fails. */
 export type McpStatus = {
-  servers: Array<{ id: string; tools: string[]; alive: boolean }>;
+  servers: Array<{ id: string; tools: string[]; alive: boolean; responsive: boolean }>;
   tools: number;
   errors: string[];
 };
@@ -274,12 +294,15 @@ let lastStatus: McpStatus = { servers: [], tools: 0, errors: [] };
 const liveConnections = new Map<string, McpConnection>();
 
 /** The live picture without restarting anything — including servers that died. */
-export function mcpStatus(): McpStatus {
-  return {
-    servers: lastStatus.servers.map((server) => ({ id: server.id, tools: [...server.tools], alive: liveConnections.get(server.id)?.alive() ?? false })),
-    tools: lastStatus.tools,
-    errors: [...lastStatus.errors],
-  };
+export async function mcpStatus(): Promise<McpStatus> {
+  const servers = await Promise.all(lastStatus.servers.map(async (server) => {
+    const connection = liveConnections.get(server.id);
+    const alive = connection?.alive() ?? false;
+    // Only a running server is worth a ping; a dead one is already reported as such.
+    const responsive = alive ? await connection!.ping() : false;
+    return { id: server.id, tools: [...server.tools], alive, responsive };
+  }));
+  return { servers, tools: lastStatus.tools, errors: [...lastStatus.errors] };
 }
 
 /** Start every configured server and register its tools. Never throws. */
@@ -336,7 +359,7 @@ export async function connectMcp(configPath: string): Promise<{ servers: number;
       errors.push(config.id + ": " + String(error instanceof Error ? error.message : error));
     }
   }));
-  lastStatus = { servers: live.sort((left, right) => left.id.localeCompare(right.id)).map((server) => ({ ...server, alive: true })), tools, errors: [...errors] };
+  lastStatus = { servers: live.sort((left, right) => left.id.localeCompare(right.id)).map((server) => ({ ...server, alive: true, responsive: true })), tools, errors: [...errors] };
   return { servers, tools, errors };
 }
 

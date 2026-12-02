@@ -30,12 +30,22 @@ const TOOLS = [
     description: "Answer, then exit, so a caller can see a server that stopped.",
     inputSchema: { type: "object", properties: {} },
   },
+  {
+    name: "hang",
+    description: "Answer, then stop replying to anything, so a caller can see a wedged server.",
+    inputSchema: { type: "object", properties: {} },
+  },
 ];
+
+/** Set by the hang tool: the process stays alive and stops answering. */
+let wedged = false;
 
 createInterface({ input: process.stdin }).on("line", (line) => {
   let message;
   try { message = JSON.parse(line); } catch { return; }
   if (!message || typeof message.method !== "string") return;
+  // A wedged server: the pipe is open, the process runs, nothing is answered.
+  if (wedged) return;
 
   if (message.method === "initialize") {
     send({ jsonrpc: "2.0", id: message.id, result: { protocolVersion: "2024-11-05", capabilities: { tools: {} }, serverInfo: { name: "echo-fixture", version: "0.0.1" } } });
@@ -59,6 +69,11 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     }
     if (name === "big") {
       send({ jsonrpc: "2.0", id: message.id, result: { content: [{ type: "text", text: "A".repeat(100 * 1024) }] } });
+      return;
+    }
+    if (name === "hang") {
+      send({ jsonrpc: "2.0", id: message.id, result: { content: [{ type: "text", text: "hanging" }] } });
+      wedged = true;
       return;
     }
     if (name === "die") {

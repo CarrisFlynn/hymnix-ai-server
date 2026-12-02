@@ -22,7 +22,7 @@ let bigResult = null;
 try {
   connected = await connectMcp(config);
   check("the server connected", connected.servers === 1, JSON.stringify(connected.errors));
-  check("the tools were registered", connected.tools === 4, String(connected.tools));
+  check("the tools were registered", connected.tools === 5, String(connected.tools));
 
   const names = listToolDefs().map((tool) => tool.name);
   check("the tools are named after the server", names.includes("mcp__echo__echo") && names.includes("mcp__echo__fail"), names.filter((name) => name.startsWith("mcp__")).join(","));
