@@ -17,6 +17,7 @@ export declare const PLAN_RANK: Record<string, number>;
 export declare function normalizeStatus(raw: unknown): PlanStatus;
 export declare function createPlan(taskId?: string, now?: number): PlanState;
 export declare function readTodos(payload: unknown): unknown[];
+export declare function todosDiff(payload: unknown, limit?: number): { given: number; kept: number; blank: number; duplicates: number; over: number };
 export declare function applyTodos(plan: PlanState | null | undefined, payload: unknown, now?: number, limit?: number): PlanState;
 export declare function markStep(plan: PlanState | null | undefined, stepId: string, status: PlanStatus, now?: number): PlanState;
 export declare function attachEvidence(plan: PlanState | null | undefined, stepId: string | null, evidenceId: string): PlanState;

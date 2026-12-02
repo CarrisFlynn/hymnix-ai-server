@@ -176,3 +176,28 @@ export function formatDuration(ms) {
   const seconds = Math.round((value % 60000) / 1000);
   return minutes + "m " + String(seconds).padStart(2, "0") + "s";
 }
+
+/**
+ * What the tool did with the list it was given, so the answer can say so.
+ *
+ * applyTodos keeps 30 steps, drops duplicates and ignores blank entries; the tool
+ * replied with only the final count, so a model that sent 35 todos (or two identical
+ * ones) saw a number smaller than its list and no reason for it.
+ */
+export function todosDiff(payload, limit = 30) {
+  const incoming = readTodos(payload);
+  const cap = Math.max(1, Math.floor(Number(limit) || 30));
+  const seen = new Set();
+  let blank = 0;
+  let duplicates = 0;
+  let kept = 0;
+  for (const item of incoming) {
+    const intent = toIntent(item);
+    if (!intent) { blank += 1; continue; }
+    if (seen.has(intent)) { duplicates += 1; continue; }
+    seen.add(intent);
+    if (kept < cap) kept += 1;
+  }
+  const over = Math.max(0, seen.size - cap);
+  return { given: incoming.length, kept, blank, duplicates, over };
+}

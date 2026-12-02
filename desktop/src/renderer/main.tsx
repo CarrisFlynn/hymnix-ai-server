@@ -43,7 +43,7 @@ import { MODEL_CATALOG } from "./model-catalog-data";
 import { ModelCombobox, PasswordMeter, QrCode, SkeletonList, ErrorPanel, TooltipLayer, passwordStrength } from "./components";
 import { estimateTokens, parseSlashCommand, classifyConnectError, downloadBytes, stripControl } from "./lib/pure.js";
 import { DEFAULT_SHORTCUTS, bindingKeycaps, eventBinding, findConflicts, matchesBinding, resolveShortcuts, shortcutGroups, withOverride, withoutOverride, type ShortcutOverrides } from "./lib/shortcuts.js";
-import { activeStep, applyTodos, attachEvidence, createPlan, formatDuration as formatPlanDuration, markStep, planPercent, planStats, type PlanState, type PlanStep, type PlanStatus } from "./lib/plan.js";
+import { activeStep, applyTodos, attachEvidence, createPlan, todosDiff, formatDuration as formatPlanDuration, markStep, planPercent, planStats, type PlanState, type PlanStep, type PlanStatus } from "./lib/plan.js";
 import { PLAN_STORE_KEY, clearPlans, forgetPlan, loadPlan, savePlan } from "./lib/plan-store.js";
 import { automationRunDecision, automationRunLabel, recentRuns } from "./lib/automation-run.js";
 import { buildWire, compactConversation, forceCompact } from "./lib/compaction.js";
@@ -1381,7 +1381,15 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
       const next = applyTodos(planRef.current || createPlan(currentSessionId), args);
       updatePlan(next);
       recordEvidence({ kind: "plan", title: t("Plan updated"), detail: next.steps.map((step) => step.intent).slice(0, 6).join(" · ") || t("No steps"), durationMs: Math.round(performance.now() - started) });
-      return JSON.stringify({ ok: true, steps: next.steps.length });
+      // The list is normalised (blanks dropped, duplicates merged, 30 kept); saying so
+      // is the difference between "your plan is 30 steps" and "your plan lost five".
+      const diff = todosDiff(args);
+      const notes = [
+        diff.duplicates ? diff.duplicates + " duplicate step" + (diff.duplicates === 1 ? "" : "s") + " merged" : "",
+        diff.blank ? diff.blank + " blank step" + (diff.blank === 1 ? "" : "s") + " ignored" : "",
+        diff.over ? diff.over + " step" + (diff.over === 1 ? "" : "s") + " over the 30-step limit were not kept" : "",
+      ].filter(Boolean);
+      return JSON.stringify({ ok: true, steps: next.steps.length, given: diff.given, ...(notes.length ? { note: notes.join("; ") + "." } : {}) });
     }
     if (call.name === "goal.write") {
       const created = goalRef.current ? { goal: goalRef.current } : createGoal(String(args.objective || ""), Number(args.maxRounds) || 6);
