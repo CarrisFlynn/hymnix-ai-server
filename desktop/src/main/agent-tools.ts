@@ -12,7 +12,7 @@
  * the whole file with exact bytes so a large file cannot be truncated and its
  * line endings cannot be rewritten.
  */
-import { appendFileSync, createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, createReadStream, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { cutAtCharBoundary } from "./text-boundary.ts";
 import { StringDecoder } from "node:string_decoder";
 import { retainItems, retentionNotice } from "./retention.ts";
@@ -536,13 +536,27 @@ registerTool({
 
 registerTool({
   name: "fs.stat",
-  description: "Size, type and modification time of one path.",
+  description: "Size, type and modification time of one path. A symbolic link or junction is reported as one, with the path it points at, instead of being silently followed.",
   schema: { type: "object", properties: { path: { type: "string" } }, required: ["path"] },
   danger: false,
   handler: (args) => {
     const target = safePath(args.path, "read");
     const info = statSync(target);
-    return { path: relPath(target), isDir: info.isDirectory(), bytes: info.size, mtime: Math.round(info.mtimeMs) };
+    // safePath answers with the resolved path, so the link itself has to be checked at
+    // the location the caller named: "is this a link?" deserves an answer, not a path
+    // that quietly became a different one.
+    const asked = isAbsolute(String(args.path ?? "").trim())
+      ? resolve(String(args.path).trim())
+      : resolve(realLocation(resolve(toolRoot())), String(args.path ?? "").trim());
+    const entry = lstatSync(asked, { throwIfNoEntry: false });
+    const link = Boolean(entry && entry.isSymbolicLink());
+    return {
+      path: relPath(target),
+      isDir: info.isDirectory(),
+      bytes: info.size,
+      mtime: Math.round(info.mtimeMs),
+      ...(link ? { symlink: true, target: relPath(target) } : {}),
+    };
   },
 });
 
