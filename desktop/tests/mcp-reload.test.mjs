@@ -29,8 +29,8 @@ test("a reload picks up a server added on disk", async () => {
   const file = configFile({ first: { command: process.execPath, args: [fixture] } });
   try {
     const before = await connectMcp(file);
-    assert.equal(before.tools, 3);
-    assert.deepEqual(names(), ["mcp__first__big", "mcp__first__echo", "mcp__first__fail"]);
+    assert.equal(before.tools, 4);
+    assert.deepEqual(names(), ["mcp__first__big", "mcp__first__die", "mcp__first__echo", "mcp__first__fail"]);
 
     writeFileSync(file, JSON.stringify({ mcpServers: {
       first: { command: process.execPath, args: [fixture] },
@@ -38,8 +38,8 @@ test("a reload picks up a server added on disk", async () => {
     } }), "utf8");
     const after = await reloadMcp();
     assert.equal(after.servers, 2);
-    assert.equal(after.tools, 6);
-    assert.deepEqual(names(), ["mcp__first__big", "mcp__first__echo", "mcp__first__fail", "mcp__second__big", "mcp__second__echo", "mcp__second__fail"]);
+    assert.equal(after.tools, 8);
+    assert.deepEqual(names(), ["mcp__first__big", "mcp__first__die", "mcp__first__echo", "mcp__first__fail", "mcp__second__big", "mcp__second__die", "mcp__second__echo", "mcp__second__fail"]);
   } finally {
     closeMcpConnections();
   }
@@ -67,7 +67,7 @@ test("the model-facing mcp.reload returns the live counts", async () => {
     await connectMcp(file);
     const reloaded = await callLocalTool("mcp.reload", {});
     assert.equal(reloaded.ok, true, reloaded.error);
-    assert.equal(reloaded.result.tools, 3);
+    assert.equal(reloaded.result.tools, 4);
     assert.deepEqual(reloaded.result.errors, []);
   } finally {
     closeMcpConnections();

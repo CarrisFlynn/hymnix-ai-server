@@ -113,7 +113,7 @@ const api: DesktopApi & { adminHistory: (adminKey: string, query?: AdminHistoryQ
     deny: (id: string): Promise<ApprovalDecisionResponse> => ipcRenderer.invoke(channels.toolsDeny, id),
   },
   mcp: {
-    status: (): Promise<{ ok: boolean; servers: Array<{ id: string; tools: string[] }>; tools: number; errors: string[] }> => ipcRenderer.invoke("mcp:status"),
+    status: (): Promise<{ ok: boolean; servers: Array<{ id: string; tools: string[]; alive: boolean }>; tools: number; errors: string[] }> => ipcRenderer.invoke("mcp:status"),
   },
   plugins: {
     list: () => ipcRenderer.invoke("plugins:list"),

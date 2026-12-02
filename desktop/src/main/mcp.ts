@@ -94,6 +94,8 @@ export class McpConnection {
   private child: ChildProcessWithoutNullStreams | null = null;
   private buffer = "";
   private nextId = 1;
+  /** False once the server process is gone; status must not keep calling it live. */
+  private running = false;
   private readonly pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>();
 
   constructor(config: McpServerConfig) {
@@ -109,18 +111,24 @@ export class McpConnection {
       stdio: ["pipe", "pipe", "pipe"],
     });
     this.child = child;
+    this.running = true;
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", (chunk: string) => this.onData(chunk));
     // stderr is the server's log; keep it out of the protocol and out of the answer.
     child.stderr.on("data", () => undefined);
-    child.once("error", (error: Error) => this.failAll("server failed to start: " + String(error.message || error)));
-    child.once("exit", (code: number | null) => this.failAll("server exited (code " + String(code) + ")"));
+    child.once("error", (error: Error) => { this.running = false; this.failAll("server failed to start: " + String(error.message || error)); });
+    child.once("exit", (code: number | null) => { this.running = false; this.failAll("server exited (code " + String(code) + ")"); });
     await this.request("initialize", {
       protocolVersion: MCP_PROTOCOL_VERSION,
       capabilities: {},
       clientInfo: { name: "hymnix-orbit", version: "1.5.3" },
     }, timeoutMs);
     this.notify("notifications/initialized", {});
+  }
+
+  /** Whether the process is still there, not whether it answered once. */
+  alive(): boolean {
+    return this.running;
   }
 
   private onData(chunk: string): void {
@@ -258,15 +266,20 @@ const connections: McpConnection[] = [];
 let activeConfig = "";
 /** What the last connect saw, per server: the user needs this when one fails. */
 export type McpStatus = {
-  servers: Array<{ id: string; tools: string[] }>;
+  servers: Array<{ id: string; tools: string[]; alive: boolean }>;
   tools: number;
   errors: string[];
 };
 let lastStatus: McpStatus = { servers: [], tools: 0, errors: [] };
+const liveConnections = new Map<string, McpConnection>();
 
-/** The live picture without restarting anything. */
+/** The live picture without restarting anything — including servers that died. */
 export function mcpStatus(): McpStatus {
-  return { servers: lastStatus.servers.map((server) => ({ ...server, tools: [...server.tools] })), tools: lastStatus.tools, errors: [...lastStatus.errors] };
+  return {
+    servers: lastStatus.servers.map((server) => ({ id: server.id, tools: [...server.tools], alive: liveConnections.get(server.id)?.alive() ?? false })),
+    tools: lastStatus.tools,
+    errors: [...lastStatus.errors],
+  };
 }
 
 /** Start every configured server and register its tools. Never throws. */
@@ -316,13 +329,14 @@ export async function connectMcp(configPath: string): Promise<{ servers: number;
         registered.push(name);
       }
       live.push({ id: config.id, tools: registered });
+      liveConnections.set(config.id, connection);
       connections.push(connection);
     } catch (error) {
       connection.close();
       errors.push(config.id + ": " + String(error instanceof Error ? error.message : error));
     }
   }));
-  lastStatus = { servers: live.sort((left, right) => left.id.localeCompare(right.id)), tools, errors: [...errors] };
+  lastStatus = { servers: live.sort((left, right) => left.id.localeCompare(right.id)).map((server) => ({ ...server, alive: true })), tools, errors: [...errors] };
   return { servers, tools, errors };
 }
 

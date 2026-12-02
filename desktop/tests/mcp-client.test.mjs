@@ -54,7 +54,7 @@ test("a real server's tools are registered and can be called", async () => {
     const connected = await connectMcp(file);
     assert.deepEqual(connected.errors, []);
     assert.equal(connected.servers, 1);
-    assert.equal(connected.tools, 3);
+    assert.equal(connected.tools, 4);
     const names = listToolDefs().map((tool) => tool.name);
     assert.ok(names.includes("mcp__echo__echo"), names.join(","));
     assert.ok(names.includes("mcp__echo__fail"));
@@ -93,7 +93,7 @@ test("a server that cannot start is reported and the others still connect", asyn
   try {
     const connected = await connectMcp(file);
     assert.equal(connected.servers, 1);
-    assert.equal(connected.tools, 3);
+    assert.equal(connected.tools, 4);
     assert.equal(connected.errors.length, 1);
     assert.match(connected.errors[0], /ghost/);
   } finally {
@@ -104,7 +104,7 @@ test("a server that cannot start is reported and the others still connect", asyn
 test("after close, a call fails cleanly instead of hanging", async () => {
   const file = configFile({ echo: { command: process.execPath, args: [fixture] } });
   const connected = await connectMcp(file);
-  assert.equal(connected.tools, 3);
+  assert.equal(connected.tools, 4);
   closeMcpConnections();
   const after = await callLocalTool("mcp__echo__echo", { text: "x" });
   assert.equal(after.ok, false);

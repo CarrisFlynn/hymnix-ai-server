@@ -93,6 +93,7 @@ const ASSERTING = [
   "search-clip-probe.mjs",
   "mcp-status-probe.mjs",
   "run-code-live-state-probe.mjs",
+  "mcp-liveness-probe.mjs",
 ];
 
 /** Probes that run under plain node and finish in about a second: cheap enough for the gate. */
