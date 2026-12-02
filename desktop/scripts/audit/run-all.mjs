@@ -97,6 +97,7 @@ const ASSERTING = [
   "search-boundary-probe.mjs",
   "fs-window-boundary-probe.mjs",
   "fetch-boundary-probe.mjs",
+  "skill-refresh-probe.mjs",
 ];
 
 /** Probes that run under plain node and finish in about a second: cheap enough for the gate. */

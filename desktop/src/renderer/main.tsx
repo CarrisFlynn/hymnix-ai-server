@@ -2179,16 +2179,21 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
   useEffect(() => { void loadTools(); }, []);
   // Skills are discovered from disk at launch; the slash menu is where a user can
   // find them without knowing an id from the catalog in the prompt.
+  async function loadSkillsForSlash(): Promise<void> {
+    const listed = await window.hymnix.skills.list().catch(() => null);
+    if (!listed || listed.ok === false || !Array.isArray(listed.skills)) return;
+    setSkillSlash(listed.skills.map((skill) => ({
+      name: "/" + skill.id,
+      detail: String(skill.description || skill.name || skill.id).slice(0, 80),
+      insert: "/" + skill.id + " ",
+    })));
+  }
+  useEffect(() => { void loadSkillsForSlash(); }, []);
+  // A skill folder can be added while the app runs: re-read when the menu opens, so the
+  // list is what is on disk now and not what was there at launch.
   useEffect(() => {
-    void window.hymnix.skills.list().then((listed) => {
-      if (!listed || listed.ok === false || !Array.isArray(listed.skills)) return;
-      setSkillSlash(listed.skills.map((skill) => ({
-        name: "/" + skill.id,
-        detail: String(skill.description || skill.name || skill.id).slice(0, 80),
-        insert: "/" + skill.id + " ",
-      })));
-    }).catch(() => undefined);
-  }, []);
+    if (draft.startsWith("/") && !draft.includes("\n")) void loadSkillsForSlash();
+  }, [draft.startsWith("/")]);
 
   // Scheduled tasks live in the main process. A fire opens a new conversation
   // with the prompt and runs it when a model is ready; otherwise the prompt is
