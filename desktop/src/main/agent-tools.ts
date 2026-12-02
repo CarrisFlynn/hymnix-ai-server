@@ -667,6 +667,7 @@ registerTool({
       path: { type: "string" },
       content: { type: "string" },
       append: { type: "boolean", description: "Add this chunk to the end of the file instead of replacing it; the file may grow past 256 KB this way" },
+      create_only: { type: "boolean", description: "Refuse when the path already exists, so scaffolding a new file cannot overwrite one" },
     },
     required: ["path", "content"],
   },
@@ -684,6 +685,9 @@ registerTool({
     // never opened it cannot know what it is adding to.
     const existing = (() => { try { return statSync(target); } catch { return null; } })();
     if (existing && !existing.isFile()) fail("not_a_file");
+    // "Create this file" and "replace this file" are different intentions; the second
+    // one is guarded by the read-before-write rule, the first one needs its own guard.
+    if (existing && args.create_only === true) fail("file_exists", "The path already exists; read it first, or drop create_only to replace it.");
     const verdict = checkWrite(target, existing);
     if (!verdict.ok) fail(verdict.code, verdict.hint);
     mkdirSync(resolve(target, ".."), { recursive: true });
