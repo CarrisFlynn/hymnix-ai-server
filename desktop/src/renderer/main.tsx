@@ -322,7 +322,7 @@ const SLASH_COMMANDS = [
 const DEFAULT_UI_SETTINGS = { betaChannel: false, runAtStartup: false, dpiScaling: false, startFullscreen: false, autoUpdate: true, smoothScroll: true, gpuAcceleration: true, cacheDir: "", previewMode: "inapp" as "inapp" | "browser",
   // Per-role type sizes, the way DSH writes them: conversation text, code and the
   // terminal are three separate decisions, not one global multiplier.
-  contentFontSize: 14, codeFontSize: 11, terminalFontSize: 13 };
+  contentFontSize: 14, codeFontSize: 11, terminalFontSize: 13, hooksEnabled: false };
 
 /**
  * The three upstream dialects, in the order the settings page lists them. `note`
@@ -812,6 +812,7 @@ function App() {
   const [composerMode, setComposerMode] = useState<"chat" | "code">("chat");
   const [uiSettings, setUiSettings] = useState(DEFAULT_UI_SETTINGS);
   const [memoryNotes, setMemoryNotes] = useState<{ id: string; text: string; at: number }[]>([]);
+  const [hookInfo, setHookInfo] = useState<{ enabled: boolean; hooks: unknown[]; error?: string }>({ enabled: false, hooks: [] });
   const [previewOpen, setPreviewOpen] = useState(false);
   const [stars, setStars] = useState<number | null>(null);
   const [source, setSource] = useState<"local" | "cloud">("local");
@@ -4868,8 +4869,10 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
   }
   async function loadMemorySummary(): Promise<void> {
     try { const result = await window.hymnix.memory.list(); setMemoryNotes(result.notes || []); } catch { setMemoryNotes([]); }
+    try { const hooks = await window.hymnix.hooks.list(); setHookInfo({ enabled: hooks.enabled, hooks: hooks.hooks || [], error: hooks.error }); } catch { setHookInfo({ enabled: false, hooks: [] }); }
   }
   function renderSettings() {
+    const hooksSummary = hookInfo.error ? t("The hooks file cannot be read") : hookInfo.hooks.length ? tf("{count} hooks configured", { count: String(hookInfo.hooks.length) }) : t("No hooks configured");
     const memorySummary = memoryNotes.length ? tf("{count} notes kept about this workspace", { count: String(memoryNotes.length) }) : t("Nothing remembered yet");
     const sections = ["General", "Appearance", "Startup and runtime", "Models and storage", "Sharing and security", "Shortcuts", "About"];
     const sw = (key: keyof typeof DEFAULT_UI_SETTINGS, label: string, hint: string, disabled = false, restart = false) => <div className={disabled ? "setting-row disabled" : "setting-row"} aria-disabled={disabled}>
@@ -4901,6 +4904,10 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
         {settingsSection === "General" && <div className="card">{head("General", "General")}
           <div className="setting-row"><label>{t("Cost per 1M tokens")}<span className="hint">{t("Used only to estimate the cost of a conversation. Leave empty to hide costs.")}</span></label><div className="controls"><input type="number" min={0} step={0.01} value={pricePerMillion || ""} onChange={(event) => setPricePerMillion(Number(event.target.value) || 0)} placeholder={t("Not set")} aria-label={t("Cost per 1M tokens")} /></div></div>
           <div className="setting-row"><label>{t("Language")}<span className="hint">English / 中文</span></label><div className="controls segmented"><button className={lang === "en" ? "active" : ""} onClick={() => changeLang("en")}>English</button><button className={lang === "zh" ? "active" : ""} onClick={() => changeLang("zh")}>中文</button></div></div>
+          <div className="setting-row"><label>{t("Hooks")}<span className="hint">{hooksSummary}</span></label><div className="controls">
+            <button type="button" className={"switch" + (uiSettings.hooksEnabled ? " on" : "")} aria-pressed={Boolean(uiSettings.hooksEnabled)} aria-label={t("Hooks")} onClick={() => void setSetting("hooksEnabled", !uiSettings.hooksEnabled)}><span /></button>
+            <button type="button" className="btn" onClick={() => void window.hymnix.hooks.open()}>{t("Edit hooks")}</button>
+          </div></div>
           <div className="setting-row"><label>{t("Memory")}<span className="hint">{memorySummary}</span></label><div className="controls">
             <button type="button" className="btn" onClick={() => void window.hymnix.memory.clear().then(() => void loadMemorySummary())}>{t("Clear memory")}</button>
           </div></div>

@@ -36,6 +36,12 @@ Updates that finish, an automation page shaped like a task list, and one type sy
 - **Notes live outside the workspace**, in the app's data folder, keyed by the folder the agent is rooted in; two projects never see each other's notes. A note is capped at 500 characters and 200 per workspace, and a corrupt file reads as empty rather than breaking the tools.
 - **Settings shows what is remembered** and clears it in one action.
 
+### Hooks
+
+- **A project can run its own command around tool calls.** Four events — `tool.before`, `tool.after`, `session.start`, `session.end` — are configured in one JSON file; each hook gets the event, the tool, the workspace and a JSON payload on stdin, and a timeout.
+- **`onFailure: "block"` on `tool.before` stops the call** and tells the model which hook refused it; a hook that hangs is killed with its whole process tree instead of stalling the agent.
+- **Hooks are off until you turn them on**, and Settings shows how many are configured and opens the file.
+
 ### Fixes
 
 - Provider connection tests refuse loopback, link-local and LAN targets before any request, and say whether the address is private or simply unresolvable.

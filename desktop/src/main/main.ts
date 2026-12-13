@@ -33,6 +33,7 @@ import {AutomationCenter} from "./automation";
 import {setScheduleBridge} from "./agent-tools";
 import { attachUpdater, checkNow, downloadNow, installNow, updaterEnabled } from "./updater";
 import { setMemoryLocation } from "./agent-tools";
+import { readHooks, runHooks, writeHookTemplate } from "./hooks";
 import { listNotes, forget } from "./memory-store";
 import { UpdateMachine, nextCheckDelay } from "../shared/update-machine.ts";
 import { autoUpdater } from "electron-updater";
@@ -49,6 +50,8 @@ type AppSettings = {
   previewMode: "inapp" | "browser";
   // Per-role type sizes, written by the Appearance rows.
   contentFontSize: number; codeFontSize: number; terminalFontSize: number;
+  /** Hooks run user commands around tool calls; off until asked for. */
+  hooksEnabled: boolean;
   // The window is created before the renderer can tell us which theme is active,
   // so the last resolved appearance is stored here and reused as its first paint.
   appearanceMode: "light" | "dark" | "auto"; windowBackground: string;
@@ -58,7 +61,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   autoUpdate: true, smoothScroll: true, gpuAcceleration: true, cacheDir: "",
   previewMode: "inapp", appearanceMode: "auto", windowBackground: "",
   // Per-role type sizes; writeSettings only persists keys declared here.
-  contentFontSize: 14, codeFontSize: 11, terminalFontSize: 13
+  contentFontSize: 14, codeFontSize: 11, terminalFontSize: 13,
+  hooksEnabled: false
 };
 function settingsPath(): string { return join(app.getPath("userData"), "orbit-settings.json"); }
 /** Electron resolves the cache folder at runtime; the bundled type union omits it. */
@@ -127,6 +131,11 @@ const automation = new AutomationCenter(
 
   },
 );
+// Hooks are off unless the user enables them; the file is read on every run so an
+// edit takes effect without a restart.
+const hooksPath = () => join(app.getPath("userData"), "hooks.json");
+const hooksEnabled = () => Boolean(readSettings().hooksEnabled);
+
 // Memory notes live beside the settings, keyed by the folder the agent is rooted in,
 // so two projects do not inherit each other's preferences.
 const memoryPath = () => join(app.getPath("userData"), "memory.json");
@@ -837,7 +846,13 @@ function registerToolsIpc(): void {
     const name = typeof request.tool === "string" ? request.tool : "";
     if (name && hasLocalTool(name)) {
       const args = request.args && typeof request.args === "object" && !Array.isArray(request.args) ? request.args as Record<string, unknown> : {};
+      const workspace = workspaceCwd(undefined);
+      const before = await runHooks(hooksPath(), "tool.before", { workspace, tool: name, args }, hooksEnabled());
+      if (before.blocked) {
+        return { ok: false, error: { code: "blocked_by_hook", message: "A before-tool hook refused this call: " + (before.blocked.output || before.blocked.id) } };
+      }
       const outcome = await callLocalTool(name, args);
+      void runHooks(hooksPath(), "tool.after", { workspace, tool: name, args, result: outcome.ok ? outcome.result : outcome.error }, hooksEnabled()).catch(() => undefined);
       // The protocol has always carried {code, message} for failures; local tools used
       // to hand back a bare code, which the renderer could not read, so the model saw
       // "Tool failed" for every one of them. One shape for both paths now.
@@ -1686,7 +1701,10 @@ function registerSettingsIpc(): void {
   });
 ipcMain.handle("app:log", async (event, message: unknown) => { assertSender(event); bootLog("renderer: " + String(message).slice(0, 400)); return true; });
   ipcMain.handle("app:bootstrap", (event) => { assertSender(event); return gateway.bootstrap(); });
-ipcMain.handle("memory:list", (event) => { assertSender(event); return { workspace: memoryWorkspaceKey(), notes: listNotes(memoryPath(), memoryWorkspaceKey()) }; });
+ipcMain.handle("hooks:list", (event) => { assertSender(event); const { hooks, error } = readHooks(hooksPath()); return { enabled: hooksEnabled(), hooks, error, path: hooksPath() }; });
+  ipcMain.handle("hooks:template", (event) => { assertSender(event); writeHookTemplate(hooksPath()); return { path: hooksPath() }; });
+  ipcMain.handle("hooks:open", async (event) => { assertSender(event); writeHookTemplate(hooksPath()); await shell.openPath(hooksPath()); return { ok: true }; });
+  ipcMain.handle("memory:list", (event) => { assertSender(event); return { workspace: memoryWorkspaceKey(), notes: listNotes(memoryPath(), memoryWorkspaceKey()) }; });
   ipcMain.handle("memory:clear", (event) => { assertSender(event); const result = forget(memoryPath(), memoryWorkspaceKey()); setMemoryLocation(memoryPath(), memoryWorkspaceKey()); return result; });
   ipcMain.handle("settings:get", async (event) => { assertSender(event); return readSettings(); });
   ipcMain.handle("settings:set", async (event, raw: unknown) => { assertSender(event); return writeSettings(raw && typeof raw === "object" ? raw as Record<string, unknown> : {}); });

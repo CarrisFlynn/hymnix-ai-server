@@ -1,6 +1,11 @@
 export type Lang = "en" | "zh";
 
 export const zh: Record<string, string> = {
+  "The hooks file cannot be read": "钩子文件无法读取",
+  "No hooks configured": "还没有配置钩子",
+  "{count} hooks configured": "已配置 {count} 个钩子",
+  "Edit hooks": "编辑钩子",
+  "Hooks": "钩子",
   "Nothing remembered yet": "还没有记住任何内容",
   "{count} notes kept about this workspace": "这个工作区已记住 {count} 条",
   "Clear memory": "清空记忆",

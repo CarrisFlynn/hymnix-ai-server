@@ -195,6 +195,30 @@ export const CHANGELOG: ChangelogRelease[] = [
             "en": "Settings shows what is remembered and clears it in one action."
           }
         ]
+      },
+      {
+        "title": {
+          "zh": "钩子",
+          "en": "Hooks"
+        },
+        "items": [
+          {
+            "label": {
+              "zh": "事件",
+              "en": "events"
+            },
+            "zh": "tool.before / tool.after / session.start / session.end，一个 JSON 文件配置。",
+            "en": "tool.before, tool.after, session.start, session.end from one JSON file."
+          },
+          {
+            "label": {
+              "zh": "阻断",
+              "en": "block"
+            },
+            "zh": "tool.before 可设 block；挂住的钩子连进程树一起杀掉。",
+            "en": "tool.before can block; a hung hook is killed with its tree."
+          }
+        ]
       }
     ]
   },

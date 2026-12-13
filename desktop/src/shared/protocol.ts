@@ -541,6 +541,7 @@ export type AppSettings = {
   contentFontSize: number;
   codeFontSize: number;
   terminalFontSize: number;
+  hooksEnabled: boolean;
   betaChannel: boolean; runAtStartup: boolean; dpiScaling: boolean; startFullscreen: boolean;
   autoUpdate: boolean; smoothScroll: boolean; gpuAcceleration: boolean; cacheDir: string;
   previewMode: "inapp" | "browser";
@@ -837,6 +838,10 @@ export type DesktopApi = {
   providers: ProvidersApi;
   provider: ProviderApi;
   config: ConfigApi;
+  hooks: {
+    list: () => Promise<{ enabled: boolean; hooks: unknown[]; error?: string; path: string }>;
+    open: () => Promise<{ ok: boolean }>;
+  };
   memory: {
     list: () => Promise<{ workspace: string; notes: { id: string; text: string; at: number }[] }>;
     clear: () => Promise<{ ok: boolean; removed: number }>;
