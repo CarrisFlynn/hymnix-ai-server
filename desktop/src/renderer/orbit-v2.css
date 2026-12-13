@@ -2392,3 +2392,10 @@ kbd { padding: 2px 5px; border: 1px solid var(--border); border-radius: 4px; bac
   .app .side-brand-name, .app .ws-head, .app .ws-item, .app .side-workspace { display: none; }
   .app .side-brand-wrap { width: 40px; justify-content: center; }
 }
+
+/* Dropping a file anywhere in the window shows one clear target, not a hover state on
+   every surface that might accept it. */
+.drop-overlay { position: fixed; z-index: 60; inset: 0; display: grid; place-items: center; background: color-mix(in srgb, var(--bg) 72%, transparent); backdrop-filter: blur(2px); pointer-events: none; }
+.drop-card { display: flex; flex-direction: column; gap: 4px; align-items: center; padding: 26px 40px; border: 2px dashed var(--accent); border-radius: 14px; background: var(--surface); color: var(--text); text-align: center; }
+.drop-card strong { font-size: var(--fs-emphasis); }
+.drop-card span { color: var(--muted); font-size: var(--fs-secondary); }

@@ -2283,6 +2283,40 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     })));
   }
   useEffect(() => { void loadSkillsForSlash(); }, []);
+  // A drag that lands anywhere on the window still attaches: dropping a file two
+  // pixels below the composer used to open the file in the app instead.
+  useEffect(() => {
+    let depth = 0;
+    const carriesFiles = (event: DragEvent) => Array.from(event.dataTransfer?.types || []).includes("Files");
+    const onDragOver = (event: DragEvent) => {
+      if (!carriesFiles(event)) return;
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+    };
+    const onDragEnter = (event: DragEvent) => { if (!carriesFiles(event)) return; depth += 1; setDropActive(true); };
+    const onDragLeave = (event: DragEvent) => {
+      if (!carriesFiles(event)) return;
+      depth = Math.max(0, depth - 1);
+      if (depth === 0) setDropActive(false);
+    };
+    const onDrop = (event: DragEvent) => {
+      if (!carriesFiles(event)) return;
+      event.preventDefault(); depth = 0; setDropActive(false);
+      const files = event.dataTransfer?.files;
+      if (files && files.length) void addFilesRef.current(files);
+    };
+    window.addEventListener("dragover", onDragOver);
+    window.addEventListener("dragenter", onDragEnter);
+    window.addEventListener("dragleave", onDragLeave);
+    window.addEventListener("drop", onDrop);
+    return () => {
+      window.removeEventListener("dragover", onDragOver);
+      window.removeEventListener("dragenter", onDragEnter);
+      window.removeEventListener("dragleave", onDragLeave);
+      window.removeEventListener("drop", onDrop);
+    };
+  }, []);
+
   // A skill folder can be added while the app runs: re-read when the menu opens, so the
   // list is what is on disk now and not what was there at launch.
   useEffect(() => {
@@ -3080,6 +3114,8 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     }
     return false;
   }
+  /** The drop handler is installed once on the window, so it reaches the newest addFiles. */
+  const addFilesRef = useRef<(files: FileList | File[]) => Promise<void>>(async () => undefined);
   async function addFiles(files: FileList | File[]): Promise<void> {
     const picked: Attachment[] = [];
     for (const file of Array.from(files).slice(0, 6)) {
@@ -3092,6 +3128,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     }
     if (picked.length) setAttachments((current) => [...current, ...picked].slice(0, 6));
   }
+  addFilesRef.current = addFiles;
   function retryMessage(index: number): void {
     if (requestRef.current) return;
     let userIndex = index;
@@ -5673,6 +5710,7 @@ function renderAutomation() {
       </section>
     </div>}
     {clearAllConfirm && <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setClearAllConfirm(false); }}><section className="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="clear-history-title"><div className="dialog-icon">!</div><h2 id="clear-history-title">{tf("Delete {count} conversations?", { count: String(sessions.length) })}</h2><p>{t("All saved conversations will be removed. You can undo this for 10 seconds.")}</p><div className="dialog-actions"><button type="button" className="btn" autoFocus onClick={() => setClearAllConfirm(false)}>{t("Cancel")}</button><button type="button" className="btn danger" onClick={clearAllSessions}>{tf("Delete {count} conversations", { count: String(sessions.length) })}</button></div></section></div>}
+    {dropActive && <div className="drop-overlay" aria-hidden="true"><div className="drop-card"><strong>{t("Drop to attach")}</strong><span>{t("Up to 6 files, 5 MB each")}</span></div></div>}
     {webOpen && <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setWebOpen(false); }}>
       <section className="confirm-dialog web-dialog" role="dialog" aria-modal="true" aria-labelledby="web-dialog-title">
         <h3 id="web-dialog-title">{t("Read a web page")}</h3>

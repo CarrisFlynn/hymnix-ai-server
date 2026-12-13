@@ -1,6 +1,8 @@
 export type Lang = "en" | "zh";
 
 export const zh: Record<string, string> = {
+  "Up to 6 files, 5 MB each": "最多 6 个文件，每个不超过 5 MB",
+  "Drop to attach": "松开以添加文件",
   "The page is fetched through the same guarded path the agent uses; private and loopback addresses are refused.": "页面走与 Agent 相同的受保护通道抓取；本机与内网地址会被拒绝。",
   "That page could not be read": "这一页读不出来",
   "Paste a page address first": "先粘贴一个网页地址",

@@ -61,6 +61,9 @@ Updates that finish, an automation page shaped like a task list, and one type sy
 
 ### Fixes
 
+- **A file dropped anywhere on the window attaches.** It used to work only exactly over the composer; a drop anywhere else fell through to the window. One clear target appears while dragging, the same six-file / 5 MB limits apply, and a miss no longer risks the app opening the file.
+
+
 - **Settings stays reachable on a narrow window:** the section menu wraps instead of disappearing behind a horizontal scroll, and the language switch keeps its own width instead of stretching across the card.
 - **Dark theme verified at 800px:** all ten pages measured at 800×640 in Aurora cyan with no document overflow and no clipped text.
 
