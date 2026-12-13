@@ -61,6 +61,9 @@ Updates that finish, an automation page shaped like a task list, and one type sy
 
 ### Fixes
 
+- **History ranks instead of filtering.** Every word of the query has to appear, a title match outranks the same word in a reply, phrases beat scattered terms, and each row shows the sentence it matched instead of the first line of the conversation. Chinese queries match per character. Measured: searching 部署 returns the conversation titled 部署脚本笔记 above the one that only mentions it in a reply.
+
+
 - **An icon and its label sit on one line, by rule.** Every control that pairs a glyph with text is a centred flex row with a block-level glyph, one-line labels never wrap, and the pending-approvals badge shows a clock instead of a tick — a check mark next to a count reads as "done", not "waiting". Measured across all ten pages and the approvals drawer: zero controls with a centre offset above 1.5px.
 
 

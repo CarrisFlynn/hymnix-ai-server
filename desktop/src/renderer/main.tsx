@@ -1,3 +1,4 @@
+import { searchSessions as rankSessions } from "../shared/session-search.ts";
 import { formatWebContext } from "../shared/web-context.ts";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -4446,10 +4447,20 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     setToast({ message: t("Session imported") }); window.setTimeout(() => setToast(null), 2400);
   }
   function renderHistory() {
-    const filtered = sessions.filter((item) => {
-      const transcript = savedSessions.find((session) => session.id === item.id)?.messages || [];
-      return `${item.name} ${item.model} ${transcript.map((message) => message.content).join(" ")}`.toLowerCase().includes(historyQuery.trim().toLowerCase());
-    });
+    // Ranked search: every term must appear, a title match comes first, and each row
+    // keeps the sentence it matched so the list explains itself.
+    const searchable = sessions.map((item) => ({
+      id: item.id,
+      name: item.name,
+      updatedAt: item.at,
+      messages: (savedSessions.find((session) => session.id === item.id)?.messages || []).map((message) => ({ role: message.role, content: message.content })),
+    }));
+    const query = historyQuery.trim();
+    const hits = query ? rankSessions(searchable, query) : [];
+    const hitById = new Map(hits.map((hit) => [hit.id, hit]));
+    const filtered = query
+      ? sessions.filter((item) => hitById.has(item.id)).sort((left, right) => (hitById.get(right.id)?.score || 0) - (hitById.get(left.id)?.score || 0))
+      : sessions;
     return <section className="view-page">
       <div className="page-head"><div><label>{t("CONVERSATIONS")}</label><h2>{t("History")}</h2><p>{t("Saved conversations on this machine.")}</p></div><button className="btn danger" onClick={() => setClearAllConfirm(true)} disabled={!sessions.length}>{t("Clear all")}</button></div>
       <div className="history-toolbar"><input type="search" value={historyQuery} onChange={(event) => setHistoryQuery(event.target.value)} placeholder={t("Search conversations...")} aria-label={t("Search conversations")} /><button type="button" className="btn" onClick={() => void importSessionFile()}>{t("Import session")}</button><span className="hint">{filtered.length} {t("conversations")} · ~{formatTokenCount(usageTotals(filtered.map((item) => savedSessions.find((session) => session.id === item.id) || { messages: [] })).tokens)} {t("tokens")}{pricePerMillion > 0 ? " · ~" + formatCost(costOf(usageTotals(filtered.map((item) => savedSessions.find((session) => session.id === item.id) || { messages: [] })).tokens, pricePerMillion)) : ""}</span></div>
@@ -4459,7 +4470,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
         return <div className="list-row conversation-row" key={item.id}
           onContextMenu={(event) => { event.preventDefault(); const record = savedSessions.find((session) => session.id === item.id); if (!record) return; setHistoryMenu({ id: item.id, x: event.clientX, y: event.clientY }); }}>
           <span className="conversation-mark">✦</span>
-          <button className="conversation-open" onClick={() => openSession(item.id)}><strong>{item.name}</strong><small>{snippet}</small><span className="conversation-meta"><span className="model-chip">{item.model || t("No model")}</span><span className="chip" title={t("Estimated tokens")}>~{formatTokenCount(record ? sessionUsage(record.messages).tokens : 0)}</span>
+          <button className="conversation-open" onClick={() => openSession(item.id)}><strong>{item.name}</strong><small>{hitById.get(item.id)?.snippet || snippet}</small><span className="conversation-meta"><span className="model-chip">{item.model || t("No model")}</span><span className="chip" title={t("Estimated tokens")}>~{formatTokenCount(record ? sessionUsage(record.messages).tokens : 0)}</span>
 {pricePerMillion > 0 && record ? <span className="chip" title={t("Estimated cost")}>{formatCost(costOf(sessionUsage(record.messages).tokens, pricePerMillion))}</span> : null}<span>{item.at ? new Date(item.at).toLocaleString(lang === "zh" ? "zh-CN" : "en-US") : ""}</span></span></button>
           <span className="conversation-actions"><button className="icon-action" title={t("Export as Markdown")} aria-label={t("Export as Markdown")} onClick={() => { const row = savedSessions.find((session) => session.id === item.id); if (row) void exportConversation({ name: row.name, model: row.model, createdAt: row.createdAt, updatedAt: row.updatedAt, messages: row.messages }); }}>⤓</button><button className="icon-action" title={t("Save as session file")} aria-label={t("Save as session file")} onClick={() => void exportSessionFile(item.id)}>⇪</button><button className="icon-action" title={item.pinned ? t("Unpin") : t("Pin")} aria-label={item.pinned ? t("Unpin conversation") : t("Pin conversation")} onClick={() => togglePinSession(item.id)}>{item.pinned ? "★" : "☆"}</button><button className="icon-action row-delete" title={t("Delete conversation")} aria-label={t("Delete conversation")} onClick={(event) => { event.stopPropagation(); deleteSession(item.id); }}><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4h10M6.5 4V2.8h3V4M5 4l.6 9.2h4.8L11 4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button></span>
         </div>;
