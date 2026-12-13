@@ -17,6 +17,9 @@ Updates that finish, an automation page shaped like a task list, and one type sy
 
 ### Typography
 
+- **Three type sizes, not one slider:** conversation text (10–22px), code (10–16px) and the terminal (10–20px) are separate preferences, applied on start and clamped so a hand-edited settings file cannot produce unreadable text.
+
+
 - **Every size carries its line height:** 11/14, 12/18, 13/20, 14/22, 16/24, 20/28, 24/32.
 - **Page titles are titles:** 20px at weight 500 on all ten pages, where they were 15px at 600.
 - **Body copy and the composer** are 14px on a 24px line; the sidebar uses 14/20 with 12/18 timestamps.

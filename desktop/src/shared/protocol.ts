@@ -538,9 +538,14 @@ export type WindowApi = {
 };
 
 export type AppSettings = {
+  contentFontSize: number;
+  codeFontSize: number;
+  terminalFontSize: number;
   betaChannel: boolean; runAtStartup: boolean; dpiScaling: boolean; startFullscreen: boolean;
   autoUpdate: boolean; smoothScroll: boolean; gpuAcceleration: boolean; cacheDir: string;
   previewMode: "inapp" | "browser";
+  appearanceMode: "light" | "dark" | "auto";
+  windowBackground: string;
 };
 
 export type GatewayLifecycleState = "idle" | "starting" | "ready" | "failed" | "stopping" | "stopped";

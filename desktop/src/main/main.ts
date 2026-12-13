@@ -45,6 +45,8 @@ type AppSettings = {
   betaChannel: boolean; runAtStartup: boolean; dpiScaling: boolean; startFullscreen: boolean;
   autoUpdate: boolean; smoothScroll: boolean; gpuAcceleration: boolean; cacheDir: string;
   previewMode: "inapp" | "browser";
+  // Per-role type sizes, written by the Appearance rows.
+  contentFontSize: number; codeFontSize: number; terminalFontSize: number;
   // The window is created before the renderer can tell us which theme is active,
   // so the last resolved appearance is stored here and reused as its first paint.
   appearanceMode: "light" | "dark" | "auto"; windowBackground: string;
@@ -52,7 +54,9 @@ type AppSettings = {
 const DEFAULT_SETTINGS: AppSettings = {
   betaChannel: false, runAtStartup: false, dpiScaling: false, startFullscreen: false,
   autoUpdate: true, smoothScroll: true, gpuAcceleration: true, cacheDir: "",
-  previewMode: "inapp", appearanceMode: "auto", windowBackground: ""
+  previewMode: "inapp", appearanceMode: "auto", windowBackground: "",
+  // Per-role type sizes; writeSettings only persists keys declared here.
+  contentFontSize: 14, codeFontSize: 11, terminalFontSize: 13
 };
 function settingsPath(): string { return join(app.getPath("userData"), "orbit-settings.json"); }
 /** Electron resolves the cache folder at runtime; the bundled type union omits it. */

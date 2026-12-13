@@ -5,6 +5,7 @@ import "../styles/index.css";
 import "./styles.css";
 import "./orbit-v2.css";
 import { transcriptFingerprint } from "./lib/fingerprint";
+import { clampFontSize } from "../shared/type-scale.ts";
 import { buildStars, KNOB_INSET, energyFor, fillBackgroundFor, KNOB_RADIUS, KNOB_SIZE, knobLeft, particleCountFor, starTiming, valueColorFor } from "./effort-slider";
 
 /** Pointer x → 0..1 across the travel the knob actually has (one radius in from each end). */
@@ -318,7 +319,10 @@ const SLASH_COMMANDS = [
   { name: "/test", detail: "Run the project's test script (or /test <command>) and show the report", insert: "/test " },
 ];
 
-const DEFAULT_UI_SETTINGS = { betaChannel: false, runAtStartup: false, dpiScaling: false, startFullscreen: false, autoUpdate: true, smoothScroll: true, gpuAcceleration: true, cacheDir: "", previewMode: "inapp" as "inapp" | "browser" };
+const DEFAULT_UI_SETTINGS = { betaChannel: false, runAtStartup: false, dpiScaling: false, startFullscreen: false, autoUpdate: true, smoothScroll: true, gpuAcceleration: true, cacheDir: "", previewMode: "inapp" as "inapp" | "browser",
+  // Per-role type sizes, the way DSH writes them: conversation text, code and the
+  // terminal are three separate decisions, not one global multiplier.
+  contentFontSize: 14, codeFontSize: 11, terminalFontSize: 13 };
 
 /**
  * The three upstream dialects, in the order the settings page lists them. `note`
@@ -1942,6 +1946,14 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
   useEffect(() => { void loadCloud(); void window.hymnix.settings.get().then((value) => setUiSettings({ ...DEFAULT_UI_SETTINGS, ...value })).catch(() => undefined); }, []);
   useEffect(() => { void window.hymnix.github.stars().then((value) => setStars(value?.stars ?? null)).catch(() => undefined); }, []);
   useEffect(() => { document.documentElement.style.scrollBehavior = uiSettings.smoothScroll ? "smooth" : "auto"; }, [uiSettings.smoothScroll]);
+  // Role sizes are clamped where they are applied, so a stale stored value can never
+  // produce unreadable text.
+  useEffect(() => {
+    const root = document.documentElement.style;
+    root.setProperty("--content-font-size", clampFontSize("content", uiSettings.contentFontSize) + "px");
+    root.setProperty("--code-font-size", clampFontSize("code", uiSettings.codeFontSize) + "px");
+    root.setProperty("--terminal-font-size", clampFontSize("terminal", uiSettings.terminalFontSize) + "px");
+  }, [uiSettings.contentFontSize, uiSettings.codeFontSize, uiSettings.terminalFontSize]);
   useEffect(() => {
     if (active !== "Gateway") return;
     void pollTunnel();
@@ -4886,6 +4898,9 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
           <div className="theme-gallery-section"><div className="gallery-heading"><strong>{t("Light themes")}</strong><small>4</small></div><div className="theme-gallery">{themeCards("light")}</div></div><div className="theme-gallery-section"><div className="gallery-heading"><strong>{t("Dark themes")}</strong><small>5</small></div><div className="theme-gallery">{themeCards("dark")}</div></div>
           <div className="setting-row"><label>{t("Density")}<span className="hint">{t("Choose the spacing of rows and controls.")}</span></label><div className="controls segmented"><button className={density === "comfortable" ? "active" : ""} onClick={() => setDensityPreference("comfortable")}>{t("Comfortable")}</button><button className={density === "compact" ? "active" : ""} onClick={() => setDensityPreference("compact")}>{t("Compact")}</button></div></div>
           <div className="setting-row"><label>{t("Text size")}<span className="hint">{t("Scales every label, message and menu.")}</span></label><div className="controls scale-control"><input type="range" min="90" max="150" step="5" value={textScale} onChange={(event) => setTextScalePreference(Number(event.target.value))} aria-label={t("Text size")} /><output>{textScale}%</output></div></div>
+          <div className="setting-row"><label>{t("Conversation text size")}<span className="hint">{t("Applies to replies and the composer.")}</span></label><div className="controls scale-control"><input type="range" min="10" max="22" step="1" value={uiSettings.contentFontSize} onChange={(event) => void setSetting("contentFontSize", Number(event.target.value))} aria-label={t("Conversation text size")} /><output>{uiSettings.contentFontSize}px</output></div></div>
+          <div className="setting-row"><label>{t("Code text size")}<span className="hint">{t("Applies to code blocks and inline code.")}</span></label><div className="controls scale-control"><input type="range" min="10" max="16" step="1" value={uiSettings.codeFontSize} onChange={(event) => void setSetting("codeFontSize", Number(event.target.value))} aria-label={t("Code text size")} /><output>{uiSettings.codeFontSize}px</output></div></div>
+          <div className="setting-row"><label>{t("Terminal text size")}<span className="hint">{t("Applies to the terminal and job output.")}</span></label><div className="controls scale-control"><input type="range" min="10" max="20" step="1" value={uiSettings.terminalFontSize} onChange={(event) => void setSetting("terminalFontSize", Number(event.target.value))} aria-label={t("Terminal text size")} /><output>{uiSettings.terminalFontSize}px</output></div></div>
           <div className="setting-row"><label>{t("Reduce motion")}<span className="hint">{t("Use fades instead of movement.")}</span></label><div className="controls"><button className={"switch" + (reduceMotion ? " on" : "")} aria-label={t("Reduce motion")} aria-pressed={reduceMotion} onClick={() => setMotionPreference(!reduceMotion)}><span /></button></div></div>
           {(theme.startsWith("neon") || theme.startsWith("cyan")) && <div className="setting-row"><label>{t("Soften accent")}<span className="hint">{t("Lower the accent intensity for long sessions.")}</span></label><div className="controls"><button className={"switch" + (softenAccent ? " on" : "")} aria-label={t("Soften accent")} aria-pressed={softenAccent} onClick={() => setSoftenAccent((value) => !value)}><span /></button></div></div>}
         </div><p className={"settings-saved" + (savedFlash ? " flash" : "")} role="status">{savedFlash ? "✓ " + t("Saved") : "✓ " + t("Changes are saved automatically")}</p></>}

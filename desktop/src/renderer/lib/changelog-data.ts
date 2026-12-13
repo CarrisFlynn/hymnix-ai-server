@@ -105,6 +105,14 @@ export const CHANGELOG: ChangelogRelease[] = [
             },
             "zh": "对话正文与输入框 14/24，侧栏 14/20。",
             "en": "Body copy and the composer are 14/24; the sidebar 14/20."
+          },
+          {
+            "label": {
+              "zh": "字号",
+              "en": "sizes"
+            },
+            "zh": "对话、代码、终端三个字号各自可调，启动即生效并夹取越界值。",
+            "en": "Conversation, code and terminal sizes are separate, applied at start and clamped."
           }
         ]
       },

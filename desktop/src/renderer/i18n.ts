@@ -1,6 +1,12 @@
 export type Lang = "en" | "zh";
 
 export const zh: Record<string, string> = {
+  "Applies to the terminal and job output.": "作用于终端与任务输出。",
+  "Terminal text size": "终端文字大小",
+  "Applies to code blocks and inline code.": "作用于代码块与行内代码。",
+  "Code text size": "代码文字大小",
+  "Applies to replies and the composer.": "作用于回复与输入框。",
+  "Conversation text size": "对话文字大小",
   "An update is ready": "有更新等待安装",
   "Resume task": "恢复任务",
   "Pause task": "暂停任务",
