@@ -54,6 +54,9 @@ Updates that finish, an automation page shaped like a task list, and one type sy
 
 ### Fixes
 
+- **The provider probe no longer resolves twice.** The guard checked one address and the request library resolved the host again, so a name could answer publicly for the check and privately for the connection — the audit's open P2. Probe requests now run on a pinned transport: one resolution, every address checked, the socket opened to that exact address while TLS keeps the hostname for SNI and certificate checks, and private / DNS / TLS / timeout failures each say which one happened. requests is out of the probe path; a real HTTPS fetch over the pinned socket returns 200.
+
+
 - **History ranks instead of filtering.** Every word of the query has to appear, a title match outranks the same word in a reply, phrases beat scattered terms, and each row shows the sentence it matched instead of the first line of the conversation. Chinese queries match per character. Measured: searching 部署 returns the conversation titled 部署脚本笔记 above the one that only mentions it in a reply.
 
 

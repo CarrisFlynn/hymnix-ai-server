@@ -587,13 +587,12 @@ def smoke_cloud(provider: str, model: str, prompt: str = "ping", timeout: float 
     blocked = _public_address_guard(str(item.get("base_url") or "") or str(PRESETS.get(str(provider or "").strip().lower(), {}).get("base_url") or ""))
     if blocked:
         return {"ok": False, "skipped": True, "reason": blocked}
-    if requests is None:
-        return {"ok": False, "skipped": True, "reason": "requests 不可用"}
+    session = _PinnedSession()
     started = time.perf_counter()
     try:
         base = _normalize_base_url(item.get("base_url", ""))
         headers = {"Authorization": "Bearer " + str(item["api_key"]), "Content-Type": "application/json"}
-        response = requests.post(base + "/chat/completions", headers=headers, json={"model": str(model or item.get("model") or "").strip(), "messages": [{"role": "user", "content": str(prompt or "ping")[:200]}], "max_tokens": 8, "stream": False}, timeout=timeout)
+        response = session.post(base + "/chat/completions", headers=headers, json={"model": str(model or item.get("model") or "").strip(), "messages": [{"role": "user", "content": str(prompt or "ping")[:200]}], "max_tokens": 8, "stream": False}, timeout=timeout)
         data = _safe_json(response)
         text = ""
         choices = data.get("choices") if isinstance(data, dict) else None
@@ -601,6 +600,150 @@ def smoke_cloud(provider: str, model: str, prompt: str = "ping", timeout: float 
         return {"ok": response.status_code == 200, "latency_ms": round((time.perf_counter() - started) * 1000, 1), "model": model, "summary": text[:120] if text else _http_error_message(response.status_code, data)}
     except Exception as exc:
         return {"ok": False, "latency_ms": round((time.perf_counter() - started) * 1000, 1), "model": model, "summary": _short(exc)}
+
+
+
+# ---------------------------------------------------------------------------
+# Pinned transport for the probe
+#
+# The guard resolves the host once; the request then resolved it again, so a
+# name could answer with a public address for the check and a private one for
+# the connection (the audit's remaining P2). This session pins: the same
+# resolver runs once, every candidate address is checked, and the socket is
+# opened to that exact address while TLS still uses the real hostname for SNI
+# and certificate checks. requests is no longer in the probe path.
+# ---------------------------------------------------------------------------
+class PinnedError(Exception):
+    """Base class for every failure the pinned transport can report."""
+
+
+class PinnedTimeout(PinnedError):
+    pass
+
+
+class PinnedBlocked(PinnedError):
+    pass
+
+
+class PinnedDns(PinnedError):
+    pass
+
+
+class PinnedTls(PinnedError):
+    pass
+
+
+class PinnedConnect(PinnedError):
+    pass
+
+
+class PinnedInvalid(PinnedError):
+    pass
+
+
+class _PinnedResponse:
+    def __init__(self, status: int, headers: Any, body: bytes) -> None:
+        self.status_code = status
+        self.headers = headers
+        self._body = body
+
+    @property
+    def text(self) -> str:
+        try:
+            return self._body.decode("utf-8", "replace")
+        except Exception:
+            return ""
+
+    def json(self) -> Any:
+        return json.loads(self.text or "null")
+
+
+def _pinned_request(url: str, method: str = "GET", headers: Optional[Dict[str, str]] = None,
+                    body: Optional[bytes] = None, timeout: float = 8.0) -> _PinnedResponse:
+    import http.client
+    import ssl
+    import urllib.parse
+    from hxcore import tools as _tools
+
+    parsed = urllib.parse.urlsplit(str(url or ""))
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise PinnedInvalid("invalid_url")
+    host = parsed.hostname
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    path = urllib.parse.urlunsplit(("", "", parsed.path or "/", parsed.query, ""))
+    try:
+        addresses = _tools._resolve_public(host, port)
+    except Exception as exc:
+        code = str(exc)
+        if code == "blocked_address":
+            raise PinnedBlocked("blocked_address")
+        raise PinnedDns("dns_failed")
+
+    last: Exception | None = None
+    for family, address in addresses:
+        conn = None
+        try:
+            if parsed.scheme == "http":
+                conn = http.client.HTTPConnection(host, port, timeout=timeout)
+            else:
+                conn = http.client.HTTPSConnection(host, port, timeout=timeout, context=ssl.create_default_context())
+            # Connect to the validated address, keep the hostname for Host and SNI.
+            conn.connect = lambda f=family, a=address, h=host, p=port: setattr(
+                conn, "sock", _tools._connect_pinned("https" if parsed.scheme == "https" else "http", h, p, f, a, timeout)
+            )
+            conn.connect()
+            request_headers = dict(headers or {})
+            request_headers.setdefault("Host", host if parsed.port is None else host + ":" + str(port))
+            conn.request(method, path, body=body, headers=request_headers)
+            response = conn.getresponse()
+            data = response.read(1024 * 1024)
+            return _PinnedResponse(response.status, response.headers, data)
+        except ssl.SSLError as exc:
+            last = PinnedTls(str(exc))
+        except TimeoutError as exc:
+            last = PinnedTimeout(str(exc))
+        except OSError as exc:
+            last = PinnedConnect(str(exc))
+        except Exception as exc:  # pragma: no cover - unexpected transport failure
+            last = PinnedConnect(str(exc))
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+    if isinstance(last, PinnedError):
+        raise last
+    raise PinnedConnect("fetch_failed")
+
+
+class _PinnedSession:
+    """The two verbs the probe helpers use, on top of the pinned transport."""
+
+    def get(self, url: str, headers: Optional[Dict[str, str]] = None, params: Optional[Dict[str, Any]] = None,
+            timeout: float = 8.0) -> _PinnedResponse:
+        if params:
+            import urllib.parse
+            sep = "&" if "?" in url else "?"
+            url = url + sep + urllib.parse.urlencode(params)
+        return _pinned_request(url, "GET", headers=headers, timeout=timeout)
+
+    def post(self, url: str, headers: Optional[Dict[str, str]] = None, json: Any = None,
+             timeout: float = 8.0) -> _PinnedResponse:
+        request_headers = dict(headers or {})
+        payload = None
+        if json is not None:
+            payload = _json_bytes(json)
+            request_headers.setdefault("Content-Type", "application/json")
+        return _pinned_request(url, "POST", headers=request_headers, body=payload, timeout=timeout)
+
+    def close(self) -> None:
+        return None
+
+
+def _json_bytes(value: Any) -> bytes:
+    import json as _json
+    return _json.dumps(value, ensure_ascii=False).encode("utf-8")
 
 
 def test_connection(
@@ -634,9 +777,6 @@ def test_connection(
     blocked = _public_address_guard(base_url)
     if blocked:
         return False, blocked, 0.0, []
-    if requests is None:
-        return False, "未安装 requests 库，请先执行 pip install requests。", 0.0, []
-
     headers = {
         "Authorization": "Bearer " + key,
         "Content-Type": "application/json",
@@ -650,7 +790,7 @@ def test_connection(
 
     session = None
     try:
-        session = requests.Session()
+        session = _PinnedSession()
         models: List[str] = []
 
         try:
@@ -660,7 +800,7 @@ def test_connection(
                 models_status, model_ids, models_data = _fetch_models(
                     session, base, headers, timeout
                 )
-        except requests.exceptions.RequestException:
+        except PinnedError:
             raise
         if models_status == 200:
             models = model_ids
@@ -713,7 +853,7 @@ def test_connection(
             return False, _http_error_message(chat_status, chat_data), latency, models
         return False, _http_error_message(chat_status, chat_data), latency, models
 
-    except requests.exceptions.Timeout:
+    except PinnedTimeout:
         return (
             False,
             "连接超时（超过 %.0f 秒）：服务器没有响应。请检查网络、代理设置或 Base URL 是否正确。"
@@ -721,27 +861,31 @@ def test_connection(
             elapsed_ms(),
             [],
         )
-    except requests.exceptions.SSLError as exc:
+    except PinnedTls as exc:
         return (
             False,
             "SSL 证书校验失败：%s。请检查代理/证书设置或 Base URL。" % _short(exc),
             elapsed_ms(),
             [],
         )
-    except requests.exceptions.InvalidURL as exc:
+    except PinnedInvalid as exc:
         return (
             False,
             "接口地址格式不正确：%s。请填写完整的 http(s) URL。" % _short(exc),
             elapsed_ms(),
             [],
         )
-    except requests.exceptions.ConnectionError as exc:
+    except PinnedConnect as exc:
         return (
             False,
             "无法连接到服务器：%s。请检查网络、代理或 Base URL 是否正确。" % _short(exc),
             elapsed_ms(),
             [],
         )
+    except PinnedBlocked:
+        return False, "接口地址指向本机或内网地址，已阻止探测；请填写公网的接口地址", elapsed_ms(), []
+    except PinnedDns:
+        return False, "无法解析该接口地址，请检查域名或网络连接", elapsed_ms(), []
     except Exception as exc:  # 兜底：任何异常都返回可读中文消息
         return (
             False,
