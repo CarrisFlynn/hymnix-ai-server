@@ -2359,3 +2359,8 @@ kbd { padding: 2px 5px; border: 1px solid var(--border); border-radius: 4px; bac
 
 /* A quiet dot, not a badge: Settings carries it while an update is waiting. */
 .update-dot { width: 6px; height: 6px; margin-left: auto; flex: 0 0 6px; border-radius: 50%; background: var(--accent-fill); }
+
+/* A two-option switch is a control, not a banner: it keeps its own width inside a
+   setting row instead of stretching across the card. */
+.setting-row .controls.segmented, .setting-row .controls .segmented { flex: 0 0 auto; }
+.setting-row .controls.segmented button, .setting-row .controls .segmented button { flex: 0 0 auto; min-width: 76px; }
