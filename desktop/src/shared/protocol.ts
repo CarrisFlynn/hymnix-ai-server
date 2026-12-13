@@ -837,6 +837,10 @@ export type DesktopApi = {
   providers: ProvidersApi;
   provider: ProviderApi;
   config: ConfigApi;
+  memory: {
+    list: () => Promise<{ workspace: string; notes: { id: string; text: string; at: number }[] }>;
+    clear: () => Promise<{ ok: boolean; removed: number }>;
+  };
   bootstrap: () => Promise<AppBootstrap>;
   log: (message: string) => Promise<boolean>;
   restartGateway: () => Promise<GatewayRestartResult>;

@@ -171,6 +171,30 @@ export const CHANGELOG: ChangelogRelease[] = [
             "en": "A Chinese window no longer shows New chat."
           }
         ]
+      },
+      {
+        "title": {
+          "zh": "记忆",
+          "en": "Memory"
+        },
+        "items": [
+          {
+            "label": {
+              "zh": "工具",
+              "en": "tools"
+            },
+            "zh": "memory.remember / list / forget，按工作区保存偏好，不必每次重说。",
+            "en": "memory.remember / list / forget keep preferences per workspace."
+          },
+          {
+            "label": {
+              "zh": "设置",
+              "en": "settings"
+            },
+            "zh": "设置里可见已记住的内容，可一键清空。",
+            "en": "Settings shows what is remembered and clears it in one action."
+          }
+        ]
       }
     ]
   },

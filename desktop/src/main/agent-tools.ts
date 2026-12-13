@@ -22,6 +22,7 @@ import { checkEdit, checkWrite, clearObservations, observeAbsent, observeVersion
 import { compileLinearRegex, LinearRegexError } from "./regex-linear.ts";
 import { replaceLineBlock } from "./line-match.ts";
 import { clearGrants, grantAccess, grantFor, listGrants } from "./access-grants.ts";
+import { addNote, forget, listNotes } from "./memory-store.ts";
 import { readFile, stat } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { tmpdir } from "node:os";
@@ -406,6 +407,14 @@ export type ScheduleBridge = {
   remove: (id: string) => { ok: boolean };
 };
 let scheduleBridge: ScheduleBridge | null = null;
+/** Where memory notes live and which workspace they belong to; set by main. */
+let memoryFile = "";
+let memoryWorkspace = "";
+export function setMemoryLocation(file: string, workspace: string): void { memoryFile = file; memoryWorkspace = workspace; }
+function needMemory(): { file: string; workspace: string } {
+  if (!memoryFile) throw new Error("memory_unavailable");
+  return { file: memoryFile, workspace: memoryWorkspace || "default" };
+}
 export function setScheduleBridge(bridge: ScheduleBridge | null): void { scheduleBridge = bridge; }
 function needSchedule(): ScheduleBridge {
   if (!scheduleBridge) fail("schedule_unavailable");
@@ -563,6 +572,42 @@ registerTool({
     const { kept, retention } = retainItems(all, LIST_LIMIT);
     const notice = retentionNotice({ what: "entries", retention, hint: "List a sub-folder to see the rest." });
     return { path: relPath(target), entries: kept, truncated: retention.omitted > 0, omitted: retention.omitted, exact: retention.exact, ...(notice ? { notice } : {}) };
+  },
+});
+
+registerTool({
+  name: "memory.list",
+  description: "Read the notes kept about this workspace: preferences, conventions and decisions the user asked you to remember between conversations. Read it before assuming a convention.",
+  schema: { type: "object", properties: {} },
+  danger: false,
+  handler: () => {
+    const { file, workspace } = needMemory();
+    const notes = listNotes(file, workspace);
+    return { workspace, count: notes.length, notes };
+  },
+});
+
+registerTool({
+  name: "memory.remember",
+  description: "Keep one durable note about this workspace — a stated preference, a convention, a decision — so a later conversation does not have to ask again. One fact per note; do not store secrets.",
+  schema: { type: "object", properties: { text: { type: "string", description: "One sentence, at most 500 characters." } }, required: ["text"] },
+  danger: false,
+  handler: (args) => {
+    const { file, workspace } = needMemory();
+    const result = addNote(file, workspace, args.text);
+    if (!result.ok) return { ok: false, error: "empty_note", message: "Memory is for facts; an empty note is not kept." };
+    return { ok: true, workspace, note: result.note };
+  },
+});
+
+registerTool({
+  name: "memory.forget",
+  description: "Remove one memory note by id, or every note for this workspace when no id is given. Use when the user says a remembered preference no longer applies.",
+  schema: { type: "object", properties: { id: { type: "string", description: "Note id from memory.list; omit to clear this workspace." } } },
+  danger: false,
+  handler: (args) => {
+    const { file, workspace } = needMemory();
+    return { ...forget(file, workspace, args.id), workspace };
   },
 });
 

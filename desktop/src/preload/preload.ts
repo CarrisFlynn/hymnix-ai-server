@@ -28,6 +28,7 @@ const api: DesktopApi & { adminHistory: (adminKey: string, query?: AdminHistoryQ
       return () => ipcRenderer.removeListener("update:state", handler);
     },
   },
+  memory: { list: () => ipcRenderer.invoke("memory:list"), clear: () => ipcRenderer.invoke("memory:clear") },
   bootstrap: () => ipcRenderer.invoke("app:bootstrap"),
   log: (message: string) => ipcRenderer.invoke("app:log", message),
   restartGateway: () => ipcRenderer.invoke("gateway:restart"),

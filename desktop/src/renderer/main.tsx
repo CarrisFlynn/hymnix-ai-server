@@ -811,6 +811,7 @@ function App() {
   // control (attachments, slash commands, stop, terminal) keeps working.
   const [composerMode, setComposerMode] = useState<"chat" | "code">("chat");
   const [uiSettings, setUiSettings] = useState(DEFAULT_UI_SETTINGS);
+  const [memoryNotes, setMemoryNotes] = useState<{ id: string; text: string; at: number }[]>([]);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [stars, setStars] = useState<number | null>(null);
   const [source, setSource] = useState<"local" | "cloud">("local");
@@ -2283,6 +2284,11 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
 
   // Reading the catalog when the page is opened keeps it honest: tasks are also
   // created by the agent's schedule tools, which never touches this React state.
+  useEffect(() => {
+    if (active !== "Settings") return;
+    void loadMemorySummary();
+  }, [active]);
+
   useEffect(() => {
     if (active !== "Automation") return;
     let live = true;
@@ -4860,7 +4866,11 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     setClosePromptOpen(false);
     void window.hymnix.window.control("close");
   }
+  async function loadMemorySummary(): Promise<void> {
+    try { const result = await window.hymnix.memory.list(); setMemoryNotes(result.notes || []); } catch { setMemoryNotes([]); }
+  }
   function renderSettings() {
+    const memorySummary = memoryNotes.length ? tf("{count} notes kept about this workspace", { count: String(memoryNotes.length) }) : t("Nothing remembered yet");
     const sections = ["General", "Appearance", "Startup and runtime", "Models and storage", "Sharing and security", "Shortcuts", "About"];
     const sw = (key: keyof typeof DEFAULT_UI_SETTINGS, label: string, hint: string, disabled = false, restart = false) => <div className={disabled ? "setting-row disabled" : "setting-row"} aria-disabled={disabled}>
       <label>{t(label)}{restart && <span className="chip warning">{t("Restart needed")}</span>}<span className="hint">{t(hint)}</span></label>
@@ -4891,6 +4901,9 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
         {settingsSection === "General" && <div className="card">{head("General", "General")}
           <div className="setting-row"><label>{t("Cost per 1M tokens")}<span className="hint">{t("Used only to estimate the cost of a conversation. Leave empty to hide costs.")}</span></label><div className="controls"><input type="number" min={0} step={0.01} value={pricePerMillion || ""} onChange={(event) => setPricePerMillion(Number(event.target.value) || 0)} placeholder={t("Not set")} aria-label={t("Cost per 1M tokens")} /></div></div>
           <div className="setting-row"><label>{t("Language")}<span className="hint">English / 中文</span></label><div className="controls segmented"><button className={lang === "en" ? "active" : ""} onClick={() => changeLang("en")}>English</button><button className={lang === "zh" ? "active" : ""} onClick={() => changeLang("zh")}>中文</button></div></div>
+          <div className="setting-row"><label>{t("Memory")}<span className="hint">{memorySummary}</span></label><div className="controls">
+            <button type="button" className="btn" onClick={() => void window.hymnix.memory.clear().then(() => void loadMemorySummary())}>{t("Clear memory")}</button>
+          </div></div>
           <div className="setting-row"><label>{t("Workspace")}</label><div className="controls"><input value={workspace} onChange={(event) => setWorkspace(event.target.value)} aria-label={t("Workspace name")} /></div></div>
         </div>}
         {settingsSection === "Appearance" && <><div className="card">{head("Appearance", "Appearance")}

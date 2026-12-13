@@ -32,6 +32,8 @@ import {JobCenter} from "./job-center";
 import {AutomationCenter} from "./automation";
 import {setScheduleBridge} from "./agent-tools";
 import { attachUpdater, checkNow, downloadNow, installNow, updaterEnabled } from "./updater";
+import { setMemoryLocation } from "./agent-tools";
+import { listNotes, forget } from "./memory-store";
 import { UpdateMachine, nextCheckDelay } from "../shared/update-machine.ts";
 import { autoUpdater } from "electron-updater";
 import {scanSkills, readSkill} from "./skills";
@@ -125,6 +127,12 @@ const automation = new AutomationCenter(
 
   },
 );
+// Memory notes live beside the settings, keyed by the folder the agent is rooted in,
+// so two projects do not inherit each other's preferences.
+const memoryPath = () => join(app.getPath("userData"), "memory.json");
+const memoryWorkspaceKey = () => String(selectedFilesRoot || app.getPath("userData") || "default");
+setMemoryLocation(memoryPath(), memoryWorkspaceKey());
+
 // Updates: check on a timer, offer before downloading, install on request.
 const updateMachine = new UpdateMachine(app.getVersion(), updaterEnabled(), (state) => {
   const target = mainWindow;
@@ -387,10 +395,11 @@ function parseFileLimit(raw: unknown, fallback: number, max: number, name: strin
 function fileEntry(real: string, root: string): {name:string;rel:string;isDir:boolean;size:number;mtime:number;ext:string} { const info=statSync(real); const name=basename(real); return {name,rel:relative(root,real).replaceAll(sep,"/"),isDir:info.isDirectory(),size:info.isFile()?info.size:0,mtime:info.mtimeMs,ext:info.isFile()?extname(name):""}; }
 function readUtf8Bounded(path: string): string { let bytes: Buffer; try { bytes=readFileSync(path); } catch { throw filesError("not_found","File does not exist"); } if (bytes.length>fileLimits.readBytes) throw filesError("too_large","File exceeds read limit"); try { return new TextDecoder("utf-8",{fatal:true}).decode(bytes); } catch { throw filesError("binary_file","File is not valid UTF-8"); } }
 function registerFilesIpc(): void {
-  ipcMain.handle("files:choose-root", async (event) => { assertSender(event); const result=await dialog.showOpenDialog(mainWindow ?? BrowserWindow.getFocusedWindow()!,{properties:["openDirectory","createDirectory"]}); if(result.canceled||!result.filePaths[0]) return {selected:Boolean(selectedFilesRoot),path:selectedFilesRoot}; try { const root=realpathSync(result.filePaths[0]); if(!statSync(root).isDirectory()) throw new Error(); selectedFilesRoot=root; publishWorkspaceToGateway(); publishWorkspaceToTools(); return {selected:true,path:root}; } catch { throw filesError("invalid_root","Selected root is not a directory"); } });
+  ipcMain.handle("files:choose-root", async (event) => { assertSender(event); const result=await dialog.showOpenDialog(mainWindow ?? BrowserWindow.getFocusedWindow()!,{properties:["openDirectory","createDirectory"]}); if(result.canceled||!result.filePaths[0]) return {selected:Boolean(selectedFilesRoot),path:selectedFilesRoot}; try { const root=realpathSync(result.filePaths[0]); if(!statSync(root).isDirectory()) throw new Error(); selectedFilesRoot=root; publishWorkspaceToGateway(); publishWorkspaceToTools(); setMemoryLocation(memoryPath(), memoryWorkspaceKey()); return {selected:true,path:root}; } catch { throw filesError("invalid_root","Selected root is not a directory"); } });
   // effective is the root the tools actually use: with nothing chosen that is the
   // process cwd, and the prompt has to name the real one, not an empty selection.
-  ipcMain.handle("files:current", (event) => { assertSender(event); return {selected:Boolean(selectedFilesRoot),path:selectedFilesRoot,effective:workspaceCwd(undefined)}; }); ipcMain.handle("workspace:instructions", (event) => { assertSender(event); return readProjectInstructions(selectedFilesRoot || process.cwd()); });
+  ipcMain.handle("files:current", (event) => { setMemoryLocation(memoryPath(), memoryWorkspaceKey());
+     assertSender(event); return {selected:Boolean(selectedFilesRoot),path:selectedFilesRoot,effective:workspaceCwd(undefined)}; }); ipcMain.handle("workspace:instructions", (event) => { assertSender(event); return readProjectInstructions(selectedFilesRoot || process.cwd()); });
   // Choosing where downloads are cached must not silently repoint the workspace,
   // which is also the file browser root and the terminal cwd.
   ipcMain.handle("files:choose-cache-dir", async (event) => {
@@ -1677,7 +1686,9 @@ function registerSettingsIpc(): void {
   });
 ipcMain.handle("app:log", async (event, message: unknown) => { assertSender(event); bootLog("renderer: " + String(message).slice(0, 400)); return true; });
   ipcMain.handle("app:bootstrap", (event) => { assertSender(event); return gateway.bootstrap(); });
-ipcMain.handle("settings:get", async (event) => { assertSender(event); return readSettings(); });
+ipcMain.handle("memory:list", (event) => { assertSender(event); return { workspace: memoryWorkspaceKey(), notes: listNotes(memoryPath(), memoryWorkspaceKey()) }; });
+  ipcMain.handle("memory:clear", (event) => { assertSender(event); const result = forget(memoryPath(), memoryWorkspaceKey()); setMemoryLocation(memoryPath(), memoryWorkspaceKey()); return result; });
+  ipcMain.handle("settings:get", async (event) => { assertSender(event); return readSettings(); });
   ipcMain.handle("settings:set", async (event, raw: unknown) => { assertSender(event); return writeSettings(raw && typeof raw === "object" ? raw as Record<string, unknown> : {}); });
   ipcMain.handle("preview:open", async (event, raw: unknown) => {
     assertSender(event);

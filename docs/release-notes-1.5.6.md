@@ -30,6 +30,12 @@ Updates that finish, an automation page shaped like a task list, and one type sy
 - **Filter switches are one size:** 12px in a 28px row, matching the navigation tabs they sit beside.
 - **A switch in a setting row stays a control:** the language selector no longer stretches across the card.
 
+### Memory
+
+- **The agent keeps notes about a workspace.** `memory.remember` stores one fact, `memory.list` reads it back and `memory.forget` removes one or all — so "this project uses pnpm" is stated once instead of every conversation.
+- **Notes live outside the workspace**, in the app's data folder, keyed by the folder the agent is rooted in; two projects never see each other's notes. A note is capped at 500 characters and 200 per workspace, and a corrupt file reads as empty rather than breaking the tools.
+- **Settings shows what is remembered** and clears it in one action.
+
 ### Fixes
 
 - Provider connection tests refuse loopback, link-local and LAN targets before any request, and say whether the address is private or simply unresolvable.

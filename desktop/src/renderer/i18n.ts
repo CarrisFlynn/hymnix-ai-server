@@ -1,6 +1,10 @@
 export type Lang = "en" | "zh";
 
 export const zh: Record<string, string> = {
+  "Nothing remembered yet": "还没有记住任何内容",
+  "{count} notes kept about this workspace": "这个工作区已记住 {count} 条",
+  "Clear memory": "清空记忆",
+  "Memory": "记忆",
   "Applies to the terminal and job output.": "作用于终端与任务输出。",
   "Terminal text size": "终端文字大小",
   "Applies to code blocks and inline code.": "作用于代码块与行内代码。",
