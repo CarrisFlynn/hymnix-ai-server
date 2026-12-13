@@ -595,7 +595,10 @@ kbd { padding: 2px 5px; border: 1px solid var(--border); border-radius: 4px; bac
   .view-heading { align-items: flex-start; }
   .view-heading h2 { font-size: calc(19px * var(--text-scale, 1)); }
   .settings-layout { grid-template-columns: 1fr; }
-  .settings-nav { position: static; flex-direction: row; overflow: auto; }
+  /* All seven sections stay reachable: wrap instead of a horizontal scroll that
+     hides half the menu behind an invisible overflow. */
+  .settings-nav { position: static; flex-direction: row; flex-wrap: wrap; overflow: visible; }
+  .setting-row .controls.segmented, .setting-row .controls .segmented { width: auto; max-width: 100%; align-self: flex-start; }
   .settings-nav button { flex: 0 0 auto; }
   .setting-row { align-items: flex-start; flex-direction: column; gap: 7px; }
   .setting-row > label { min-width: 0; }
