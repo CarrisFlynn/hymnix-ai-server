@@ -2103,6 +2103,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
       // pending gateway call would have produced, without pretending it is real.
       seedPlan: (todos: unknown) => updatePlan(applyTodos(planRef.current || createPlan(currentSessionId), todos)),
       seedApprovals: (rows: ApprovalRecord[]) => setApprovals(rows),
+      seedUpdate: (state: unknown) => applyUpdateStateRef.current(state),
       seedAsk: (questions: unknown) => { const normalized = normalizeQuestions(questions); if (normalized.length) { setAskPicked({}); setAskCustom({}); setAskOpen(normalized); } },
       closeAsk: () => finishAsk(true),
       // Probe hook: pretend a host is connected, without touching the network.
@@ -3559,7 +3560,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
       ? estimateTokens(lastAssistant.content) / Math.max(0.4, (Date.now() - transport.current.startedAt) / 1000)
       : null;
     const totalTokens = estimateTokens(messages.map((item) => item.content).join(" "));
-    const activeProvider = providers.find((item) => item.id === activeProviderId);
+  const activeProvider = providers.find((item) => item.id === activeProviderId);
     const effortIndex = Math.max(0, EFFORT_LEVELS.findIndex((level) => level.key === effort));
     const effortLevel = EFFORT_LEVELS[effortIndex];
     const maxSupported = source === "cloud" ? activeProvider?.max_effort === true : false;
@@ -4773,6 +4774,9 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     }
     setUpdateState({ status: "current", title: t("You're up to date!"), detail: tf("Current version: {version}", { version: current }), url: "" });
   }
+  // The event stream and the seed hook both arrive here; without this assignment the
+  // card only ever updated from the button's own return value.
+  applyUpdateStateRef.current = applyUpdateState;
   async function downloadUpdate(): Promise<void> {
     setUpdateState({ status: "downloading", title: tf("Downloading {percent}%…", { percent: "0" }), detail: t("The update is downloading in the background. You can continue using the app."), url: "" });
     try { applyUpdateState(await window.hymnix.updates.download()); }
@@ -5308,6 +5312,8 @@ function renderAutomation() {
     return renderChat();
   }
 
+  // A dot on Settings is the smallest honest notice that something waits to install.
+  const updateReady = updateState.status === "available" || updateState.status === "downloading" || updateState.status === "ready";
   const terminalView = active === "Terminal";
   const chatView = active === "Chat";
   const activeProvider = providers.find((item) => item.id === activeProviderId);
@@ -5514,6 +5520,7 @@ function renderAutomation() {
         </div>
         <button type="button" className={active === "Settings" ? "side-row active" : "side-row"} onClick={() => setActive("Settings")} aria-current={active === "Settings" ? "page" : undefined} title={t("Settings")}>
           <Icon name="Settings" /><span className="side-row-label">{t("Settings")}</span>
+          {updateReady && <span className="update-dot" aria-label={t("An update is ready")} />}
         </button>
         <button type="button" className="side-account" onClick={() => setActive("Settings")} title={t("Connection") + " · " + t(state)}>
           <span className="avatar">{mode === "remote" ? "R" : "L"}</span>

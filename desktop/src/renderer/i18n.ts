@@ -1,6 +1,7 @@
 export type Lang = "en" | "zh";
 
 export const zh: Record<string, string> = {
+  "An update is ready": "有更新等待安装",
   "Resume task": "恢复任务",
   "Pause task": "暂停任务",
   "Portable builds do not install over themselves. Download the installer to move to a new version.": "便携版不支持覆盖安装，请下载安装包升级。",

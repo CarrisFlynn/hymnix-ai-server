@@ -2356,3 +2356,6 @@ kbd { padding: 2px 5px; border: 1px solid var(--border); border-radius: 4px; bac
 .automation-meta { display: inline; }
 .automation-meta + .automation-meta::before { content: " · "; color: var(--faint); }
 .automation-relative { color: var(--faint); }
+
+/* A quiet dot, not a badge: Settings carries it while an update is waiting. */
+.update-dot { width: 6px; height: 6px; margin-left: auto; flex: 0 0 6px; border-radius: 50%; background: var(--accent-fill); }
