@@ -598,7 +598,7 @@ function App() {
   const [qrOpen, setQrOpen] = useState(false);
   const [savedHosts, setSavedHosts] = useState<SavedHost[]>(readSavedHosts);
   const [shareTest, setShareTest] = useState<{ state: "idle" | "testing" | "ok" | "fail"; message: string; category?: string }>({ state: "idle", message: "" });
-  const [updateState, setUpdateState] = useState<{ status: "idle" | "checking" | "current" | "available" | "downloading" | "ready" | "installing" | "error" | "unsupported"; detail: string; url: string }>({ status: "idle", detail: "", url: "" });
+  const [updateState, setUpdateState] = useState<{ status: "idle" | "checking" | "current" | "available" | "downloading" | "ready" | "installing" | "error" | "unsupported"; title: string; detail: string; url: string }>({ status: "idle", title: "", detail: "", url: "" });
   // ---- Codex-style shell state -------------------------------------------
   /** What the user picked before connecting to a host, so it can be restored. */
   const surfaceBeforeRemoteRef = useRef<"ai" | "orbit" | null>(null);
@@ -4721,43 +4721,49 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
   // they cannot update at all instead of offering a dead end.
   const applyUpdateStateRef = useRef<(state: unknown) => void>(() => undefined);
   async function checkUpdates(): Promise<void> {
-    setUpdateState({ status: "checking", detail: t("Checking..."), url: "" });
+    setUpdateState({ status: "checking", title: t("Checking for updates…"), detail: "", url: "" });
     try {
       const result = await window.hymnix.updates.check();
       applyUpdateState(result);
     } catch (reason) {
-      setUpdateState({ status: "error", detail: reason instanceof Error ? reason.message : String(reason), url: "" });
+      setUpdateState({ status: "error", title: t("Could not check for updates"), detail: reason instanceof Error ? reason.message : String(reason), url: "" });
     }
   }
+  // Copy and flow follow DSH's updater: a plain statement of where the update stands,
+  // the version in the sentence, and a failure that says which step broke and why.
   function applyUpdateState(raw: unknown): void {
     const state = (raw || {}) as { phase?: string; current?: string; version?: string; percent?: number; failedOperation?: string; error?: string; upToDate?: boolean };
     const version = state.version || "";
+    const current = state.current || __APP_VERSION__;
     if (state.phase === "disabled") {
-      setUpdateState({ status: "unsupported", detail: t("This portable build cannot update itself. Download the installer to move to a new version."), url: "" });
+      setUpdateState({ status: "unsupported", title: t("This build cannot update itself"), detail: t("Portable builds do not install over themselves. Download the installer to move to a new version."), url: "" });
       return;
     }
-    if (state.phase === "checking") { setUpdateState({ status: "checking", detail: t("Checking..."), url: "" }); return; }
-    if (state.phase === "available") { setUpdateState({ status: "available", detail: tf("Version {version} is available.", { version }), url: "" }); return; }
-    if (state.phase === "downloading") { setUpdateState({ status: "downloading", detail: tf("Downloading… {percent}%", { percent: String(state.percent ?? 0) }), url: "" }); return; }
-    if (state.phase === "ready") { setUpdateState({ status: "ready", detail: tf("Version {version} is downloaded. Restart to install it.", { version }), url: "" }); return; }
-    if (state.phase === "installing") { setUpdateState({ status: "installing", detail: t("Restarting to install…"), url: "" }); return; }
+    if (state.phase === "checking") { setUpdateState({ status: "checking", title: t("Checking for updates…"), detail: "", url: "" }); return; }
+    if (state.phase === "available") { setUpdateState({ status: "available", title: tf("New version available: {version}", { version }), detail: tf("Current version: {version}", { version: current }), url: "" }); return; }
+    if (state.phase === "downloading") { setUpdateState({ status: "downloading", title: tf("Downloading {percent}%…", { percent: String(state.percent ?? 0) }), detail: t("The update is downloading in the background. You can continue using the app."), url: "" }); return; }
+    if (state.phase === "ready") { setUpdateState({ status: "ready", title: tf("Version {version} is ready to install", { version }), detail: t("The app will close during the update and reopen automatically when it is complete."), url: "" }); return; }
+    if (state.phase === "installing") { setUpdateState({ status: "installing", title: t("Preparing to restart…"), detail: "", url: "" }); return; }
     if (state.phase === "error") {
-      const where = state.failedOperation === "download" ? t("The download failed.") : state.failedOperation === "install" ? t("The install failed.") : t("Could not check for updates.");
-      setUpdateState({ status: "error", detail: where + (state.error ? " " + state.error : ""), url: "" });
+      const network = /network|ENOTFOUND|ECONN|ETIMEDOUT|EAI_AGAIN|fetch failed|socket hang up/i.test(state.error || "");
+      const title = state.failedOperation === "download" ? t("Could not download the update")
+        : state.failedOperation === "install" ? t("Could not install the update")
+          : t("Could not check for updates");
+      const detail = network ? t("Check your connection and try again.") : (state.error || t("Try again later."));
+      setUpdateState({ status: "error", title, detail, url: "" });
       return;
     }
-    setUpdateState({ status: "current", detail: tf("You are on the latest version ({version}).", { version: state.current || __APP_VERSION__ }), url: "" });
+    setUpdateState({ status: "current", title: t("You're up to date!"), detail: tf("Current version: {version}", { version: current }), url: "" });
   }
-  applyUpdateStateRef.current = applyUpdateState;
   async function downloadUpdate(): Promise<void> {
-    setUpdateState({ status: "downloading", detail: tf("Downloading… {percent}%", { percent: "0" }), url: "" });
+    setUpdateState({ status: "downloading", title: tf("Downloading {percent}%…", { percent: "0" }), detail: t("The update is downloading in the background. You can continue using the app."), url: "" });
     try { applyUpdateState(await window.hymnix.updates.download()); }
-    catch (reason) { setUpdateState({ status: "error", detail: reason instanceof Error ? reason.message : String(reason), url: "" }); }
+    catch (reason) { setUpdateState({ status: "error", title: t("Could not download the update"), detail: reason instanceof Error ? reason.message : String(reason), url: "" }); }
   }
   async function installUpdate(): Promise<void> {
-    setUpdateState({ status: "installing", detail: t("Restarting to install…"), url: "" });
+    setUpdateState({ status: "installing", title: t("Preparing to restart…"), detail: "", url: "" });
     try { applyUpdateState(await window.hymnix.updates.install()); }
-    catch (reason) { setUpdateState({ status: "error", detail: reason instanceof Error ? reason.message : String(reason), url: "" }); }
+    catch (reason) { setUpdateState({ status: "error", title: t("Could not check for updates"), detail: reason instanceof Error ? reason.message : String(reason), url: "" }); }
   }
   async function guestConnect(): Promise<boolean> {
     setNetBusy(true); setNetError("");
@@ -4886,10 +4892,12 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
             <span className="panel-note">{t("A combination can only belong to one command; the editor refuses a duplicate.")}</span>
           </div>
         </div>}
-        {settingsSection === "About" && <div className="card">{head("About", "About")}<div className="about-brand"><img src={brandIcon} alt="" /><span><strong>Hymnix Orbit</strong><small>{__APP_VERSION__} · Hymnix Studio</small></span></div><div className="setting-row"><label>{t("Updates")}<span className="hint">{updateState.detail || tf("Installed version {version}", { version: __APP_VERSION__ })}</span></label><div className="controls">
+        {settingsSection === "About" && <div className="card">{head("About", "About")}<div className="about-brand"><img src={brandIcon} alt="" /><span><strong>Hymnix Orbit</strong><small>{__APP_VERSION__} · Hymnix Studio</small></span></div><div className="setting-row"><label>{t("Updates")}<span className="hint">{updateState.title || tf("Installed version {version}", { version: __APP_VERSION__ })}</span>{updateState.detail ? <span className="hint">{updateState.detail}</span> : null}</label><div className="controls">
               <button className="btn" onClick={() => void checkUpdates()} disabled={updateState.status === "checking" || updateState.status === "downloading" || updateState.status === "installing"}>{t(updateState.status === "checking" ? "Checking..." : "Check for updates")}</button>
               {updateState.status === "available" && <button className="btn primary" onClick={() => void downloadUpdate()}>{t("Download update")}</button>}
+              {updateState.status === "downloading" && <button className="btn" disabled>{tf("Downloading {percent}%…", { percent: "…" })}</button>}
               {updateState.status === "ready" && <button className="btn primary" onClick={() => void installUpdate()}>{t("Restart and install")}</button>}
+              {updateState.status === "error" && <button className="btn" onClick={() => void (updateState.title.includes("check") ? checkUpdates() : updateState.title.includes("download") ? downloadUpdate() : checkUpdates())}>{t("Retry update")}</button>}
               <button className="btn ghost" onClick={() => void window.hymnix.system.openExternal("https://github.com/CarrisFlynn/hymnix-ai-server/releases")}>{t("View releases")}</button>
             </div></div><div className="setting-row"><label>{t("Help")}</label><div className="controls"><button className="btn" onClick={() => setActive("Support")}>{t("Sponsor")}</button><button className="btn ghost" onClick={() => setActive("Changelog")}>{t("Changelog")}</button></div></div></div>}
       </div></div>

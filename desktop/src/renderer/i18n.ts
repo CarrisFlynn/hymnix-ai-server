@@ -1,6 +1,23 @@
 export type Lang = "en" | "zh";
 
 export const zh: Record<string, string> = {
+  "Portable builds do not install over themselves. Download the installer to move to a new version.": "便携版不支持覆盖安装，请下载安装包升级。",
+  "This build cannot update itself": "此版本无法自我更新",
+  "Retry update": "重试更新",
+  "Try again later.": "请稍后再试。",
+  "Check your connection and try again.": "请检查网络连接后重试。",
+  "Could not install the update": "无法安装更新",
+  "Could not download the update": "无法下载更新",
+  "Could not check for updates": "无法检查更新",
+  "Preparing to restart…": "正在准备重启…",
+  "The app will close during the update and reopen automatically when it is complete.": "更新时应用会关闭，完成后自动重新打开。",
+  "Version {version} is ready to install": "版本 {version} 已就绪",
+  "The update is downloading in the background. You can continue using the app.": "更新正在后台下载，你可以继续使用。",
+  "Downloading {percent}%…": "正在下载 {percent}%…",
+  "You're up to date!": "已是最新版本",
+  "Current version: {version}": "当前版本：{version}",
+  "New version available: {version}": "新版本可用：{version}",
+  "Checking for updates…": "正在检查更新…",
   "AUTOMATION": "自动化",
   "Ungrouped": "未分组",
   "This task changed elsewhere. Review the latest values with your edits, or discard your changes.": "任务已在其他位置更新。可保留修改并复核最新值，或放弃更改。",

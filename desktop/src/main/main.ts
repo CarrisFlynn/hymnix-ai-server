@@ -1653,26 +1653,9 @@ function registerSettingsIpc(): void {
   ipcMain.handle("update:install", (event) => { assertSender(event); return installNow(updateMachine, autoUpdater as never); });
   ipcMain.handle("update:check", async (event) => {
     assertSender(event);
-    try {
-      const response = await fetch("https://api.github.com/repos/CarrisFlynn/hymnix-ai-server/releases/latest", {
-        headers: { Accept: "application/vnd.github+json", "User-Agent": "Hymnix-Orbit" },
-        signal: AbortSignal.timeout(10000),
-      });
-      if (!response.ok) return { ok: false, error: "GitHub returned HTTP " + response.status };
-      const data = await response.json() as { tag_name?: string; html_url?: string; name?: string };
-      const latest = String(data.tag_name || data.name || "").replace(/^v/i, "").trim();
-      const current = app.getVersion();
-      const parse = (value: string): number[] => value.split(/[^0-9]+/).filter(Boolean).slice(0, 3).map((part) => Number(part) || 0);
-      const left = parse(latest), right = parse(current);
-      let newer = false;
-      for (let index = 0; index < Math.max(left.length, right.length); index += 1) {
-        const a = left[index] ?? 0, b = right[index] ?? 0;
-        if (a !== b) { newer = a > b; break; }
-      }
-      return { ok: true, current, version: latest, url: typeof data.html_url === "string" ? data.html_url : "", newer };
-    } catch (error) {
-      return { ok: false, error: error instanceof Error ? error.message : String(error) };
-    }
+    // One updater for the whole app: the button, the timer and the shipped feed all
+    // go through the same state machine, so the card can never disagree with reality.
+    return checkNow(updateMachine, autoUpdater as never);
   });
   ipcMain.handle("gateway:restart", async (event) => {
     assertSender(event);
