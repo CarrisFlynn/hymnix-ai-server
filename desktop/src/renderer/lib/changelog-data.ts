@@ -169,6 +169,14 @@ export const CHANGELOG: ChangelogRelease[] = [
             },
             "zh": "中文界面不再出现 New chat。",
             "en": "A Chinese window no longer shows New chat."
+          },
+          {
+            "label": {
+              "zh": "窄屏",
+              "en": "narrow"
+            },
+            "zh": "1024px 以下是 56px 图标栏，不再有横向溢出；空状态插画不再被裁。",
+            "en": "Below 1024px the sidebar is a 56px rail with no overflow; the empty-state illustration is no longer cropped."
           }
         ]
       },

@@ -49,6 +49,10 @@ Updates that finish, an automation page shaped like a task list, and one type sy
 
 ### Fixes
 
+- **Narrow windows get a real icon rail.** Below 1024px the sidebar hid its labels but kept its 280px column, leaving icons floating in empty space with a scrollbar; it is now a 56px rail, and the brand line and workspace list that overflowed at negative x are hidden instead of laid out outside it.
+- **The automation empty state stops cropping its illustration,** which was drawn at 110px inside a slot sized for a 56px bitmap.
+
+
 - Provider connection tests refuse loopback, link-local and LAN targets before any request, and say whether the address is private or simply unresolvable.
 
 

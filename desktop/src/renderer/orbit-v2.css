@@ -1378,8 +1378,13 @@ kbd { padding: 2px 5px; border: 1px solid var(--border); border-radius: 4px; bac
   .sb-hardware { display: none; }
 }
 @media (max-width: 1024px) {
+  /* The shell lays the sidebar out from --sidebar-width; the legacy --side-width
+     hid the labels without narrowing the column, which left a 268px rail of icons. */
   .app { --side-width: 56px; }
-  .app .side { padding: 6px; }
+  .shell { --sidebar-width: 56px; }
+  /* A rail is 56px wide: anything wider than that belongs hidden, not scrolled. */
+  .app .side { padding: 6px; overflow-x: hidden; }
+  .app .side-nav, .app .side-foot { min-width: 0; }
   .app .side-new-label, .app .side-new kbd, .app .side-row-label,
   .app .ws-btn, .app .ws-icon, .app .side-sessions, .app .side-group-label,
   .app .side-usage, .app .side-all { display: none; }
@@ -2364,3 +2369,23 @@ kbd { padding: 2px 5px; border: 1px solid var(--border); border-radius: 4px; bac
    setting row instead of stretching across the card. */
 .setting-row .controls.segmented, .setting-row .controls .segmented { flex: 0 0 auto; }
 .setting-row .controls.segmented button, .setting-row .controls .segmented button { flex: 0 0 auto; min-width: 76px; }
+
+/* The empty-state slot was sized for a 56px bitmap; the illustration is an inline
+   SVG and must not be cropped by it. */
+.empty-orbit:has(svg) { width: 64px; height: 64px; }
+.empty-orbit svg { width: 64px; height: 64px; }
+
+/* Narrow windows get an icon rail. This has to sit after the later .app layers that
+   set --side-width for wide screens, otherwise the labels disappear but the column
+   stays 280px wide — a rail of icons floating in empty space. */
+@media (max-width: 1024px) {
+  .app { --side-width: 56px; }
+  /* The rail's own padding and the 40px controls have to fit inside 56px, and any
+     child that still asks for more is clipped rather than turned into a scrollbar. */
+  .app .side { padding: 8px 8px; overflow-x: clip; align-items: center; }
+  .app .side-new, .app .side-row, .app .side-account, .app .side-session { width: 40px; margin-inline: auto; }
+  /* The brand line and the workspace list are wider than the rail; they were left
+     visible and laid out at negative x, which is what produced the overflow. */
+  .app .side-brand-name, .app .ws-head, .app .ws-item, .app .side-workspace { display: none; }
+  .app .side-brand-wrap { width: 40px; justify-content: center; }
+}
