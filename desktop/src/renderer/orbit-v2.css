@@ -1559,7 +1559,7 @@ kbd { padding: 2px 5px; border: 1px solid var(--border); border-radius: 4px; bac
 .side-new { height: 38px; margin: 0 3px 6px; border-radius: 12px; border-width: 1px; font-size: calc(14px * var(--text-scale, 1)); font-weight: 500; }
 .side-new svg { width: 16px; height: 16px; flex: 0 0 16px; }
 .side-nav { gap: 0; padding: 0; }
-.side-row { height: 36px; gap: 10px; padding: 0 10px; border-radius: 8px; font-size: calc(14px * var(--text-scale, 1)); font-weight: 450; }
+.side-row { height: 36px; gap: 10px; padding: 0 10px; border-radius: 8px; font-size: var(--fs-body); line-height: var(--lh-13); font-weight: 450; }
 .side-row svg { width: 18px; height: 18px; flex: 0 0 18px; stroke-width: 1.5; }
 .side-row.active { font-weight: 500; }
 .side-row.active::before { content: ""; position: absolute; }
@@ -1571,8 +1571,8 @@ kbd { padding: 2px 5px; border: 1px solid var(--border); border-radius: 4px; bac
 .ws-icon { width: 26px; height: 26px; flex: 0 0 26px; border-radius: 6px; }
 .ws-item { height: 34px; padding: 0 10px; border-radius: 8px; font-size: calc(14px * var(--text-scale, 1)); }
 .side-sessions { gap: 0; padding: 2px 0 6px; }
-.side-session { height: 36px; padding: 0 10px; border-radius: 8px; font-size: calc(14px * var(--text-scale, 1)); font-weight: 450; }
-.side-session-time { font-size: calc(11px * var(--text-scale, 1)); color: var(--faint); }
+.side-session { height: 36px; padding: 0 10px; border-radius: 8px; font-size: var(--fs-body); line-height: var(--lh-13); font-weight: 450; }
+.side-session-time { font-size: var(--fs-caption); line-height: var(--lh-12); color: var(--faint); }
 .side-group-label { font-size: calc(11px * var(--text-scale, 1)); }
 
 .side-usage { padding: 8px 10px; border-radius: 10px; background: var(--surface); }
@@ -1584,10 +1584,11 @@ kbd { padding: 2px 5px; border: 1px solid var(--border); border-radius: 4px; bac
 .chat-tabs button.active { font-weight: 600; }
 .canvas { padding: 24px 32px 18px; }
 .canvas article.bubble { width: min(800px, 100%); padding: 8px 0; }
-.bubble-body p { font-size: var(--content-font-size); line-height: 1.7; }
+/* Body copy matches DSH's markdown base: 14px on a 24px line. */
+.bubble-body p { font-size: var(--content-font-size); line-height: var(--lh-16); }
 .bubble.user .bubble-card { padding: 9px 13px; border-radius: 12px; }
 .composer { width: min(800px, calc(100% - 48px)); padding: 12px 12px 8px; border-radius: 16px; }
-.composer textarea { min-height: 54px; padding: 6px 6px 4px; font-size: var(--content-font-size); line-height: 1.65; }
+.composer textarea { min-height: 54px; padding: 6px 6px 4px; font-size: var(--content-font-size); line-height: var(--lh-16); }
 .cb-chip { height: 28px; border-radius: 8px; font-size: calc(12.5px * var(--text-scale, 1)); }
 .composer-send { width: 32px; height: 32px; flex: 0 0 32px; border-radius: 50%; }
 .composer-meta { font-size: calc(11.5px * var(--text-scale, 1)); }
