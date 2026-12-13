@@ -1,103 +1,59 @@
 # Changelog
 
-
-
-
-
-
 ## 1.5.6
-
-Updates that finish, an automation page shaped like a task list, and one type system.
 
 ### Updates
 
-- **The app checks by itself.** Every ten minutes, with ±20% jitter, backing off to an hour after a failure — and it never downloads without asking.
-- **Check → Download → Restart and install.** The card shows the percentage, names the step that failed, and offers the restart only once the file is on disk. Checking goes through the same state machine the timer uses, so the card cannot disagree with the updater, and every push from the main process reaches it.
-- **A portable build says so** instead of offering a button that goes nowhere. Settings carries a small dot while an update waits.
+- The app checks for a new version by itself every ten minutes, and never downloads without asking.
+- The update card shows the download percentage and offers the restart once the file is on disk. A failure says whether checking, downloading or installing failed.
+- Portable builds say they cannot update themselves instead of offering a button that goes nowhere. Settings shows a dot while an update is waiting.
 
 ### Automation
 
-- **A task list, not a wall of cards.** Filters for Enabled, Paused, Ended and All, search across title, instruction and conversation, and one action to clear ended tasks.
-- **Two ways to create one:** ask the agent in a fresh conversation, or write it yourself.
-- **Rules and Records** in one editor, with the destination, the workspace folder, and a revision check: savings sends the version you started from, and a task changed elsewhere keeps your draft so you can review or discard it.
-- **Rows carry what matters** — status only when not active, the frequency, and the next run with a relative hint — while Run now, Pause and Resume live in the task itself.
+- The page is a task list: Enabled, Paused, Ended and All, search across the title, the instruction and the conversation, and one action to clear ended tasks.
+- Create a task in a conversation with the agent, or write it yourself.
+- The editor has Rules and Records tabs, a destination, a workspace folder, and a revision check — a task changed elsewhere keeps your draft so you can review or discard it.
+- Each row shows the status when the task is not running, the schedule and the next run; Run now, Pause and Resume live in the task.
 
-### Typography
+### Appearance
 
-- **Three type sizes, not one slider:** conversation text (10–22px), code (10–16px) and the terminal (10–20px) are separate preferences, applied on start and clamped so a hand-edited settings file cannot produce unreadable text.
-
-
-- **Every size carries its line height:** 11/14, 12/18, 13/20, 14/22, 16/24, 20/28, 24/32.
-- **Page titles are titles:** 20px at weight 500 on all ten pages, where they were 15px at 600.
-- **Body copy and the composer** are 14px on a 24px line; the sidebar uses 14/20 with 12/18 timestamps.
-
-### Consistency
-
-- **The changelog joins the shared shell** — it was the last page with its own heading size, its own border and its own header block.
-- **Filter switches are one size:** 12px in a 28px row, matching the navigation tabs they sit beside.
-- **A switch in a setting row stays a control:** the language selector no longer stretches across the card.
+- Conversation text (10–22px), code (10–16px) and the terminal (10–20px) are separate preferences.
+- Every size carries its own line height; page titles are 20px, body copy is 14/24 and the sidebar 14/20.
+- Filter switches share one size, and a switch inside a setting row keeps its own width.
 
 ### Memory
 
-- **The agent keeps notes about a workspace.** `memory.remember` stores one fact, `memory.list` reads it back and `memory.forget` removes one or all — so "this project uses pnpm" is stated once instead of every conversation.
-- **Notes live outside the workspace**, in the app's data folder, keyed by the folder the agent is rooted in; two projects never see each other's notes. A note is capped at 500 characters and 200 per workspace, and a corrupt file reads as empty rather than breaking the tools.
-- **Settings shows what is remembered** and clears it in one action.
+- `memory.remember`, `memory.list` and `memory.forget` keep durable notes about a workspace, so a preference you state once is not repeated in every conversation.
+- Notes live in the app's data folder, keyed by workspace: two projects never see each other's. Settings shows what is remembered and clears it in one action.
 
 ### Hooks
 
-- **A project can run its own command around tool calls.** Four events — `tool.before`, `tool.after`, `session.start`, `session.end` — are configured in one JSON file; each hook gets the event, the tool, the workspace and a JSON payload on stdin, and a timeout.
-- **`onFailure: "block"` on `tool.before` stops the call** and tells the model which hook refused it; a hook that hangs is killed with its whole process tree instead of stalling the agent.
-- **Hooks are off until you turn them on**, and Settings shows how many are configured and opens the file.
+- `tool.before`, `tool.after`, `session.start` and `session.end` can run your own command, configured in one JSON file.
+- `onFailure: "block"` on `tool.before` stops the call and names the hook that refused it; a hook that hangs is stopped instead of stalling the agent.
+- Hooks are off until you turn them on.
 
-### Conversation files
+### Conversations
 
-- **A conversation can move between machines.** "Save as session file" writes one `.hymnix.json` — name, model and messages — and History has one "Import session" button that opens it as a new conversation, ready to continue.
-- **The file is checked, not trusted:** a foreign file, a newer version, an empty conversation or one with unknown roles is refused with a reason; 5000 messages and 8 MB are the limits.
+- "Save as session file" writes one `.hymnix.json`; "Import session" opens it on another machine as a new conversation.
+- The file is checked: a foreign file, a newer version or an empty conversation is refused with a reason.
+- History search ranks results: every word must appear, a title match comes first, and each row shows the sentence it matched. Chinese matches per character.
 
-### Reading a page into a message
+### Reading a page
 
-- **One button turns a URL into context.** Composer's page button fetches the address through the same guarded `web.fetch` the agent uses (HTML becomes readable text, private and loopback addresses refused) and quotes it into the message with its source and title.
-- **Long pages are cut at a sentence** and say how much was kept; an empty page says so instead of quoting nothing.
+- One button in the composer fetches an address through the same guarded path the agent uses and quotes the text into your message with its source and title.
+- Long pages are cut at a sentence and say how much was kept.
 
-### Fixes
+### Fixed
 
-- **The provider probe no longer resolves twice.** The guard checked one address and the request library resolved the host again, so a name could answer publicly for the check and privately for the connection — the audit's open P2. Probe requests now run on a pinned transport: one resolution, every address checked, the socket opened to that exact address while TLS keeps the hostname for SNI and certificate checks, and private / DNS / TLS / timeout failures each say which one happened. requests is out of the probe path; a real HTTPS fetch over the pinned socket returns 200.
+- The connection test for a cloud provider can no longer be pointed at a local or private address, and says whether the address is private or simply unresolvable.
+- An attached image is labelled as a file name the model cannot see, instead of implying it was read.
+- A file dropped anywhere on the window attaches; a drop that misses the composer no longer risks the app opening the file.
+- Settings stays usable on a narrow window: the section menu wraps, and the language switch keeps its own width.
+- Below 1024px the sidebar is a 56px icon rail instead of a 280px column of icons.
+- The monitor no longer shows the connection type where the version belongs.
+- A new conversation is no longer called "New chat" in a Chinese window.
+- Changelog tags are localised, and "Reset to default" appears only where there is something to reset.
 
-
-- **History ranks instead of filtering.** Every word of the query has to appear, a title match outranks the same word in a reply, phrases beat scattered terms, and each row shows the sentence it matched instead of the first line of the conversation. Chinese queries match per character. Measured: searching 部署 returns the conversation titled 部署脚本笔记 above the one that only mentions it in a reply.
-
-
-- **An icon and its label sit on one line, by rule.** Every control that pairs a glyph with text is a centred flex row with a block-level glyph, one-line labels never wrap, and the pending-approvals badge shows a clock instead of a tick — a check mark next to a count reads as "done", not "waiting". Measured across all ten pages and the approvals drawer: zero controls with a centre offset above 1.5px.
-
-
-- **An image's data is validated before it becomes one.** A malformed base64 payload used to pass the prefix check and would have been sent as a part the provider rejects; it is now refused by name, and the reported image count equals the parts actually built. (Audit P2.)
-
-
-- **An attached image says what it is.** The chat transport carries text, so an image reaches the model as a name, not as pixels; the chip now says 仅文件名 / name only and the message tells the model an image exists but cannot be viewed, instead of leaving it to guess. A content-part builder (OpenAI `image_url`, Anthropic base64 blocks) is in place and tested for the round that wires the transport.
-
-
-- **A file dropped anywhere on the window attaches.** It used to work only exactly over the composer; a drop anywhere else fell through to the window. One clear target appears while dragging, the same six-file / 5 MB limits apply, and a miss no longer risks the app opening the file.
-
-
-- **Settings stays reachable on a narrow window:** the section menu wraps instead of disappearing behind a horizontal scroll, and the language switch keeps its own width instead of stretching across the card.
-- **Dark theme verified at 800px:** all ten pages measured at 800×640 in Aurora cyan with no document overflow and no clipped text.
-
-
-- **Narrow windows get a real icon rail.** Below 1024px the sidebar hid its labels but kept its 280px column, leaving icons floating in empty space with a scrollbar; it is now a 56px rail, and the brand line and workspace list that overflowed at negative x are hidden instead of laid out outside it.
-- **The automation empty state stops cropping its illustration,** which was drawn at 110px inside a slot sized for a 56px bitmap.
-
-
-- Provider connection tests refuse loopback, link-local and LAN targets before any request, and say whether the address is private or simply unresolvable. The audit's P2 observation is closed.
-
-
-- Monitor no longer calls the connection type a version.
-- A new session is not called "New chat" in a Chinese window.
-- Changelog tags read in Chinese (自动检查, 筛选, 编辑器) instead of identifiers like "auto check".
-- Reset to default appears only on sections that hold settings.
-
-### Verification
-
-- All ten pages report a 52px header with no overflow at 1280 wide, and every page heading computes 20px/28px/500. The gate passes: 655 JavaScript tests, 38 Python tests, 63 tools, 56 fast probes, 7 behaviour probes.
 ## 1.5.5
 
 Four security fixes. Every one of them was found by attacking the running app, and every one now has a test that fails if it comes back.
@@ -227,7 +183,7 @@ A release in two halves: automation your agent can create and you can audit, and
 
 ## 1.5.2
 
-A patch release. It fixes the regressions 1.5.1 shipped, the backlog the audits kept marking untouched, and one sharing check that was shown but not enforced. No new features.
+A patch release. It fixes the regressions 1.5.1 shipped, the backlog that had been left untouched, and one sharing check that was shown but not enforced. No new features.
 
 ### Fixed
 

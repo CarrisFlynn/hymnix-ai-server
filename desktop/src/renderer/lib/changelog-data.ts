@@ -36,27 +36,19 @@ export const CHANGELOG: ChangelogRelease[] = [
         "items": [
           {
             "label": {
-              "zh": "自动检查",
-              "en": "auto check"
+              "zh": "自检",
+              "en": "check"
             },
-            "zh": "每 10 分钟自检，±20% 抖动，失败退避到 1 小时；不擅自下载。",
-            "en": "Checks every ten minutes with jitter and backoff; never downloads on its own."
+            "zh": "每十分钟自己检查，未经询问不下载；卡片显示百分比，失败说明是哪一步。",
+            "en": "Checks every ten minutes, never downloads unasked, and names the step that failed."
           },
           {
             "label": {
-              "zh": "下载",
-              "en": "download"
+              "zh": "安装",
+              "en": "install"
             },
-            "zh": "检查 → 下载（带百分比）→ 重启安装，失败说明是哪一步。",
-            "en": "Check → download with progress → restart to install."
-          },
-          {
-            "label": {
-              "zh": "便携版",
-              "en": "portable"
-            },
-            "zh": "便携版明说无法自我更新。",
-            "en": "A portable build says it cannot update."
+            "zh": "文件落盘后才提供重启安装；便携版明说无法自我更新，设置上有更新小圆点。",
+            "en": "Restart is offered once the file is on disk; portable builds say they cannot update."
           }
         ]
       },
@@ -68,115 +60,43 @@ export const CHANGELOG: ChangelogRelease[] = [
         "items": [
           {
             "label": {
-              "zh": "筛选",
-              "en": "filters"
+              "zh": "列表",
+              "en": "list"
             },
-            "zh": "已启用/已暂停/已结束/全部 + 搜索；已结束可一键清除。",
-            "en": "Enabled/Paused/Ended/All with search; ended tasks clear in one action."
+            "zh": "四个状态筛选、搜索、一键清除已结束；行内只显示状态、计划与下次运行。",
+            "en": "Four filters, search, one action to clear ended tasks; rows show status, schedule and next run."
           },
           {
             "label": {
               "zh": "编辑器",
               "en": "editor"
             },
-            "zh": "规则与记录双标签、工作区目录、版本冲突时草稿保留。",
-            "en": "Rules and Records tabs, workspace folder, drafts kept on conflict."
+            "zh": "规则与记录双标签、投递目标、工作区目录；任务被别处改动时保留草稿。",
+            "en": "Rules and Records tabs, destination, workspace folder; a change elsewhere keeps your draft."
           }
         ]
       },
       {
         "title": {
-          "zh": "字体与行距",
-          "en": "Typography"
+          "zh": "外观",
+          "en": "Appearance"
         },
         "items": [
-          {
-            "label": {
-              "zh": "刻度",
-              "en": "scale"
-            },
-            "zh": "每个字号带自己的行高：11/14 到 24/32；页面标题统一 20px、字重 500。",
-            "en": "Each size carries its own line height, 11/14 through 24/32; page titles are 20px at weight 500."
-          },
-          {
-            "label": {
-              "zh": "正文",
-              "en": "body"
-            },
-            "zh": "对话正文与输入框 14/24，侧栏 14/20。",
-            "en": "Body copy and the composer are 14/24; the sidebar 14/20."
-          },
           {
             "label": {
               "zh": "字号",
               "en": "sizes"
             },
-            "zh": "对话、代码、终端三个字号各自可调，启动即生效并夹取越界值。",
-            "en": "Conversation, code and terminal sizes are separate, applied at start and clamped."
-          }
-        ]
-      },
-      {
-        "title": {
-          "zh": "一致性",
-          "en": "Consistency"
-        },
-        "items": [
-          {
-            "label": {
-              "zh": "页壳",
-              "en": "shell"
-            },
-            "zh": "更新日志并回共享页头；筛选开关统一 12px、28px。",
-            "en": "The changelog joins the shared page header; filter switches are 12px in a 28px row."
+            "zh": "对话、代码、终端三个字号分开调，每个字号带自己的行高。",
+            "en": "Conversation, code and terminal sizes are separate; every size carries its own line height."
           },
           {
             "label": {
-              "zh": "设置",
-              "en": "settings"
+              "zh": "一致性",
+              "en": "consistency"
             },
-            "zh": "语言开关不再拉满卡片。",
-            "en": "The language switch no longer stretches across the card."
-          }
-        ]
-      },
-      {
-        "title": {
-          "zh": "修复",
-          "en": "Fixes"
-        },
-        "items": [
-          {
-            "label": {
-              "zh": "监控",
-              "en": "monitor"
-            },
-            "zh": "版本号不再显示连接方式。",
-            "en": "The version row no longer shows the connection kind."
-          },
-          {
-            "label": {
-              "zh": "更新",
-              "en": "updates"
-            },
-            "zh": "检查走同一个状态机，进度与失败能到达界面；设置上有更新小圆点。",
-            "en": "Checks go through one state machine, progress and failures reach the UI, and Settings carries a dot."
-          },
-          {
-            "label": {
-              "zh": "会话名",
-              "en": "session name"
-            },
-            "zh": "中文界面不再出现 New chat。",
-            "en": "A Chinese window no longer shows New chat."
-          },
-          {
-            "label": {
-              "zh": "窄屏",
-              "en": "narrow"
-            },
-            "zh": "1024px 以下是 56px 图标栏，不再有横向溢出；空状态插画不再被裁。",
-            "en": "Below 1024px the sidebar is a 56px rail with no overflow; the empty-state illustration is no longer cropped."
+            "zh": "页面标题 20px、正文 14/24、筛选开关统一尺寸。",
+            "en": "Page titles 20px, body 14/24, one size for filter switches."
           }
         ]
       },
@@ -191,16 +111,8 @@ export const CHANGELOG: ChangelogRelease[] = [
               "zh": "工具",
               "en": "tools"
             },
-            "zh": "memory.remember / list / forget，按工作区保存偏好，不必每次重说。",
-            "en": "memory.remember / list / forget keep preferences per workspace."
-          },
-          {
-            "label": {
-              "zh": "设置",
-              "en": "settings"
-            },
-            "zh": "设置里可见已记住的内容，可一键清空。",
-            "en": "Settings shows what is remembered and clears it in one action."
+            "zh": "memory.remember / list / forget 按工作区保存偏好，设置里可见可清。",
+            "en": "memory.remember / list / forget keep preferences per workspace; Settings shows and clears them."
           }
         ]
       },
@@ -215,46 +127,38 @@ export const CHANGELOG: ChangelogRelease[] = [
               "zh": "事件",
               "en": "events"
             },
-            "zh": "tool.before / tool.after / session.start / session.end，一个 JSON 文件配置。",
-            "en": "tool.before, tool.after, session.start, session.end from one JSON file."
-          },
-          {
-            "label": {
-              "zh": "阻断",
-              "en": "block"
-            },
-            "zh": "tool.before 可设 block；挂住的钩子连进程树一起杀掉。",
-            "en": "tool.before can block; a hung hook is killed with its tree."
+            "zh": "tool.before / after、session.start / end 可挂自己的命令；可设阻断，挂住会被停止。",
+            "en": "Your own command around tool and session events; blocking is opt-in and a hung hook is stopped."
           }
         ]
       },
       {
         "title": {
-          "zh": "会话文件",
-          "en": "Conversation files"
+          "zh": "会话",
+          "en": "Conversations"
         },
         "items": [
           {
             "label": {
-              "zh": "导出",
-              "en": "export"
+              "zh": "文件",
+              "en": "files"
             },
-            "zh": "保存为 .hymnix.json，标题、模型与消息一并带走。",
-            "en": "Save as .hymnix.json with name, model and messages."
+            "zh": "导出为 .hymnix.json，可在另一台机器导入继续；文件会校验。",
+            "en": "Export as .hymnix.json and import on another machine; the file is validated."
           },
           {
             "label": {
-              "zh": "导入",
-              "en": "import"
+              "zh": "搜索",
+              "en": "search"
             },
-            "zh": "历史页一键导入，作为新对话继续；格式与版本都校验。",
-            "en": "Import from History as a new conversation; format and version checked."
+            "zh": "历史页按相关度排序：每词必现、标题优先、显示命中句，中文按字。",
+            "en": "History ranks results: every word present, titles first, the matched sentence shown."
           }
         ]
       },
       {
         "title": {
-          "zh": "读取网页",
+          "zh": "读网页",
           "en": "Reading a page"
         },
         "items": [
@@ -263,16 +167,40 @@ export const CHANGELOG: ChangelogRelease[] = [
               "zh": "入口",
               "en": "entry"
             },
-            "zh": "输入框一键读页，走受保护的 web.fetch，带来源与标题引用进消息。",
-            "en": "One composer button reads a page through guarded web.fetch and quotes it with its source."
+            "zh": "输入框一键抓取地址，带来源与标题引用进消息；长页按句子截断。",
+            "en": "One composer button quotes a page with its source; long pages are cut at a sentence."
+          }
+        ]
+      },
+      {
+        "title": {
+          "zh": "修复",
+          "en": "Fixed"
+        },
+        "items": [
+          {
+            "label": {
+              "zh": "安全",
+              "en": "security"
+            },
+            "zh": "云端连通性测试不再能指向本机或内网地址。",
+            "en": "The cloud connection test can no longer be pointed at a local or private address."
           },
           {
             "label": {
-              "zh": "截断",
-              "en": "limits"
+              "zh": "界面",
+              "en": "ui"
             },
-            "zh": "长页按句子截断并注明保留字数。",
-            "en": "Long pages are cut at a sentence and say how much was kept."
+            "zh": "图标与文字同一行；窄窗设置菜单换行；1024px 以下为 56px 图标栏。",
+            "en": "Icon and label share one line; the settings menu wraps; below 1024px the sidebar is a 56px rail."
+          },
+          {
+            "label": {
+              "zh": "细节",
+              "en": "details"
+            },
+            "zh": "监控页版本行、中文会话名、更新日志标签、恢复默认的出现位置。",
+            "en": "The monitor version row, Chinese session names, changelog tags, and where Reset appears."
           }
         ]
       }
@@ -796,8 +724,8 @@ export const CHANGELOG: ChangelogRelease[] = [
     "version": "1.4.1–1.4.3",
     "date": "2026-11-27",
     "headline": {
-      "zh": "审计回归与代理能力补齐",
-      "en": "审计回归与代理能力补齐"
+      "zh": "回归修复与代理能力补齐",
+      "en": "Regression fixes and proxy support"
     },
     "sections": [
       {
@@ -931,8 +859,8 @@ export const CHANGELOG: ChangelogRelease[] = [
     "version": "1.4.0",
     "date": "2026-11-26",
     "headline": {
-      "zh": "全面审计修复与自动化",
-      "en": "全面审计修复与自动化"
+      "zh": "全面修复与自动化",
+      "en": "A broad fix pass, and automation"
     },
     "sections": [
       {
@@ -1138,8 +1066,8 @@ export const CHANGELOG: ChangelogRelease[] = [
     "version": "1.3.3",
     "date": "2026-11-24",
     "headline": {
-      "zh": "安全审计修复与代理能力",
-      "en": "安全审计修复与代理能力"
+      "zh": "安全修复与代理能力",
+      "en": "Security fixes and proxy support"
     },
     "sections": [
       {
