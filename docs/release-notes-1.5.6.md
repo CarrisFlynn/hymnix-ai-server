@@ -1,21 +1,42 @@
 ## Hymnix Orbit 1.5.6
 
-Updates that can actually finish, and an Automation page that behaves like a task list.
+Updates that finish, an automation page shaped like a task list, and one type system.
 
 ### Updates
 
 - **The app checks by itself.** Every ten minutes, with ±20% jitter, backing off to an hour after a failure — and it never downloads without asking.
-- **Check → Download → Restart and install.** The card shows the download percentage, names the step that failed, and offers the restart only once the file is on disk.
-- **A portable build says so.** It reports that it cannot replace itself instead of offering a button that goes nowhere.
-- **Signature-checked releases.** The installer is fetched from the published release and verified against the app's publisher before anything runs.
+- **Check → Download → Restart and install.** The card shows the percentage, names the step that failed, and offers the restart only once the file is on disk. Checking goes through the same state machine the timer uses, so the card cannot disagree with the updater, and every push from the main process reaches it.
+- **A portable build says so** instead of offering a button that goes nowhere. Settings carries a small dot while an update waits.
 
 ### Automation
 
-- **A task list, not a wall of cards.** Filters for Enabled, Paused, Ended and All, plus search across the title, the instruction and the linked conversation; ended tasks can be cleared in one action after a confirmation.
-- **Two ways to create one.** Ask the agent in a fresh conversation, which is still the main path, or write it yourself in the editor.
-- **An editor with Rules and Records.** Timing, destination and workspace folder on one tab; every delivery with its status and detail on the other.
-- **Your draft survives a conflict.** Saving sends the revision you started from. If the task changed meanwhile, the draft is kept and you choose: review your edits against the newer values, or discard them.
+- **A task list, not a wall of cards.** Filters for Enabled, Paused, Ended and All, search across title, instruction and conversation, and one action to clear ended tasks.
+- **Two ways to create one:** ask the agent in a fresh conversation, or write it yourself.
+- **Rules and Records** in one editor, with the destination, the workspace folder, and a revision check: savings sends the version you started from, and a task changed elsewhere keeps your draft so you can review or discard it.
+- **Rows carry what matters** — status only when not active, the frequency, and the next run with a relative hint — while Run now, Pause and Resume live in the task itself.
+
+### Typography
+
+- **Every size carries its line height:** 11/14, 12/18, 13/20, 14/22, 16/24, 20/28, 24/32.
+- **Page titles are titles:** 20px at weight 500 on all ten pages, where they were 15px at 600.
+- **Body copy and the composer** are 14px on a 24px line; the sidebar uses 14/20 with 12/18 timestamps.
+
+### Consistency
+
+- **The changelog joins the shared shell** — it was the last page with its own heading size, its own border and its own header block.
+- **Filter switches are one size:** 12px in a 28px row, matching the navigation tabs they sit beside.
+- **A switch in a setting row stays a control:** the language selector no longer stretches across the card.
+
+### Fixes
+
+- Provider connection tests refuse loopback, link-local and LAN targets before any request, and say whether the address is private or simply unresolvable.
+
+
+- Monitor no longer calls the connection type a version.
+- A new session is not called "New chat" in a Chinese window.
+- Changelog tags read in Chinese (自动检查, 筛选, 编辑器) instead of identifiers like "auto check".
+- Reset to default appears only on sections that hold settings.
 
 ### Verification
 
-- The update state machine is covered by seven tests (portable, check/download/install, named failures, progress clamping, jitter and backoff). Counts live in `docs/facts.json`.
+- All ten pages report a 52px header with no overflow at 1280 wide, and every page heading computes 20px/28px/500. The gate passes: 655 JavaScript tests, 38 Python tests, 63 tools, 56 fast probes, 7 behaviour probes.

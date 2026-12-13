@@ -4854,7 +4854,10 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
       <label>{t(label)}{restart && <span className="chip warning">{t("Restart needed")}</span>}<span className="hint">{t(hint)}</span></label>
       <div className="controls"><button type="button" className={"switch" + (uiSettings[key] ? " on" : "")} aria-pressed={!!uiSettings[key]} aria-label={t(label)} disabled={disabled} onClick={() => void setSetting(key, !uiSettings[key])}><span /></button></div>
     </div>;
-    const head = (title: string, section: string) => <div className="card-head"><h3 className="card-title">{t(title)}</h3><button type="button" className="btn ghost reset-button" onClick={() => void resetSection(section)}>{t("Reset to default")}</button></div>;
+    // Only sections that actually hold settings offer a reset; About and Shortcuts have
+    // nothing to restore, so they get a plain heading.
+    const resettable = new Set(["General", "Appearance", "Startup and runtime", "Models and storage", "Sharing and security"]);
+    const head = (title: string, section: string) => <div className="card-head"><h3 className="card-title">{t(title)}</h3>{resettable.has(section) ? <button type="button" className="btn ghost reset-button" onClick={() => void resetSection(section)}>{t("Reset to default")}</button> : null}</div>;
     // Clicking a card switches to that preset straight away. There is no separate
     // light/dark/auto switch and no hover preview: the card itself is the choice,
     // and only the theme that is actually active can be ticked.

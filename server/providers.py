@@ -31,6 +31,40 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, Union
 
+def _public_address_guard(base_url: str) -> Optional[str]:
+    """Return a Chinese reason when the target host is not public, else None.
+
+    A provider base URL is typed by an administrator, but the probe still must not be
+    usable as a stunnel into loopback or LAN: it reuses the resolver web.fetch uses, so
+    "any address this hostname maps to is private" is refused before a request. A bare
+    host name is accepted (https is assumed), a non-HTTP scheme is not.
+    """
+    raw = str(base_url or "").strip()
+    if not raw:
+        return "接口地址无效，请填写以 http(s):// 开头的完整地址"
+    if "://" in raw and not raw.lower().startswith(("http://", "https://")):
+        return "接口地址无效，请填写以 http(s):// 开头的完整地址"
+    target = raw if "://" in raw else "https://" + raw
+    try:
+        from hxcore import tools as _tools
+        from urllib.parse import urlsplit
+        parsed = urlsplit(target)
+        if not parsed.hostname:
+            return "接口地址无效，请填写以 http(s):// 开头的完整地址"
+        port = parsed.port or (443 if parsed.scheme == "https" else 80)
+        _tools._resolve_public(parsed.hostname, port)
+        return None
+    except Exception as exc:
+        # A private answer and an unresolvable name are different problems; the
+        # administrator should not be told to "use a public address" when the real
+        # problem is a typo or being offline.
+        if str(exc) == "blocked_address":
+            return "接口地址指向本机或内网地址，已阻止探测；请填写公网的接口地址"
+        if str(exc) == "dns_failed":
+            return "无法解析该接口地址，请检查域名或网络连接"
+        return "接口地址无效，请填写以 http(s):// 开头的完整地址"
+
+
 try:  # requests 是可选运行依赖，缺失时 test_connection 返回中文提示而不是崩溃
     import requests
 except Exception:  # pragma: no cover - 环境缺库时
@@ -550,6 +584,9 @@ def smoke_cloud(provider: str, model: str, prompt: str = "ping", timeout: float 
     item = (load_config().get("providers") or {}).get(str(provider or "").strip().lower())
     if not isinstance(item, dict) or _is_placeholder_key(str(item.get("api_key") or "")):
         return {"ok": False, "skipped": True, "reason": "未配置真实 API Key"}
+    blocked = _public_address_guard(str(item.get("base_url") or "") or str(PRESETS.get(str(provider or "").strip().lower(), {}).get("base_url") or ""))
+    if blocked:
+        return {"ok": False, "skipped": True, "reason": blocked}
     if requests is None:
         return {"ok": False, "skipped": True, "reason": "requests 不可用"}
     started = time.perf_counter()
@@ -594,6 +631,9 @@ def test_connection(
         return False, "API Key 未配置或仍是占位符，请先在设置中填写真实密钥；未发起网络请求。", 0.0, []
 
     model_name = str(model or "").strip()
+    blocked = _public_address_guard(base_url)
+    if blocked:
+        return False, blocked, 0.0, []
     if requests is None:
         return False, "未安装 requests 库，请先执行 pip install requests。", 0.0, []
 

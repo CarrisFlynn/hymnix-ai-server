@@ -20,14 +20,70 @@ export type ChangelogRelease = {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
-    "version": "1.5.7",
+    "version": "1.5.6",
     "date": "2026-12-13",
     "latest": true,
     "headline": {
-      "zh": "一套字号体系，页面用同一种方式搭出来",
-      "en": "One type system, and pages built the same way"
+      "zh": "能装完的更新、像任务列表的自动化页，以及一套字号体系",
+      "en": "Updates that finish, an automation page shaped like a task list, and one type system"
     },
     "sections": [
+      {
+        "title": {
+          "zh": "更新",
+          "en": "Updates"
+        },
+        "items": [
+          {
+            "label": {
+              "zh": "自动检查",
+              "en": "auto check"
+            },
+            "zh": "每 10 分钟自检，±20% 抖动，失败退避到 1 小时；不擅自下载。",
+            "en": "Checks every ten minutes with jitter and backoff; never downloads on its own."
+          },
+          {
+            "label": {
+              "zh": "下载",
+              "en": "download"
+            },
+            "zh": "检查 → 下载（带百分比）→ 重启安装，失败说明是哪一步。",
+            "en": "Check → download with progress → restart to install."
+          },
+          {
+            "label": {
+              "zh": "便携版",
+              "en": "portable"
+            },
+            "zh": "便携版明说无法自我更新。",
+            "en": "A portable build says it cannot update."
+          }
+        ]
+      },
+      {
+        "title": {
+          "zh": "自动化",
+          "en": "Automation"
+        },
+        "items": [
+          {
+            "label": {
+              "zh": "筛选",
+              "en": "filters"
+            },
+            "zh": "已启用/已暂停/已结束/全部 + 搜索；已结束可一键清除。",
+            "en": "Enabled/Paused/Ended/All with search; ended tasks clear in one action."
+          },
+          {
+            "label": {
+              "zh": "编辑器",
+              "en": "editor"
+            },
+            "zh": "规则与记录双标签、工作区目录、版本冲突时草稿保留。",
+            "en": "Rules and Records tabs, workspace folder, drafts kept on conflict."
+          }
+        ]
+      },
       {
         "title": {
           "zh": "字体与行距",
@@ -105,73 +161,6 @@ export const CHANGELOG: ChangelogRelease[] = [
             },
             "zh": "中文界面不再出现 New chat。",
             "en": "A Chinese window no longer shows New chat."
-          }
-        ]
-      }
-    ]
-  },
-  {
-    "version": "1.5.6",
-    "date": "2026-12-03",
-    "latest": false,
-    "headline": {
-      "zh": "能装完的更新，像任务列表的自动化页",
-      "en": "Updates that finish, and an automation page that reads like a task list"
-    },
-    "sections": [
-      {
-        "title": {
-          "zh": "更新",
-          "en": "Updates"
-        },
-        "items": [
-          {
-            "label": {
-              "zh": "自动检查",
-              "en": "auto check"
-            },
-            "zh": "每 10 分钟自检，±20% 抖动，失败退避到 1 小时；不擅自下载。",
-            "en": "Checks every ten minutes with jitter and backoff; never downloads on its own."
-          },
-          {
-            "label": {
-              "zh": "下载",
-              "en": "download"
-            },
-            "zh": "检查 → 下载（带百分比）→ 重启安装，失败说明是哪一步。",
-            "en": "Check → download with progress → restart to install."
-          },
-          {
-            "label": {
-              "zh": "便携版",
-              "en": "portable"
-            },
-            "zh": "便携版明说无法自我更新。",
-            "en": "A portable build says it cannot update."
-          }
-        ]
-      },
-      {
-        "title": {
-          "zh": "自动化",
-          "en": "Automation"
-        },
-        "items": [
-          {
-            "label": {
-              "zh": "筛选",
-              "en": "filters"
-            },
-            "zh": "已启用/已暂停/已结束/全部 + 搜索；已结束可一键清除。",
-            "en": "Enabled/Paused/Ended/All with search; ended tasks clear in one action."
-          },
-          {
-            "label": {
-              "zh": "编辑器",
-              "en": "editor"
-            },
-            "zh": "规则与记录双标签、工作区目录、版本冲突时草稿保留。",
-            "en": "Rules and Records tabs, workspace folder, drafts kept on conflict."
           }
         ]
       }
