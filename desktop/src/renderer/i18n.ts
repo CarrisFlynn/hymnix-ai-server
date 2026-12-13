@@ -1,6 +1,8 @@
 export type Lang = "en" | "zh";
 
 export const zh: Record<string, string> = {
+  "Resume task": "恢复任务",
+  "Pause task": "暂停任务",
   "Portable builds do not install over themselves. Download the installer to move to a new version.": "便携版不支持覆盖安装，请下载安装包升级。",
   "This build cannot update itself": "此版本无法自我更新",
   "Retry update": "重试更新",

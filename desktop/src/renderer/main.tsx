@@ -2268,6 +2268,15 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     if (draft.startsWith("/") && !draft.includes("\n")) void loadSkillsForSlash();
   }, [draft.startsWith("/")]);
 
+  // Reading the catalog when the page is opened keeps it honest: tasks are also
+  // created by the agent's schedule tools, which never touches this React state.
+  useEffect(() => {
+    if (active !== "Automation") return;
+    let live = true;
+    void window.hymnix.automation.list().then((result) => { if (live) setAutomationTasks(result.tasks || []); }).catch(() => undefined);
+    return () => { live = false; };
+  }, [active]);
+
   // Scheduled tasks live in the main process. A fire opens a new conversation
   // with the prompt and runs it when a model is ready; otherwise the prompt is
   // left in the composer so nothing is executed silently.
@@ -4915,6 +4924,18 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     if (rule.kind === "rrule") return t("Recurring rule") + " " + (rule.rrule.split("\n").find((line) => line.startsWith("RRULE")) || "").slice(6, 40);
     return tf("Once at {time}", { time: automationStamp(rule.at) });
   };
+  /** DSH prints the absolute time and a relative hint beside it; this is the hint. */
+  function relativeWhen(ms: number): string {
+    const diff = ms - Date.now();
+    const abs = Math.abs(diff);
+    const minute = 60000, hour = 3600000, day = 86400000;
+    const zh = getLang() === "zh";
+    if (abs < minute) return zh ? "即将" : "soon";
+    const value = abs < hour ? Math.round(abs / minute) : abs < day ? Math.round(abs / hour) : Math.round(abs / day);
+    const unit = abs < hour ? (zh ? "分钟" : value === 1 ? "minute" : "minutes") : abs < day ? (zh ? "小时" : value === 1 ? "hour" : "hours") : (zh ? "天" : value === 1 ? "day" : "days");
+    if (zh) return diff > 0 ? `${value} ${unit}后` : `${value} ${unit}前`;
+    return diff > 0 ? `in ${value} ${unit}` : `${value} ${unit} ago`;
+  }
   const automationNext = (task: import("../shared/protocol").AutomationTask): string => {
     if (!task.enabled || task.nextAt == null) return t("Paused");
     return automationStamp(task.nextAt);
@@ -5163,10 +5184,12 @@ function renderAutomation() {
                 <span className="automation-mark" aria-hidden="true"><ClockGlyph /></span>
                 <button type="button" className="conversation-open" aria-expanded={automationSelected === task.id} onClick={() => { setAutomationSelected(task.id); openTaskEditor(task); }}>
                   <strong>{task.title}</strong>
-                  <small>{t("Next scheduled time: ")}{automationNext(task)} · {automationText(task)}</small>
+                  <small>
+                    {state !== "active" ? <span className="automation-meta">{t(state === "ended" ? "Ended" : "Paused")}</span> : null}
+                    <span className="automation-meta">{automationText(task)}</span>
+                    {state === "active" && task.nextAt != null ? <span className="automation-meta">{t("Next scheduled time: ")}{automationStamp(task.nextAt)} <span className="automation-relative">{relativeWhen(task.nextAt)}</span></span> : null}
+                  </small>
                 </button>
-                <span className={"chip " + (state === "active" ? "accent" : state === "ended" ? "muted" : "warning")}>{t(state === "active" ? "Enabled" : state === "ended" ? "Ended" : "Paused")}</span>
-                <span className="conversation-actions"><button type="button" className="icon-action" title={t("Run now")} aria-label={t("Run now")} onClick={() => void runAutomationNow(task)}>▷</button></span>
               </div>;
             })}</div>}
 
@@ -5240,6 +5263,14 @@ function renderAutomation() {
           {automationError && <p className="error" role="alert">{automationError}</p>}
           <div className="dialog-actions">
             <button type="button" className="btn ghost" onClick={() => closeAutomationEditor()}>{t("Close")}</button>
+            {form.id && (() => {
+              const current = automationTasks.find((task) => task.id === form.id);
+              if (!current) return null;
+              return <>
+                <button type="button" className="btn" onClick={() => void runAutomationNow(current)}>{t("Run now")}</button>
+                <button type="button" className="btn" onClick={() => void toggleAutomation(current)}>{t(current.enabled ? "Pause task" : "Resume task")}</button>
+              </>;
+            })()}
             {form.id && <button type="button" className="btn danger" onClick={() => { const id = form.id; setAutomationForm(null); void window.hymnix.automation.remove(id).then(() => window.hymnix.automation.list()).then((list) => setAutomationTasks(list.tasks || [])); }}>{t("Delete")}</button>}
             <button type="button" className="btn primary" disabled={!dirty || !form.title.trim() || !form.prompt.trim()} onClick={() => void saveAutomation()}>{t("Save")}</button>
           </div>

@@ -1881,8 +1881,6 @@ kbd { padding: 2px 5px; border: 1px solid var(--border); border-radius: 4px; bac
 .automation-empty strong { color: var(--text); font-size: calc(14px * var(--text-scale, 1)); }
 .automation-empty .btn { margin-top: 8px; }
 .automation-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-.automation-row { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s-4); padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); }
-.automation-row.paused { opacity: .62; }
 .automation-main { display: flex; min-width: 0; flex-direction: column; gap: 3px; }
 .automation-main strong { color: var(--text); font-size: calc(13.5px * var(--text-scale, 1)); }
 .automation-main small { color: var(--muted); font-size: calc(11.5px * var(--text-scale, 1)); }
@@ -2337,9 +2335,6 @@ kbd { padding: 2px 5px; border: 1px solid var(--border); border-radius: 4px; bac
 
 .automation-toolbar { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); margin-bottom: var(--s3); flex-wrap: wrap; }
 .automation-search { flex: 1 1 240px; max-width: 360px; min-height: 32px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--sunken); color: var(--text); font-size: calc(13px * var(--text-scale, 1)); }
-.automation-row.enabled { border-left: 2px solid var(--accent, var(--text)); }
-.automation-row .automation-open { flex: 1; display: block; text-align: left; background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; }
-.automation-row .automation-open:hover strong { text-decoration: underline; text-underline-offset: 3px; }
 .automation-empty { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; padding: 34px 20px; }
 .automation-glyph { width: 96px; height: 72px; color: var(--faint); opacity: 0.9; }
 .automation-empty-actions { display: flex; gap: 8px; margin-top: 4px; }
@@ -2359,3 +2354,7 @@ kbd { padding: 2px 5px; border: 1px solid var(--border); border-radius: 4px; bac
 .automation-create-more { width: 32px; min-width: 32px; padding: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
 .automation-mark { display: inline-flex; width: 20px; align-items: center; justify-content: center; color: var(--faint); }
 .automation-icon { width: 14px; height: 14px; flex: none; display: block; }
+
+.automation-meta { display: inline; }
+.automation-meta + .automation-meta::before { content: " · "; color: var(--faint); }
+.automation-relative { color: var(--faint); }
