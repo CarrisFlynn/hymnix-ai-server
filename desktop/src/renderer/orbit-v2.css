@@ -339,7 +339,9 @@ kbd { padding: 2px 5px; border: 1px solid var(--border); border-radius: 4px; bac
 .panel-pull { display: flex; gap: 5px; margin-top: 8px; }
 .panel-pull input { min-width: 0; flex: 1; }
 .segmented { display: flex; gap: 2px; padding: 3px; border: 1px solid var(--border); border-radius: 7px; background: var(--sunken); }
-.segmented button { min-height: 27px; flex: 1; padding: 4px 6px; border: 0; border-radius: 5px; background: transparent; color: var(--muted); font-size: calc(11px * var(--text-scale, 1)); }
+/* Filter and mode switches share one size: 12px text in a 28px row, which is the
+   scale the rest of the pages use for controls (DSH's filter pills are 28px tall). */
+.segmented button { min-height: 28px; flex: 1; padding: 4px 8px; border: 0; border-radius: 5px; background: transparent; color: var(--muted); font-size: calc(12px * var(--text-scale, 1)); }
 .segmented button.active { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
 
 .view-page { min-height: 0; flex: 1; overflow: auto; padding: 22px clamp(20px, 4vw, 54px) 34px; background: var(--bg); }

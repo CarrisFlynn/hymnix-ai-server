@@ -532,7 +532,7 @@ function App() {
   const [workspace, setWorkspace] = useState("Default workspace");
   const [savedSessions, setSavedSessions] = useState<LocalChatSession[]>(() => initialSessionsRef.current || []);
   const [currentSessionId, setCurrentSessionId] = useState(() => bootSessionRef.current!.id);
-  const [sessionName, setSessionName] = useState(() => bootSessionRef.current?.session?.name || "New chat");
+  const [sessionName, setSessionName] = useState(() => bootSessionRef.current?.session?.name || t("New chat"));
   // Claude-style layout: the conversation owns the width, settings are a toggle.
   // The right-hand inspector is gone: model and reasoning live in the composer,
   // telemetry in the status bar and the Context tab.
@@ -2602,10 +2602,18 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
   function setMotionPreference(next: boolean) { setReduceMotion(next); try { localStorage.setItem("hymnix.reduceMotion", next ? "1" : "0"); } catch { /* private mode */ } }
   function setTextScalePreference(next: number) { const value = Math.min(150, Math.max(90, next)); setTextScale(value); try { localStorage.setItem("hymnix.textScale", String(value)); } catch { /* private mode */ } }
 
+  /** Placeholder names are not titles: they must not overwrite a derived one. */
+  function isPlaceholderName(name: string): boolean {
+    const value = name.trim();
+    return value === "" || value === "New chat" || value === t("New chat") || value === "Untitled session" || value === t("Untitled session");
+  }
+
   /** The one place a session record is built, so both save paths agree on the timestamp. */
   function sessionRecordFor(previous: LocalChatSession | undefined): LocalChatSession {
     const now = new Date().toISOString();
-    const title = sessionName === "New chat" || sessionName === "Untitled session"
+    // A session that was never named carries the placeholder in whichever language was
+    // active when it was created, so both spellings count as "no title yet".
+    const title = isPlaceholderName(sessionName)
       ? conversationTitle(messages, t("New chat"))
       : sessionName;
     // Looking at a conversation is not activity, and neither is a message count: a
