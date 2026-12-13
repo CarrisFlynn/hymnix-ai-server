@@ -8,7 +8,7 @@
  * sees what was关键 and what was routine.
  */
 
-export type ChangelogItem = { label?: string; zh: string; en: string };
+export type ChangelogItem = { /** Short tag shown before the sentence, in both languages. */ label?: { zh: string; en: string }; zh: string; en: string };
 export type ChangelogSection = { title: { zh: string; en: string }; items: ChangelogItem[] };
 export type ChangelogRelease = {
   version: string;
@@ -35,17 +35,17 @@ export const CHANGELOG: ChangelogRelease[] = [
         },
         "items": [
           {
-            "label": "auto check",
+            "label": { "zh": "自动检查", "en": "auto check" },
             "zh": "每 10 分钟自检，±20% 抖动，失败退避到 1 小时；不擅自下载。",
             "en": "Checks every ten minutes with jitter and backoff; never downloads on its own."
           },
           {
-            "label": "download",
+            "label": { "zh": "下载", "en": "download" },
             "zh": "检查 → 下载（带百分比）→ 重启安装，失败说明是哪一步。",
             "en": "Check → download with progress → restart to install."
           },
           {
-            "label": "portable",
+            "label": { "zh": "便携版", "en": "portable" },
             "zh": "便携版明说无法自我更新。",
             "en": "A portable build says it cannot update."
           }
@@ -58,12 +58,12 @@ export const CHANGELOG: ChangelogRelease[] = [
         },
         "items": [
           {
-            "label": "filters",
+            "label": { "zh": "筛选", "en": "filters" },
             "zh": "已启用/已暂停/已结束/全部 + 搜索；已结束可一键清除。",
             "en": "Enabled/Paused/Ended/All with search; ended tasks clear in one action."
           },
           {
-            "label": "editor",
+            "label": { "zh": "编辑器", "en": "editor" },
             "zh": "规则与记录双标签、工作区目录、版本冲突时草稿保留。",
             "en": "Rules and Records tabs, workspace folder, drafts kept on conflict."
           }
@@ -87,12 +87,12 @@ export const CHANGELOG: ChangelogRelease[] = [
         },
         "items": [
           {
-            "label": "worktree.* / job.kill",
+            "label": { "zh": "worktree.* / job.kill", "en": "worktree.* / job.kill" },
             "zh": "在审批门禁之前执行，投毒内容可无确认改机器；现改为入口审批。",
             "en": "Ran before the approval gate; now approved at the entrance."
           },
           {
-            "label": "read_image",
+            "label": { "zh": "read_image", "en": "read_image" },
             "zh": "任意绝对路径可读并送入模型；现走 fs.read 同一套边界。",
             "en": "Any absolute path could be read; now follows the fs.read rule."
           }
@@ -105,12 +105,12 @@ export const CHANGELOG: ChangelogRelease[] = [
         },
         "items": [
           {
-            "label": "forwarded headers",
+            "label": { "zh": "代理头", "en": "forwarded headers" },
             "zh": "只查两个头，只加 X-Real-IP/CF-Ray/CF-Visitor 的反代被当成本机；现在十项清单、一个谓词。",
             "en": "Two headers were checked; now one list of ten and one predicate."
           },
           {
-            "label": "revoke",
+            "label": { "zh": "撤销密钥", "en": "revoke" },
             "zh": "改密码/关共享轮换密钥，旧访客立即失效。",
             "en": "Changing the password rotates the key; old guests stop working."
           }
@@ -123,12 +123,12 @@ export const CHANGELOG: ChangelogRelease[] = [
         },
         "items": [
           {
-            "label": "always allow",
+            "label": { "zh": "总是允许", "en": "always allow" },
             "zh": "总是允许与会话允许现在真的生效。",
             "en": "Always-allow and session-allow now work."
           },
           {
-            "label": "redact",
+            "label": { "zh": "打码", "en": "redact" },
             "zh": "审批卡对密码、token、key 打码。",
             "en": "Approval cards redact secrets."
           }
@@ -152,12 +152,12 @@ export const CHANGELOG: ChangelogRelease[] = [
         },
         "items": [
           {
-            "label": "mcp__*",
+            "label": { "zh": "MCP 工具", "en": "mcp__*" },
             "zh": "MCP 服务器的工具交给模型，信任跟随工具定义，/mcp 区分死了还是卡住。",
             "en": "MCP server tools reach the model; trust follows the definition; /mcp tells dead from wedged."
           },
           {
-            "label": "mcp.json",
+            "label": { "zh": "MCP 配置", "en": "mcp.json" },
             "zh": "热重载不必重启，重载后立刻对模型可见。",
             "en": "Hot reload without a restart."
           }
@@ -170,12 +170,12 @@ export const CHANGELOG: ChangelogRelease[] = [
         },
         "items": [
           {
-            "label": "regex",
+            "label": { "zh": "正则", "en": "regex" },
             "zh": "线性时间引擎，恶意回溯表达式 6 万字符 39 ms；不支持的语法直接拒绝。",
             "en": "Linear-time engine; unsupported syntax is refused."
           },
           {
-            "label": "repo.*",
+            "label": { "zh": "仓库工具", "en": "repo.*" },
             "zh": "status/diff/log/branches 免审批，/git 与 /diff 把结果放进对话。",
             "en": "status/diff/log/branches without approval; /git and /diff in the conversation."
           }
@@ -188,17 +188,17 @@ export const CHANGELOG: ChangelogRelease[] = [
         },
         "items": [
           {
-            "label": "symlink",
+            "label": { "zh": "符号链接", "en": "symlink" },
             "zh": "删除与移动只动链接本身；删除文件需先读。",
             "en": "Delete and move touch the link itself; deleting needs a read first."
           },
           {
-            "label": "jobs",
+            "label": { "zh": "后台任务", "en": "jobs" },
             "zh": "超时的命令与测试转为后台 job，日志可翻页。",
             "en": "Outlived timeouts become jobs with paged logs."
           },
           {
-            "label": "concurrency",
+            "label": { "zh": "并发", "en": "concurrency" },
             "zh": "只读调用并发 8、回合上限 40、提问超时不等于同意。",
             "en": "Eight parallel reads, forty rounds, a timeout is not consent."
           }
@@ -211,12 +211,12 @@ export const CHANGELOG: ChangelogRelease[] = [
         },
         "items": [
           {
-            "label": "facts.json",
+            "label": { "zh": "事实清单", "en": "facts.json" },
             "zh": "发布数字由 pnpm facts 实测生成，CI 独立 job 校验。",
             "en": "Release numbers are measured into docs/facts.json and checked in CI."
           },
           {
-            "label": "python",
+            "label": { "zh": "Python", "en": "python" },
             "zh": "Python 测试全量 30 项纳入门禁。",
             "en": "All thirty Python tests are in the gate."
           }
@@ -240,22 +240,22 @@ export const CHANGELOG: ChangelogRelease[] = [
         },
         "items": [
           {
-            "label": "schedule.*",
+            "label": { "zh": "定时工具", "en": "schedule.*" },
             "zh": "四个调度工具交给模型，任务由 Agent 创建；自动化页只负责展示与管理。",
             "en": "Four schedule tools reach the model; the page shows and manages tasks."
           },
           {
-            "label": "cron / RRULE",
+            "label": { "zh": "定时表达式", "en": "cron / RRULE" },
             "zh": "六种定时与 RRULE 递归，集合之外的写法直接拒绝。",
             "en": "Six timing kinds plus RRULE; anything outside the set is refused."
           },
           {
-            "label": "target",
+            "label": { "zh": "投递目标", "en": "target" },
             "zh": "三种投递目标：当前对话、复用同一个新对话、每次新对话（不低于一分钟）。",
             "en": "Three destinations, with a one-minute floor for a new conversation per run."
           },
           {
-            "label": "receipts",
+            "label": { "zh": "投递记录", "en": "receipts" },
             "zh": "每任务保留 200 次投递、30 天，可逐条查看状态与细节。",
             "en": "Two hundred receipts over thirty days, each with status and detail."
           }
@@ -268,7 +268,7 @@ export const CHANGELOG: ChangelogRelease[] = [
         },
         "items": [
           {
-            "label": "data",
+            "label": { "zh": "数据目录", "en": "data" },
             "zh": "由需求底表 139 条记录按完成日期构建，十个版本、最新在前。",
             "en": "Built from 139 requirement records grouped by completion date."
           }
@@ -281,27 +281,27 @@ export const CHANGELOG: ChangelogRelease[] = [
         },
         "items": [
           {
-            "label": "pin",
+            "label": { "zh": "置顶", "en": "pin" },
             "zh": "置顶不再被几百毫秒内的待保存写入覆盖。",
             "en": "A pin survives a pending auto-save."
           },
           {
-            "label": "new_once",
+            "label": { "zh": "单会话复用", "en": "new_once" },
             "zh": "固定会话记录本次实际落点，不再记上一个会话。",
             "en": "A saved destination names the conversation the run landed in."
           },
           {
-            "label": "approval",
+            "label": { "zh": "审批", "en": "approval" },
             "zh": "只读调度工具不再弹审批、不再阻塞五分钟。",
             "en": "Read-only schedule tools no longer prompt for approval."
           },
           {
-            "label": "sharing",
+            "label": { "zh": "共享", "en": "sharing" },
             "zh": "共享密码前后端统一为至少 10 个字符。",
             "en": "Sharing enforces one ten-character floor on both ends."
           },
           {
-            "label": "rrule",
+            "label": { "zh": "RRULE", "en": "rrule" },
             "zh": "COUNT 生效、COUNT 与 UNTIL 并存被拒、闰日表达式能触发。",
             "en": "COUNT ends the series, COUNT with UNTIL is refused, and 29 February fires."
           }
@@ -314,12 +314,12 @@ export const CHANGELOG: ChangelogRelease[] = [
         },
         "items": [
           {
-            "label": "gate",
+            "label": { "zh": "门禁", "en": "gate" },
             "zh": "6 个 Electron 行为探针进 pnpm check，CI 单独一条 job。",
             "en": "Six behaviour probes in the gate, on their own CI job."
           },
           {
-            "label": ".gitattributes",
+            "label": { "zh": "换行规则", "en": ".gitattributes" },
             "zh": "每个文件一种行尾，终结整文件假 diff。",
             "en": "One line ending per file, ending whole-file diffs."
           }
@@ -342,37 +342,37 @@ export const CHANGELOG: ChangelogRelease[] = [
         },
         "items": [
           {
-            "label": "session",
+            "label": { "zh": "会话", "en": "session" },
             "zh": "新建对话重置消息、草稿、编辑态、附件与错误状态，并分配新的 session id。",
             "en": "A new chat resets transcript, draft, edit state, attachments and errors."
           },
           {
-            "label": "undo",
+            "label": { "zh": "撤销", "en": "undo" },
             "zh": "撤销删除同时恢复 session id 与 transcript，自动保存不再产生重复记录。",
             "en": "Undo restores the id together with the transcript."
           },
           {
-            "label": "updatedAt",
+            "label": { "zh": "版本号", "en": "updatedAt" },
             "zh": "以 transcript fingerprint 判定变更，重新生成或删除单轮都会推进时间戳。",
             "en": "Change is decided by a transcript fingerprint."
           },
           {
-            "label": "bootstrap",
+            "label": { "zh": "启动", "en": "bootstrap" },
             "zh": "首帧主题解析支持历史 ID 别名映射，深色启动即有完整设计令牌。",
             "en": "First paint maps legacy theme ids."
           },
           {
-            "label": "shortcuts",
+            "label": { "zh": "快捷键", "en": "shortcuts" },
             "zh": "Ctrl+1..5 与页面表一一对应；网关监控页补侧栏入口。",
             "en": "Shortcuts match the page table; the monitor gets an entry."
           },
           {
-            "label": "sharing",
+            "label": { "zh": "共享", "en": "sharing" },
             "zh": "启动共享与三步校验同源；网关侧强制 password ≥ 10 字符。",
             "en": "Starting a share obeys the checklist; the gateway enforces ten characters."
           },
           {
-            "label": "usage",
+            "label": { "zh": "用量", "en": "usage" },
             "zh": "折叠卡携带被替换轮次的用量，sessionUsage 参与累加，会话总量单调不倒退。",
             "en": "Folded cards carry their usage, so totals stay monotonic."
           }
@@ -396,22 +396,22 @@ export const CHANGELOG: ChangelogRelease[] = [
         },
         "items": [
           {
-            "label": "reasoning",
+            "label": { "zh": "推理", "en": "reasoning" },
             "zh": "连续滑条：拖动跟手、松手吸附（80 ms），档位切换带 1/3 前进、2/3 后退滞后，标签与停留点一一对应。",
             "en": "A continuous slider with 1/3-forward, 2/3-back hysteresis and an 80 ms settle."
           },
           {
-            "label": "history",
+            "label": { "zh": "历史", "en": "history" },
             "zh": "历史行内删除按钮与侧栏删除控件，均为可聚焦的真实按钮。",
             "en": "History and sidebar rows carry real, focusable delete buttons."
           },
           {
-            "label": "menu",
+            "label": { "zh": "菜单", "en": "menu" },
             "zh": "右键菜单支持 Esc、滚轮、失焦与缩放关闭，并在视口内收敛。",
             "en": "The context menu closes on Escape, wheel, blur and resize."
           },
           {
-            "label": "terminal",
+            "label": { "zh": "终端", "en": "terminal" },
             "zh": "终端头部时间使用本地时区格式化，不再输出 ISO/UTC 串。",
             "en": "The terminal header formats local time."
           }
@@ -435,22 +435,22 @@ export const CHANGELOG: ChangelogRelease[] = [
         },
         "items": [
           {
-            "label": "PTY",
+            "label": { "zh": "PTY", "en": "PTY" },
             "zh": "终端页接入 ConPTY：真实光标、原始按键、TUI 程序可用；启动器按本机安装情况探测。",
             "en": "The terminal runs on ConPTY with discovered launchers."
           },
           {
-            "label": "CLI",
+            "label": { "zh": "CLI", "en": "CLI" },
             "zh": "内置命令行 agent，经 loopback 桥接调用模型与工具，危险工具在终端内逐次确认。",
             "en": "A built-in CLI agent reaches models and tools through a loopback bridge."
           },
           {
-            "label": "tools",
+            "label": { "zh": "工具", "en": "tools" },
             "zh": "22 个文件、补丁、命令与抓取工具迁入主进程，网关停止时仍可用。",
             "en": "Twenty-two tools moved into the main process."
           },
           {
-            "label": "sharing",
+            "label": { "zh": "共享", "en": "sharing" },
             "zh": "共享端点同时实现 OpenAI 与 Anthropic 两种协议，推理内容以 thinking 块转发。",
             "en": "Sharing speaks both protocols, forwarding reasoning as thinking blocks."
           }

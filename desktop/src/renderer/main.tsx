@@ -2008,7 +2008,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
       headline: lang === "zh" ? release.headline.zh : release.headline.en,
       sections: release.sections.map((section) => ({
         title: lang === "zh" ? section.title.zh : section.title.en,
-        items: section.items.map((item) => ({ label: item.label || "", text: lang === "zh" ? item.zh : item.en })),
+        items: section.items.map((item) => ({ label: labelText(item.label) || "", text: lang === "zh" ? item.zh : item.en })),
       })),
     })));
   }, [lang]);
@@ -4396,6 +4396,11 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
       {renderMonitor()}
     </section>;
   }
+    /** A tag is shown in the reader's language; old rows without one stay untagged. */
+  function labelText(label?: { zh: string; en: string }): string {
+    if (!label) return "";
+    return getLang() === "zh" ? label.zh : label.en;
+  }
   function renderChangelog() {
     return <section className="page changelog-page">
       <div className="changelog-head">
@@ -4470,7 +4475,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
         <div className="metric-card"><span>{t("Uptime")}</span><strong>{formatDuration(health?.uptime_s)}</strong><small>{t("Since gateway start")}</small></div>
       </div>
       <div className="card monitor-details"><h3 className="card-title">{t("Service details")}</h3>
-        <div className="detail-grid"><span>{t("Version")}</span><strong>{health?.gateway || statusData?.gateway?.version || "—"}</strong><span>{t("Gateway address")}</span><strong className="mono">{gatewayBase.replace("http://", "")}</strong><span>{t("Model service")}</span><strong>{health?.ollama ? t("Online") : t("Offline")}</strong><span>{t("Tunnel")}</span><strong>{t({ off: "Not started", starting: "Starting", up: "Ready", lost: "Disconnected", failed: "Failed" }[tunnelState] || "Not started")}</strong><span>{t("Public address")}</span><strong className="mono">{tunnelUrl || "—"}</strong></div>
+        <div className="detail-grid"><span>{t("Version")}</span><strong className="mono">{statusData?.gateway?.version || "—"}</strong><span>{t("Connection")}</span><strong>{health?.gateway || "—"}</strong><span>{t("Gateway address")}</span><strong className="mono">{gatewayBase.replace("http://", "")}</strong><span>{t("Model service")}</span><strong>{health?.ollama ? t("Online") : t("Offline")}</strong><span>{t("Tunnel")}</span><strong>{t({ off: "Not started", starting: "Starting", up: "Ready", lost: "Disconnected", failed: "Failed" }[tunnelState] || "Not started")}</strong><span>{t("Public address")}</span><strong className="mono">{tunnelUrl || "—"}</strong></div>
       </div>
       <div className="card"><div className="setting-row admin-key-row"><label>{t("Admin key")}<span className="hint">{t("Needed only to view gateway details.")}</span></label><div className="controls"><input type="password" value={adminKey} onChange={(event) => setAdminKey(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void loadStatus(); }} placeholder={t("Admin key")} /><button className="btn primary" onClick={() => void loadStatus()}>{t("Load details")}</button><button className="btn" onClick={() => void rememberAdminKey(true)} disabled={!adminKey.trim()}>{t("Remember on this device")}</button><button className="btn ghost" onClick={() => void rememberAdminKey(false)}>{t("Forget")}</button></div></div>{statusError && <p className="error">{statusError}</p>}</div>
       <div className="card"><h3 className="card-title">{t("Connected clients")}</h3>{clients.length ? <div className="client-list">{clients.map((client: any, index: number) => <div className="client-row" key={index}><span className="avatar">{index + 1}</span><span><strong>{t("Client")} {index + 1}</strong><small>{t("Last active")} · {formatDuration(client.last_seen ? Math.max(0, Math.floor((Date.now() - new Date(client.last_seen).getTime()) / 1000)) : undefined)}</small></span><span className="status-pill neutral">{client.online === false ? t("Offline") : t("Online")}</span></div>)}</div> : <div className="empty-inline">{adminKey ? t("No client details available.") : t("Load gateway details with an admin key to view clients.")}</div>}</div>
