@@ -4343,6 +4343,27 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     </section>;
   }
 
+  /** Carry a conversation to another machine as one file, and read it back. */
+  async function exportSessionFile(id: string): Promise<void> {
+    const record = savedSessions.find((item) => item.id === id);
+    if (!record) return;
+    const result = await window.hymnix.sessions.exportFile({ name: record.name, model: record.model, createdAt: record.createdAt, messages: record.messages });
+    if (result.ok) { setToast({ message: t("Session exported") }); window.setTimeout(() => setToast(null), 2400); }
+  }
+  async function importSessionFile(): Promise<void> {
+    const result = await window.hymnix.sessions.importFile();
+    if (!result.ok) {
+      if (!result.canceled) { setToast({ message: t("That file is not a Hymnix session") }); window.setTimeout(() => setToast(null), 2600); }
+      return;
+    }
+    const session = result.session as { name: string; model?: string; createdAt?: string; messages: Array<{ role: "user" | "assistant"; content: string; at?: string; reasoning?: string }> };
+    const now = new Date().toISOString();
+    const record: LocalChatSession = { id: newSessionId(), name: session.name || t("Imported session"), createdAt: session.createdAt || now, updatedAt: now, count: session.messages.length, model: session.model || model, draft: "", messages: session.messages.map((m) => ({ role: m.role, content: m.content, at: m.at, reasoning: m.reasoning })), pinned: false };
+    const next = [record, ...savedSessions].slice(0, 200);
+    setSavedSessions(next); writeChatSessions(next);
+    setCurrentSessionId(record.id); setSessionName(record.name); setMessages(record.messages); setActive("Chat");
+    setToast({ message: t("Session imported") }); window.setTimeout(() => setToast(null), 2400);
+  }
   function renderHistory() {
     const filtered = sessions.filter((item) => {
       const transcript = savedSessions.find((session) => session.id === item.id)?.messages || [];
@@ -4350,7 +4371,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     });
     return <section className="view-page">
       <div className="page-head"><div><label>{t("CONVERSATIONS")}</label><h2>{t("History")}</h2><p>{t("Saved conversations on this machine.")}</p></div><button className="btn danger" onClick={() => setClearAllConfirm(true)} disabled={!sessions.length}>{t("Clear all")}</button></div>
-      <div className="history-toolbar"><input type="search" value={historyQuery} onChange={(event) => setHistoryQuery(event.target.value)} placeholder={t("Search conversations...")} aria-label={t("Search conversations")} /><span className="hint">{filtered.length} {t("conversations")} · ~{formatTokenCount(usageTotals(filtered.map((item) => savedSessions.find((session) => session.id === item.id) || { messages: [] })).tokens)} {t("tokens")}{pricePerMillion > 0 ? " · ~" + formatCost(costOf(usageTotals(filtered.map((item) => savedSessions.find((session) => session.id === item.id) || { messages: [] })).tokens, pricePerMillion)) : ""}</span></div>
+      <div className="history-toolbar"><input type="search" value={historyQuery} onChange={(event) => setHistoryQuery(event.target.value)} placeholder={t("Search conversations...")} aria-label={t("Search conversations")} /><button type="button" className="btn" onClick={() => void importSessionFile()}>{t("Import session")}</button><span className="hint">{filtered.length} {t("conversations")} · ~{formatTokenCount(usageTotals(filtered.map((item) => savedSessions.find((session) => session.id === item.id) || { messages: [] })).tokens)} {t("tokens")}{pricePerMillion > 0 ? " · ~" + formatCost(costOf(usageTotals(filtered.map((item) => savedSessions.find((session) => session.id === item.id) || { messages: [] })).tokens, pricePerMillion)) : ""}</span></div>
       {filtered.length === 0 ? <div className="card empty-state"><div className="empty-orbit" aria-hidden="true">✦</div><strong>{sessions.length ? t("No conversations match your search") : t("Your conversations will appear here")}</strong><span>{sessions.length ? t("Try another search term.") : t("Messages are saved automatically on this device.")}</span><button className="btn primary" onClick={createSession}>{t("Start chatting")}</button></div> : <div className="list conversation-list">{filtered.map((item) => {
         const record = savedSessions.find((session) => session.id === item.id);
         const snippet = record?.messages.find((message) => message.role === "user")?.content || t("No message preview");
@@ -4359,7 +4380,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
           <span className="conversation-mark">✦</span>
           <button className="conversation-open" onClick={() => openSession(item.id)}><strong>{item.name}</strong><small>{snippet}</small><span className="conversation-meta"><span className="model-chip">{item.model || t("No model")}</span><span className="chip" title={t("Estimated tokens")}>~{formatTokenCount(record ? sessionUsage(record.messages).tokens : 0)}</span>
 {pricePerMillion > 0 && record ? <span className="chip" title={t("Estimated cost")}>{formatCost(costOf(sessionUsage(record.messages).tokens, pricePerMillion))}</span> : null}<span>{item.at ? new Date(item.at).toLocaleString(lang === "zh" ? "zh-CN" : "en-US") : ""}</span></span></button>
-          <span className="conversation-actions"><button className="icon-action" title={t("Export as Markdown")} aria-label={t("Export as Markdown")} onClick={() => { const row = savedSessions.find((session) => session.id === item.id); if (row) void exportConversation({ name: row.name, model: row.model, createdAt: row.createdAt, updatedAt: row.updatedAt, messages: row.messages }); }}>⤓</button><button className="icon-action" title={item.pinned ? t("Unpin") : t("Pin")} aria-label={item.pinned ? t("Unpin conversation") : t("Pin conversation")} onClick={() => togglePinSession(item.id)}>{item.pinned ? "★" : "☆"}</button><button className="icon-action row-delete" title={t("Delete conversation")} aria-label={t("Delete conversation")} onClick={(event) => { event.stopPropagation(); deleteSession(item.id); }}><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4h10M6.5 4V2.8h3V4M5 4l.6 9.2h4.8L11 4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button></span>
+          <span className="conversation-actions"><button className="icon-action" title={t("Export as Markdown")} aria-label={t("Export as Markdown")} onClick={() => { const row = savedSessions.find((session) => session.id === item.id); if (row) void exportConversation({ name: row.name, model: row.model, createdAt: row.createdAt, updatedAt: row.updatedAt, messages: row.messages }); }}>⤓</button><button className="icon-action" title={t("Save as session file")} aria-label={t("Save as session file")} onClick={() => void exportSessionFile(item.id)}>⇪</button><button className="icon-action" title={item.pinned ? t("Unpin") : t("Pin")} aria-label={item.pinned ? t("Unpin conversation") : t("Pin conversation")} onClick={() => togglePinSession(item.id)}>{item.pinned ? "★" : "☆"}</button><button className="icon-action row-delete" title={t("Delete conversation")} aria-label={t("Delete conversation")} onClick={(event) => { event.stopPropagation(); deleteSession(item.id); }}><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4h10M6.5 4V2.8h3V4M5 4l.6 9.2h4.8L11 4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button></span>
         </div>;
       })}</div>}
       {historyMenu && (() => {

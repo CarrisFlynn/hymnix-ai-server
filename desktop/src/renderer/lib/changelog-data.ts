@@ -219,6 +219,30 @@ export const CHANGELOG: ChangelogRelease[] = [
             "en": "tool.before can block; a hung hook is killed with its tree."
           }
         ]
+      },
+      {
+        "title": {
+          "zh": "会话文件",
+          "en": "Conversation files"
+        },
+        "items": [
+          {
+            "label": {
+              "zh": "导出",
+              "en": "export"
+            },
+            "zh": "保存为 .hymnix.json，标题、模型与消息一并带走。",
+            "en": "Save as .hymnix.json with name, model and messages."
+          },
+          {
+            "label": {
+              "zh": "导入",
+              "en": "import"
+            },
+            "zh": "历史页一键导入，作为新对话继续；格式与版本都校验。",
+            "en": "Import from History as a new conversation; format and version checked."
+          }
+        ]
       }
     ]
   },

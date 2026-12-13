@@ -42,6 +42,11 @@ Updates that finish, an automation page shaped like a task list, and one type sy
 - **`onFailure: "block"` on `tool.before` stops the call** and tells the model which hook refused it; a hook that hangs is killed with its whole process tree instead of stalling the agent.
 - **Hooks are off until you turn them on**, and Settings shows how many are configured and opens the file.
 
+### Conversation files
+
+- **A conversation can move between machines.** "Save as session file" writes one `.hymnix.json` — name, model and messages — and History has one "Import session" button that opens it as a new conversation, ready to continue.
+- **The file is checked, not trusted:** a foreign file, a newer version, an empty conversation or one with unknown roles is refused with a reason; 5000 messages and 8 MB are the limits.
+
 ### Fixes
 
 - Provider connection tests refuse loopback, link-local and LAN targets before any request, and say whether the address is private or simply unresolvable.

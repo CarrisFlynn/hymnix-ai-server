@@ -1,6 +1,12 @@
 export type Lang = "en" | "zh";
 
 export const zh: Record<string, string> = {
+  "Imported session": "导入的会话",
+  "That file is not a Hymnix session": "这个文件不是 Hymnix 会话文件",
+  "Session imported": "会话已导入",
+  "Session exported": "会话已导出",
+  "Save as session file": "保存为会话文件",
+  "Import session": "导入会话",
   "The hooks file cannot be read": "钩子文件无法读取",
   "No hooks configured": "还没有配置钩子",
   "{count} hooks configured": "已配置 {count} 个钩子",

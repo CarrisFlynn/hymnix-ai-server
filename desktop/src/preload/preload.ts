@@ -29,6 +29,10 @@ const api: DesktopApi & { adminHistory: (adminKey: string, query?: AdminHistoryQ
     },
   },
   hooks: { list: () => ipcRenderer.invoke("hooks:list"), open: () => ipcRenderer.invoke("hooks:open") },
+  sessions: {
+    exportFile: (record: unknown) => ipcRenderer.invoke("sessions:export-file", record),
+    importFile: (path?: string) => ipcRenderer.invoke("sessions:import-file", path ? { path } : {}),
+  },
   memory: { list: () => ipcRenderer.invoke("memory:list"), clear: () => ipcRenderer.invoke("memory:clear") },
   bootstrap: () => ipcRenderer.invoke("app:bootstrap"),
   log: (message: string) => ipcRenderer.invoke("app:log", message),

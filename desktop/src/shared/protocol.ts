@@ -838,6 +838,10 @@ export type DesktopApi = {
   providers: ProvidersApi;
   provider: ProviderApi;
   config: ConfigApi;
+  sessions: {
+    exportFile: (record: unknown) => Promise<{ ok: boolean; path?: string; canceled?: boolean }>;
+    importFile: (path?: string) => Promise<{ ok: boolean; error?: string; canceled?: boolean; session?: unknown }>;
+  };
   hooks: {
     list: () => Promise<{ enabled: boolean; hooks: unknown[]; error?: string; path: string }>;
     open: () => Promise<{ ok: boolean }>;

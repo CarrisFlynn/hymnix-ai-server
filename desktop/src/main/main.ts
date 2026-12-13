@@ -34,6 +34,7 @@ import {setScheduleBridge} from "./agent-tools";
 import { attachUpdater, checkNow, downloadNow, installNow, updaterEnabled } from "./updater";
 import { setMemoryLocation } from "./agent-tools";
 import { readHooks, runHooks, writeHookTemplate } from "./hooks";
+import { parseTransferSession, toTransferSession } from "../shared/session-transfer.ts";
 import { listNotes, forget } from "./memory-store";
 import { UpdateMachine, nextCheckDelay } from "../shared/update-machine.ts";
 import { autoUpdater } from "electron-updater";
@@ -1701,7 +1702,35 @@ function registerSettingsIpc(): void {
   });
 ipcMain.handle("app:log", async (event, message: unknown) => { assertSender(event); bootLog("renderer: " + String(message).slice(0, 400)); return true; });
   ipcMain.handle("app:bootstrap", (event) => { assertSender(event); return gateway.bootstrap(); });
-ipcMain.handle("hooks:list", (event) => { assertSender(event); const { hooks, error } = readHooks(hooksPath()); return { enabled: hooksEnabled(), hooks, error, path: hooksPath() }; });
+ipcMain.handle("sessions:export-file", async (event, raw: unknown) => {
+    assertSender(event);
+    const input = raw as { name?: unknown; model?: unknown; createdAt?: unknown; messages?: unknown } | null;
+    if (!input || !Array.isArray(input.messages)) throw new Error(JSON.stringify({ code: "invalid_request", message: "Invalid session" }));
+    const chosen = await dialog.showSaveDialog(mainWindow ?? BrowserWindow.getFocusedWindow()!, {
+      defaultPath: String(input.name || "session").replace(/[\\/:*?"<>|]/g, "-").slice(0, 80) + ".hymnix.json",
+      filters: [{ name: "Hymnix session", extensions: ["json"] }],
+    });
+    if (chosen.canceled || !chosen.filePath) return { ok: false, canceled: true };
+    const payload = toTransferSession({ name: String(input.name || ""), model: String(input.model || ""), createdAt: String(input.createdAt || ""), messages: input.messages as never });
+    writeFileSync(chosen.filePath, JSON.stringify(payload, null, 2), "utf8");
+    return { ok: true, path: chosen.filePath };
+  });
+  ipcMain.handle("sessions:import-file", async (event, raw: unknown) => {
+    assertSender(event);
+    const explicit = raw && typeof raw === "object" ? String((raw as { path?: unknown }).path || "") : "";
+    let file = explicit;
+    if (!file) {
+      const chosen = await dialog.showOpenDialog(mainWindow ?? BrowserWindow.getFocusedWindow()!, { properties: ["openFile"], filters: [{ name: "Hymnix session", extensions: ["json"] }] });
+      if (chosen.canceled || !chosen.filePaths[0]) return { ok: false, canceled: true };
+      file = chosen.filePaths[0];
+    }
+    let text: string;
+    try { text = readFileSync(file, "utf8"); } catch { return { ok: false, error: "unreadable" }; }
+    const parsed = parseTransferSession(text);
+    if (!parsed.ok) return { ok: false, error: parsed.error };
+    return { ok: true, session: parsed.session };
+  });
+  ipcMain.handle("hooks:list", (event) => { assertSender(event); const { hooks, error } = readHooks(hooksPath()); return { enabled: hooksEnabled(), hooks, error, path: hooksPath() }; });
   ipcMain.handle("hooks:template", (event) => { assertSender(event); writeHookTemplate(hooksPath()); return { path: hooksPath() }; });
   ipcMain.handle("hooks:open", async (event) => { assertSender(event); writeHookTemplate(hooksPath()); await shell.openPath(hooksPath()); return { ok: true }; });
   ipcMain.handle("memory:list", (event) => { assertSender(event); return { workspace: memoryWorkspaceKey(), notes: listNotes(memoryPath(), memoryWorkspaceKey()) }; });
