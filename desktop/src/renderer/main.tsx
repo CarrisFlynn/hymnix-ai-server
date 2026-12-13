@@ -4402,14 +4402,10 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     return getLang() === "zh" ? label.zh : label.en;
   }
   function renderChangelog() {
-    return <section className="page changelog-page">
-      <div className="changelog-head">
-        <div>
-          <label>{t("RELEASE NOTES")}</label>
-          <h2>{t("Changelog")}</h2>
-          <p>{t("What changed in each version, and what it means for you.")}</p>
-        </div>
-        <span className="changelog-count">{tf("{count} releases", { count: String(changelog.length) })}</span>
+    return <section className="view-page">
+      <div className="page-head">
+        <div><label>{t("RELEASE NOTES")}</label><h2>{t("Changelog")}</h2><p>{t("What changed in each version, and what it means for you.")}</p></div>
+        <div className="page-actions"><span className="hint">{tf("{count} releases", { count: String(changelog.length) })}</span></div>
       </div>
       {changelog.length === 0
         ? <div className="empty-state"><strong>{t("Nothing to show yet")}</strong><span>{t("The release notes ship with the app.")}</span></div>

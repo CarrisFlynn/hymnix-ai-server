@@ -5,9 +5,12 @@
   --font-ui: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", system-ui, sans-serif;
   --font-mono: "JetBrains Mono Local", "JetBrains Mono", "Cascadia Mono", Consolas, "Microsoft YaHei UI", monospace;
 
-  /* type scale */
+  /* type scale: every size carries its line height, as DSH pairs them (11/14 … 24/32) */
   --fs-caption: calc(12px * var(--text-scale, 1)); --fs-secondary: calc(13px * var(--text-scale, 1)); --fs-body: calc(14px * var(--text-scale, 1)); --fs-message: calc(15px * var(--text-scale, 1));
-  --fs-emphasis: calc(16px * var(--text-scale, 1)); --fs-title: calc(21px * var(--text-scale, 1)); --fs-display: calc(28px * var(--text-scale, 1));
+  --fs-emphasis: calc(16px * var(--text-scale, 1)); --fs-title: calc(20px * var(--text-scale, 1)); --fs-display: calc(24px * var(--text-scale, 1));
+  --lh-11: calc(14px * var(--text-scale, 1)); --lh-12: calc(18px * var(--text-scale, 1)); --lh-13: calc(20px * var(--text-scale, 1));
+  --lh-14: calc(22px * var(--text-scale, 1)); --lh-15: calc(23px * var(--text-scale, 1)); --lh-16: calc(24px * var(--text-scale, 1));
+  --lh-20: calc(28px * var(--text-scale, 1)); --lh-24: calc(32px * var(--text-scale, 1));
   --lh-latin: 1.5; --lh-cjk: 1.6;
   --fw-regular: 400; --fw-medium: 500; --fw-semibold: 600;
 

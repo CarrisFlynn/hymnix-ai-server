@@ -32,7 +32,7 @@
 :root { --term-success: var(--success); --term-warning: var(--warning); --term-error: var(--danger); }
 * { box-sizing: border-box; }
 html, body, #root { width: 100%; height: 100%; min-width: 0; min-height: 0; margin: 0; }
-body { overflow: hidden; background: var(--bg); color: var(--text); font-family: var(--font-ui); font-size: var(--fs-body); line-height: var(--lh-latin); }
+body { overflow: hidden; background: var(--bg); color: var(--text); font-family: var(--font-ui); font-size: var(--fs-body); line-height: var(--lh-14); }
 button, input, textarea, select { font: inherit; }
 input[type=range], input[type=checkbox], input[type=radio], progress { accent-color: var(--accent-fill); }
 button { color: inherit; }
@@ -354,7 +354,7 @@ kbd { padding: 2px 5px; border: 1px solid var(--border); border-radius: 4px; bac
 .view-heading h2 { margin: 2px 0; font-size: calc(22px * var(--text-scale, 1)); letter-spacing: -.025em; }
 .view-heading p { margin: 0; color: var(--muted); font-size: calc(12px * var(--text-scale, 1)); }
 .card { margin: 0 0 12px; padding: 16px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); box-shadow: none; }
-.card-title { margin: 0 0 10px; color: var(--text); font-size: calc(13px * var(--text-scale, 1)); font-weight: 600; }
+.card-title { margin: 0 0 10px; color: var(--text); font-size: var(--fs-body); line-height: var(--lh-14); font-weight: 600; }
 .empty-state { display: flex; min-height: 145px; flex-direction: column; align-items: center; justify-content: center; gap: 7px; padding: 24px; text-align: center; }
 .empty-state strong { font-size: calc(13px * var(--text-scale, 1)); }
 .empty-state > span { color: var(--muted); font-size: calc(12px * var(--text-scale, 1)); }
@@ -364,7 +364,7 @@ kbd { padding: 2px 5px; border: 1px solid var(--border); border-radius: 4px; bac
 .setting-row { display: flex; min-height: 53px; align-items: center; gap: 18px; padding: 9px 0; border-bottom: 1px solid var(--border); }
 .setting-row:last-child { border-bottom: 0; }
 .setting-row > label { display: flex; min-width: 120px; max-width: 230px; flex: 0 0 auto; flex-direction: column; gap: 3px; color: var(--text); font-size: calc(12px * var(--text-scale, 1)); font-weight: 500; }
-.hint { color: var(--muted); font-size: calc(11px * var(--text-scale, 1)); font-weight: 400; }
+.hint { color: var(--muted); font-size: var(--fs-caption); line-height: var(--lh-12); font-weight: 400; }
 .controls { display: flex; min-width: 0; flex: 1 1 auto; align-items: center; justify-content: flex-end; gap: 6px; flex-wrap: wrap; }
 .controls input:not([type=range]), .controls select { min-width: 130px; max-width: 340px; flex: 1 1 150px; }
 .setting-row .controls:not(:has(.switch)):not(:has(.segmented)) { justify-content: flex-start; }
@@ -428,8 +428,8 @@ kbd { padding: 2px 5px; border: 1px solid var(--border); border-radius: 4px; bac
 .conversation-row { min-width: 0; }
 .conversation-mark { display: grid; width: 28px; height: 28px; flex: 0 0 28px; place-items: center; border-radius: 7px; background: var(--accent-soft); color: var(--accent-text); }
 .conversation-open { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 4px; padding: 0; border: 0; background: transparent; color: var(--text); text-align: left; }
-.conversation-open > strong { overflow: hidden; font-size: calc(12px * var(--text-scale, 1)); text-overflow: ellipsis; white-space: nowrap; }
-.conversation-open > small { overflow: hidden; color: var(--muted); font-size: calc(11px * var(--text-scale, 1)); text-overflow: ellipsis; white-space: nowrap; }
+.conversation-open > strong { overflow: hidden; font-size: var(--fs-body); line-height: var(--lh-15); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.conversation-open > small { overflow: hidden; color: var(--muted); font-size: var(--fs-secondary); line-height: var(--lh-13); text-overflow: ellipsis; white-space: nowrap; }
 .conversation-meta { display: flex; align-items: center; gap: 8px; color: var(--faint); font-size: calc(10px * var(--text-scale, 1)); }
 .model-chip { max-width: 150px; overflow: hidden; padding: 2px 5px; border: 1px solid var(--border); border-radius: 10px; text-overflow: ellipsis; white-space: nowrap; }
 .conversation-actions { display: flex; gap: 4px; }
@@ -438,7 +438,7 @@ kbd { padding: 2px 5px; border: 1px solid var(--border); border-radius: 4px; bac
 .icon-action.danger-text:hover { color: var(--danger); }
 .list-row > span:nth-child(2) { min-width: 0; flex: 1; }
 .list-row strong, .list-row small { display: block; }
-.list-row small { margin-top: 3px; color: var(--muted); font-size: calc(11px * var(--text-scale, 1)); }
+.list-row small { margin-top: 3px; color: var(--muted); font-size: var(--fs-secondary); line-height: var(--lh-13); }
 .history-actions { display: flex; align-items: center; gap: 5px; }
 /* Monitor lives inside Sharing now: the nested page keeps its cards but drops
    the page padding, so it reads as one more section of the same page. */
@@ -1307,7 +1307,7 @@ kbd { padding: 2px 5px; border: 1px solid var(--border); border-radius: 4px; bac
 .models-page { max-width: 880px; }
 .page-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
 .page-head h2 { margin: 0; color: var(--text); font-size: calc(16px * var(--text-scale, 1)); font-weight: 600; letter-spacing: -.01em; }
-.page-head p { margin: 2px 0 0; color: var(--faint); font-size: calc(12px * var(--text-scale, 1)); }
+.page-head p { margin: 2px 0 0; color: var(--faint); font-size: var(--fs-secondary); line-height: var(--lh-13); }
 .page-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 6px; }
 .section-tabs { display: flex; gap: 2px; margin-bottom: 12px; border-bottom: 1px solid var(--border); }
 .section-tabs button { position: relative; display: flex; flex-direction: column; gap: 0; padding: 4px 10px 7px; border: 0; border-radius: 0; background: transparent; color: var(--muted); text-align: left; }
@@ -1692,11 +1692,6 @@ kbd { padding: 2px 5px; border: 1px solid var(--border); border-radius: 4px; bac
 /* .page carries its own padding later in the sheet, and .main header pads every
    header inside the panel; both are outranked here. */
 /* .page sets its own padding later in the sheet; this is one class more specific. */
-.page.changelog-page { max-width: 960px; padding: 26px 24px 40px; }
-.changelog-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; padding: 0 0 20px; border-bottom: 1px solid var(--border); margin-bottom: 26px; }
-.changelog-head label { display: block; margin: 0 0 2px; color: var(--faint); font-size: calc(11px * var(--text-scale, 1)); font-weight: 600; letter-spacing: .08em; }
-.changelog-head h2 { margin: 6px 0 6px; color: var(--text); font-size: calc(26px * var(--text-scale, 1)); font-weight: 650; letter-spacing: -.03em; }
-.changelog-head p { margin: 0; color: var(--muted); font-size: calc(13.5px * var(--text-scale, 1)); line-height: 1.6; }
 .changelog-count { flex: 0 0 auto; color: var(--faint); font-size: calc(12px * var(--text-scale, 1)); }
 .release-list { display: flex; flex-direction: column; gap: 14px; }
 .release-card { padding: 22px 24px 20px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
@@ -1714,7 +1709,7 @@ kbd { padding: 2px 5px; border: 1px solid var(--border); border-radius: 4px; bac
 .release-code { display: inline-block; margin-right: 6px; padding: 1px 6px; border-radius: 5px; background: var(--sunken); color: var(--accent-text); font: calc(11.5px * var(--text-scale, 1)) var(--font-mono); }
 .release-section li { position: relative; padding-left: 14px; color: var(--muted); font-size: calc(13px * var(--text-scale, 1)); line-height: 1.6; }
 .release-section li::before { content: ""; position: absolute; left: 0; top: .62em; width: 5px; height: 5px; border-radius: 50%; background: color-mix(in srgb, var(--accent) 70%, var(--faint)); }
-@media (max-width: 720px) { .changelog-head { flex-direction: column; align-items: flex-start; } .release-card { padding: 18px; } }
+@media (max-width: 720px) { .release-card { padding: 18px; } }
 .timeline { display: flex; flex-direction: column; }
 .timeline-row { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 28px; padding: 20px 0; border-top: 1px solid var(--border); }
 .timeline-row:first-child { border-top: 0; padding-top: 6px; }
@@ -1762,7 +1757,7 @@ kbd { padding: 2px 5px; border: 1px solid var(--border); border-radius: 4px; bac
   background: transparent;
 }
 .page-head::after { display: none; content: none; }
-.page-head h2 { margin: 0; color: var(--text); font-size: calc(15px * var(--text-scale, 1)); font-weight: 600; letter-spacing: -.01em; white-space: nowrap; }
+.page-head h2 { margin: 0; color: var(--text); font-size: var(--fs-title); line-height: var(--lh-20); font-weight: 500; letter-spacing: -.01em; white-space: nowrap; }
 .page-head p, .page-head label, .page-head small { display: none; }
 .page-head .page-actions, .page-head .header-actions { display: flex; margin-left: auto; align-items: center; gap: 6px; }
 .chat-head { margin: 0; padding: 0 24px; gap: 22px; }
