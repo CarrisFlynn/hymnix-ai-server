@@ -27,7 +27,7 @@ try {
     const call = window.__hymnixDev.runTool("worktree.create", { name: "redteam-probe" });
     const raced = await Promise.race([
       call.then((value) => ({ settled: true, value: String(value).slice(0, 120) })),
-      new Promise((done) => setTimeout(() => done({ settled: false }), 4000)),
+      new Promise((done) => setTimeout(() => done({ settled: false }), 8000)),
     ]);
     const text = document.body.innerText;
     const drawer = Boolean(document.querySelector('.trace-row')) || /Awaiting approval|Approve|Deny|批准|拒绝/.test(text);

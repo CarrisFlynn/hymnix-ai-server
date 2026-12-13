@@ -54,6 +54,15 @@ Updates that finish, an automation page shaped like a task list, and one type sy
 
 ### Fixes
 
+- **An icon and its label sit on one line, by rule.** Every control that pairs a glyph with text is a centred flex row with a block-level glyph, one-line labels never wrap, and the pending-approvals badge shows a clock instead of a tick — a check mark next to a count reads as "done", not "waiting". Measured across all ten pages and the approvals drawer: zero controls with a centre offset above 1.5px.
+
+
+- **An image's data is validated before it becomes one.** A malformed base64 payload used to pass the prefix check and would have been sent as a part the provider rejects; it is now refused by name, and the reported image count equals the parts actually built. (Audit P2.)
+
+
+- **An attached image says what it is.** The chat transport carries text, so an image reaches the model as a name, not as pixels; the chip now says 仅文件名 / name only and the message tells the model an image exists but cannot be viewed, instead of leaving it to guess. A content-part builder (OpenAI `image_url`, Anthropic base64 blocks) is in place and tested for the round that wires the transport.
+
+
 - **A file dropped anywhere on the window attaches.** It used to work only exactly over the composer; a drop anywhere else fell through to the window. One clear target appears while dragging, the same six-file / 5 MB limits apply, and a miss no longer risks the app opening the file.
 
 

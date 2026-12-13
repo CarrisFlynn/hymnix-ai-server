@@ -2399,3 +2399,20 @@ kbd { padding: 2px 5px; border: 1px solid var(--border); border-radius: 4px; bac
 .drop-card { display: flex; flex-direction: column; gap: 4px; align-items: center; padding: 26px 40px; border: 2px dashed var(--accent); border-radius: 14px; background: var(--surface); color: var(--text); text-align: center; }
 .drop-card strong { font-size: var(--fs-emphasis); }
 .drop-card span { color: var(--muted); font-size: var(--fs-secondary); }
+
+/* An image today reaches the model as a name; the chip says so rather than implying
+   the picture was read. */
+.attach-note { padding: 1px 5px; border: 1px solid var(--border); border-radius: 999px; color: var(--muted); font-size: calc(10px * var(--text-scale, 1)); font-style: normal; }
+
+/* Icon and label share one line, always.
+   Inline SVG sits on the text baseline, which leaves a 1–2px vertical offset inside a
+   button and can push a two-part control (icon + count) off centre. Every control that
+   pairs a glyph with text is a flex row with centred items, and the glyph is a block,
+   so the box centres the ink instead of the baseline centring the box. */
+button, .chip, .status-pill, .head-badge { align-items: center; }
+button svg, .chip svg, .status-pill svg, .head-badge svg, .cb-chip svg, .icon-action svg {
+  display: block;
+  flex: none;
+  align-self: center;
+}
+.head-badge span, .cb-chip span, .status-pill span { line-height: 1; }

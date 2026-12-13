@@ -7,6 +7,7 @@ import "./styles.css";
 import "./orbit-v2.css";
 import { transcriptFingerprint } from "./lib/fingerprint";
 import { clampFontSize } from "../shared/type-scale.ts";
+import { buildMessageContent } from "../shared/message-content.ts";
 import { buildStars, KNOB_INSET, energyFor, fillBackgroundFor, KNOB_RADIUS, KNOB_SIZE, knobLeft, particleCountFor, starTiming, valueColorFor } from "./effort-slider";
 
 /** Pointer x → 0..1 across the travel the knob actually has (one radius in from each end). */
@@ -249,6 +250,7 @@ const ICONS: Record<string, string> = {
   Models: "M4 7h16v10H4zM9 7v10M15 7v10",
   Tools: "M14 4l6 6-9 9H5v-6z",
   Approvals: "M5 12l4 4 9-9",
+  Pending: "M12 7v5l3.5 2M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18",
   Plugins: "M9 4v3M15 4v3M6 7h12v6a6 6 0 0 1-12 0z",
   Terminal: "M5 7l5 4-5 4M12 15h6",
   Monitor: "M4 5h16v10H4zM9 19h6M12 15v4",
@@ -367,7 +369,7 @@ function formatDuration(seconds: number | undefined): string {
   return `${r}s`;
 }
 
-type Attachment = { id: string; name: string; size: number; kind: "text" | "image" | "file"; text?: string };
+type Attachment = { id: string; name: string; size: number; kind: "text" | "image" | "file"; text?: string; dataUrl?: string };
 
 function optionalBool(key: string, fallback = false): boolean {
   try { const value = localStorage.getItem(key); return value == null ? fallback : value === "1"; } catch { return fallback; }
@@ -2844,10 +2846,14 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     // use until the user found the load button.
     const ready = usingCloud ? !!cloudModel.trim() && !!cloudBase.trim() : !!model;
     if (!ready) { setStartupNote(t("Pick a model, start Ollama, or switch to Cloud API.")); window.setTimeout(() => setStartupNote(""), 5000); return { ok: false, error: "no_model" }; }
-    const attached = attachments.map((item) => item.kind === "text" && item.text
-      ? `[Attached: ${item.name}]\n\`\`\`\n${item.text}\n\`\`\``
-      : `[Attached: ${item.name} · ${Math.max(1, Math.round(item.size / 1024))} KB]`).join("\n\n");
-    const text = attached ? (promptText ? promptText + "\n\n" : "") + attached : promptText;
+    // Images go to the model as images when the provider and the model can take them;
+    // a local text model is told what it cannot see instead of guessing.
+    // The chat transport still carries strings, not content parts, so an image can be
+    // named but not seen. The builder is called in text mode on purpose: the model is
+    // told an image exists and that it cannot view it, instead of being left to guess.
+    const built = buildMessageContent(promptText, attachments, "text");
+    const text = built.content as string;
+    if (built.skipped.length) { setStartupNote(tf("{name} could not be sent as an image.", { name: built.skipped[0] })); window.setTimeout(() => setStartupNote(""), 5000); }
     const history = historyOverride ?? (editingMessageIndex == null ? messages : messages.slice(0, editingMessageIndex));
     const next: Message[] = [...history, { role: "user", content: text, at: stamp() }, { role: "assistant", content: "", at: stamp() }];
     setMessages(next); if (textOverride === undefined) setDraft(""); setAttachments([]); setEditingMessageIndex(null); setError("");
@@ -3124,7 +3130,13 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
         : (/^(text\/|application\/(json|xml|javascript))/i.test(file.type) || /\.(txt|md|json|js|ts|tsx|css|html|py|sh|yml|yaml|log|csv)$/i.test(file.name)) ? "text" : "file";
       let body: string | undefined;
       if (kind === "text") { try { body = (await file.text()).slice(0, 20000); } catch { /* unreadable file */ } }
-      picked.push({ id: crypto.randomUUID(), name: file.name, size: file.size, kind, text: body });
+      // An image is read as a data URL so the provider can actually receive it; above
+      // the cap it stays a name and the message says so.
+      let dataUrl: string | undefined;
+      if (kind === "image" && file.size <= 2_000_000) {
+        try { dataUrl = await new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result || "")); reader.onerror = () => reject(new Error("read_failed")); reader.readAsDataURL(file); }); } catch { /* keep the name only */ }
+      }
+      picked.push({ id: crypto.randomUUID(), name: file.name, size: file.size, kind, text: body, ...(dataUrl ? { dataUrl } : {}) });
     }
     if (picked.length) setAttachments((current) => [...current, ...picked].slice(0, 6));
   }
@@ -3703,7 +3715,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
           </span>)}
           <button type="button" className="deliverable-clear" onClick={() => setDeliverables([])} aria-label={t("Hide deliverables")} data-tip={t("Hide deliverables")}>×</button>
         </div>}
-        {attachments.length > 0 && <div className="attachment-strip" aria-label={t("Attachments")}>{attachments.map((item) => <span className="attachment-chip" key={item.id}><span aria-hidden="true">{item.kind === "image" ? "▣" : "▤"}</span><span className="attachment-name">{item.name}</span><small>{Math.max(1, Math.round(item.size / 1024))} KB</small><button type="button" aria-label={tf("Remove {name}", { name: item.name })} onClick={() => setAttachments((current) => current.filter((entry) => entry.id !== item.id))}>×</button></span>)}</div>}
+        {attachments.length > 0 && <div className="attachment-strip" aria-label={t("Attachments")}>{attachments.map((item) => <span className="attachment-chip" key={item.id}><span aria-hidden="true">{item.kind === "image" ? "▣" : "▤"}</span><span className="attachment-name">{item.name}</span><small>{Math.max(1, Math.round(item.size / 1024))} KB</small>{item.kind === "image" && <em className="attach-note">{t("name only")}</em>}<button type="button" aria-label={tf("Remove {name}", { name: item.name })} onClick={() => setAttachments((current) => current.filter((entry) => entry.id !== item.id))}>×</button></span>)}</div>}
         {slashMatches.length > 0 && <div className="slash-menu" role="listbox" aria-label={t("Slash commands")}>
           {slashMatches.map((item, index) => <button type="button" role="option" aria-selected={index === slashIndex} key={item.name} className={index === slashIndex ? "active" : ""}
             onMouseEnter={() => setSlashIndex(index)}
@@ -5565,7 +5577,7 @@ function renderAutomation() {
       <div className="titlebar-drag" />
       {(approvals.length > 0 || runningJobs > 0) && <div className="tb-badges">
         {approvals.length > 0 && <button type="button" className="head-badge alert" onClick={() => { setApprovalsOpen(true); setApprovalsTab("pending"); void refreshApprovals(); }} aria-label={tf("{count} pending approvals", { count: String(approvals.length) })} title={t("Approvals")}>
-          <Icon name="Approvals" /><span>{approvals.length}</span>
+          <Icon name="Pending" /><span>{approvals.length}</span>
         </button>}
         {runningJobs > 0 && <button type="button" className="head-badge live" onClick={() => setActive("Jobs")} aria-label={tf("{count} running jobs", { count: String(runningJobs) })} title={t("Background jobs")}>
           <span className="badge-dot" aria-hidden="true" /><span>{runningJobs}</span>
