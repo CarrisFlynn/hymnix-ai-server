@@ -1,3 +1,4 @@
+import { formatWebContext } from "../shared/web-context.ts";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { ApprovalRecord, AutomationTask, DesktopApi, GatewayHealth, PluginDescriptor, ProviderKind, ProviderProfile, TerminalBridgeReply, ToolDescriptor, JobView, ScheduleRule } from "../shared/protocol";
@@ -590,6 +591,11 @@ function App() {
   const [textScale, setTextScale] = useState<number>(() => { try { return Math.min(150, Math.max(90, Number(localStorage.getItem("hymnix.textScale") || 100))); } catch { return 100; } });
   const [softenAccent, setSoftenAccent] = useState<boolean>(() => { try { return localStorage.getItem("hymnix.softenAccent") === "1"; } catch { return false; } });
   const [enterSwaps, setEnterSwaps] = useState<boolean>(() => optionalBool("hymnix.enterSwaps"));
+  const [webOpen, setWebOpen] = useState(false);
+  const [webUrl, setWebUrl] = useState("");
+  const [webBusy, setWebBusy] = useState(false);
+  const [webError, setWebError] = useState("");
+  const [webPreview, setWebPreview] = useState<{ body: string; truncated: boolean; title?: string } | null>(null);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [slashIndex, setSlashIndex] = useState(0);
   const [systemPrompt, setSystemPrompt] = useState<string>(() => { try { return localStorage.getItem("hymnix.systemPrompt") || ""; } catch { return ""; } });
@@ -3561,6 +3567,31 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     </div>;
   }
 
+  /** Read one page through web.fetch — the same guarded path the agent uses. */
+  async function readWebPage(): Promise<void> {
+    const url = webUrl.trim();
+    if (!url) { setWebError(t("Paste a page address first")); return; }
+    setWebBusy(true); setWebError(""); setWebPreview(null);
+    try {
+      const answer = await window.hymnix.tools.call({ requestId: "web-" + Date.now(), tool: "web.fetch", args: { url } });
+      const result = (answer && typeof answer === "object" && "result" in answer ? (answer as { result: unknown }).result : answer) as { url?: string; text?: string; title?: string } | null;
+      if (!answer || (answer as { ok?: boolean }).ok === false || !result || typeof result.text !== "string") {
+        setWebError(t("That page could not be read"));
+        return;
+      }
+      setWebPreview({ ...formatWebContext(result.url || url, result.text, result.title), title: result.title });
+    } catch {
+      setWebError(t("That page could not be read"));
+    } finally {
+      setWebBusy(false);
+    }
+  }
+  function insertWebContext(): void {
+    if (!webPreview) return;
+    setDraft((current) => (current.trim() ? current.trimEnd() + "\n\n" : "") + webPreview.body + "\n\n");
+    setWebOpen(false); setWebUrl(""); setWebPreview(null);
+    window.setTimeout(() => composerRef.current?.focus(), 0);
+  }
   function renderChat() {
     const localOffline = source === "local" && !remoteActive() && health?.ollama === false;
     const noLocalModels = source === "local" && health !== null && !localOffline && models.length === 0;
@@ -3663,6 +3694,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
         <div className="composer-bar">
           <input ref={fileInputRef} type="file" multiple hidden onChange={(event) => { if (event.target.files?.length) void addFiles(event.target.files); event.target.value = ""; }} />
           <button type="button" className="cb-icon" onClick={() => fileInputRef.current?.click()} aria-label={t("Attach a file")} data-tip={t("Attach a file")}><Icon name="Plus" /></button>
+          <button type="button" className="cb-icon" onClick={() => { setWebOpen(true); setWebError(""); }} aria-label={t("Read a web page")} data-tip={t("Read a web page")}><Icon name="Gateway" /></button>
           <div className="policy-wrap">
             <button type="button" className="cb-chip approval" onClick={() => setPolicyMenu((value) => !value)} aria-expanded={policyMenu} aria-haspopup="listbox" title={t("Tool policy")}>
               <Icon name="Approvals" />{t(TOOL_POLICIES.find((level) => level.id === toolPolicy)?.label || "Workspace writes")}
@@ -5641,6 +5673,24 @@ function renderAutomation() {
       </section>
     </div>}
     {clearAllConfirm && <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setClearAllConfirm(false); }}><section className="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="clear-history-title"><div className="dialog-icon">!</div><h2 id="clear-history-title">{tf("Delete {count} conversations?", { count: String(sessions.length) })}</h2><p>{t("All saved conversations will be removed. You can undo this for 10 seconds.")}</p><div className="dialog-actions"><button type="button" className="btn" autoFocus onClick={() => setClearAllConfirm(false)}>{t("Cancel")}</button><button type="button" className="btn danger" onClick={clearAllSessions}>{tf("Delete {count} conversations", { count: String(sessions.length) })}</button></div></section></div>}
+    {webOpen && <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setWebOpen(false); }}>
+      <section className="confirm-dialog web-dialog" role="dialog" aria-modal="true" aria-labelledby="web-dialog-title">
+        <h3 id="web-dialog-title">{t("Read a web page")}</h3>
+        <p className="panel-note">{t("The page is fetched through the same guarded path the agent uses; private and loopback addresses are refused.")}</p>
+        <label className="automation-field"><span>{t("Page address")}</span>
+          <input value={webUrl} onChange={(event) => setWebUrl(event.target.value)} placeholder="https://example.com/article" spellCheck={false} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void readWebPage(); } }} />
+        </label>
+        {webError && <p className="error" role="alert">{webError}</p>}
+        {webPreview && <label className="automation-field"><span>{(webPreview.title || t("Preview")) + (webPreview.truncated ? " · " + t("truncated") : "")}</span>
+          <textarea readOnly rows={8} value={webPreview.body} className="web-preview" />
+        </label>}
+        <div className="dialog-actions">
+          <button type="button" className="btn ghost" onClick={() => setWebOpen(false)}>{t("Close")}</button>
+          <button type="button" className="btn" disabled={webBusy} onClick={() => void readWebPage()}>{t(webBusy ? "Reading…" : "Read page")}</button>
+          <button type="button" className="btn primary" disabled={!webPreview} onClick={insertWebContext}>{t("Insert into message")}</button>
+        </div>
+      </section>
+    </div>}
     {modelDeleteTarget && <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setModelDeleteTarget(null); }}><section className="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="delete-model-title"><div className="dialog-icon danger">!</div><h2 id="delete-model-title">{t("Delete model")}</h2><p>{tf("Delete model {model} from this device? This cannot be undone.", { model: modelDeleteTarget })}</p><div className="dialog-actions"><button type="button" className="btn" autoFocus onClick={() => setModelDeleteTarget(null)}>{t("Cancel")}</button><button type="button" className="btn danger" onClick={() => { void modelAction("delete", modelDeleteTarget); setModelDeleteTarget(null); }}>{t("Delete model")}</button></div></section></div>}
     {pluginDeleteTarget && <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setPluginDeleteTarget(null); }}><section className="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="uninstall-plugin-title"><div className="dialog-icon danger">!</div><h2 id="uninstall-plugin-title">{tf("Uninstall {name}?", { name: pluginDeleteTarget.name })}</h2><p>{t("Uninstall moves the plugin to its local recovery folder.")}</p><div className="dialog-actions"><button type="button" className="btn" autoFocus onClick={() => setPluginDeleteTarget(null)}>{t("Cancel")}</button><button type="button" className="btn danger" disabled={!!pluginActionBusy} onClick={() => void uninstallPlugin()}>{t("Uninstall")}</button></div></section></div>}
     {toast && <div className="toast" role="status"><span>{toast.message}</span>{toast.action && toast.undo && <button type="button" onClick={toast.undo}>{toast.action}</button>}<button type="button" className="toast-close" onClick={() => setToast(null)} aria-label={t("Dismiss")}>×</button></div>}

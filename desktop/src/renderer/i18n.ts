@@ -1,6 +1,16 @@
 export type Lang = "en" | "zh";
 
 export const zh: Record<string, string> = {
+  "The page is fetched through the same guarded path the agent uses; private and loopback addresses are refused.": "页面走与 Agent 相同的受保护通道抓取；本机与内网地址会被拒绝。",
+  "That page could not be read": "这一页读不出来",
+  "Paste a page address first": "先粘贴一个网页地址",
+  "truncated": "已截取",
+  "Preview": "预览",
+  "Insert into message": "插入到消息",
+  "Reading…": "读取中…",
+  "Read page": "读取",
+  "Page address": "网页地址",
+  "Read a web page": "读取网页",
   "Imported session": "导入的会话",
   "That file is not a Hymnix session": "这个文件不是 Hymnix 会话文件",
   "Session imported": "会话已导入",

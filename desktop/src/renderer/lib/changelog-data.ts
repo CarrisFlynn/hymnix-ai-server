@@ -251,6 +251,30 @@ export const CHANGELOG: ChangelogRelease[] = [
             "en": "Import from History as a new conversation; format and version checked."
           }
         ]
+      },
+      {
+        "title": {
+          "zh": "读取网页",
+          "en": "Reading a page"
+        },
+        "items": [
+          {
+            "label": {
+              "zh": "入口",
+              "en": "entry"
+            },
+            "zh": "输入框一键读页，走受保护的 web.fetch，带来源与标题引用进消息。",
+            "en": "One composer button reads a page through guarded web.fetch and quotes it with its source."
+          },
+          {
+            "label": {
+              "zh": "截断",
+              "en": "limits"
+            },
+            "zh": "长页按句子截断并注明保留字数。",
+            "en": "Long pages are cut at a sentence and say how much was kept."
+          }
+        ]
       }
     ]
   },

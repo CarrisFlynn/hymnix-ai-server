@@ -54,6 +54,11 @@ Updates that finish, an automation page shaped like a task list, and one type sy
 - **A conversation can move between machines.** "Save as session file" writes one `.hymnix.json` — name, model and messages — and History has one "Import session" button that opens it as a new conversation, ready to continue.
 - **The file is checked, not trusted:** a foreign file, a newer version, an empty conversation or one with unknown roles is refused with a reason; 5000 messages and 8 MB are the limits.
 
+### Reading a page into a message
+
+- **One button turns a URL into context.** Composer's page button fetches the address through the same guarded `web.fetch` the agent uses (HTML becomes readable text, private and loopback addresses refused) and quotes it into the message with its source and title.
+- **Long pages are cut at a sentence** and say how much was kept; an empty page says so instead of quoting nothing.
+
 ### Fixes
 
 - **Settings stays reachable on a narrow window:** the section menu wraps instead of disappearing behind a horizontal scroll, and the language switch keeps its own width instead of stretching across the card.
