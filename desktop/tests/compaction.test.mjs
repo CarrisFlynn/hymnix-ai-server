@@ -100,3 +100,23 @@ test("the summary is on the wire exactly once, where it sits on screen", () => {
   assert.equal(wire.length, folded.messages.length, "system prompt plus every kept message");
   assert.deepEqual(buildWire([{ role: "assistant", content: "   " }]), [], "an empty placeholder is not sent");
 });
+
+
+test("wire keeps user images for model rounds and never assigns them to assistant turns", () => {
+  const pixels = [{ mime: "image/png", data: "iVBORw0KGgo=", name: "shot.png" }];
+  const rows = buildWire([
+    { role: "user", content: "[Image: shot.png]", images: pixels },
+    { role: "assistant", content: "I see it" },
+    { role: "assistant", content: "not mine", images: pixels },
+  ], "system");
+  assert.deepEqual(rows[1].images, pixels);
+  assert.equal(rows[2].images, undefined);
+  assert.equal(rows[3].images, undefined);
+});
+
+test("an image-only user turn is not dropped by the wire builder", () => {
+  const rows = buildWire([{ role: "user", content: "", images: [{ mime: "image/png", data: "iVBORw0KGgo=" }] }]);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].role, "user");
+  assert.equal(rows[0].images.length, 1);
+});

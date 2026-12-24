@@ -34,7 +34,7 @@ function readTheme() {
   };
 }
 
-export function TerminalPane({ cwd, lang, onSessionChange }: { cwd: string; lang?: "zh" | "en"; onSessionChange?: (sessionId: string | null) => void }) {
+export function TerminalPane({ cwd, lang, preferredProfile, onSessionChange }: { cwd: string; lang?: "zh" | "en"; preferredProfile?: string; onSessionChange?: (sessionId: string | null) => void }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<Terminal | null>(null);
   const fitRef = useRef<FitAddon | null>(null);
@@ -48,7 +48,7 @@ export function TerminalPane({ cwd, lang, onSessionChange }: { cwd: string; lang
    */
   const settleUntilRef = useRef(0);
   const [profiles, setProfiles] = useState<Profile[]>([]);
-  const [profile, setProfile] = useState("pwsh");
+  const [profile, setProfile] = useState(preferredProfile || "pwsh");
   const [running, setRunning] = useState(false);
   const [note, setNote] = useState("");
 
@@ -58,8 +58,8 @@ export function TerminalPane({ cwd, lang, onSessionChange }: { cwd: string; lang
     if (!host) return;
     const term = new Terminal({
       fontFamily: "var(--font-mono, Consolas, monospace)",
-      fontSize: 13,
-      lineHeight: 1.25,
+      fontSize: 14,
+      lineHeight: 1.35,
       letterSpacing: 0,
       fontWeight: 400,
       cursorBlink: true,

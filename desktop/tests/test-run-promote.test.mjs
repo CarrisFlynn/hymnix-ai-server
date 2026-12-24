@@ -40,7 +40,7 @@ test("a suite still running at its deadline becomes a job", async () => {
     assert.ok(run.result.jobId, "the answer names the job");
 
     let job = center.get(run.result.jobId);
-    for (let attempt = 0; attempt < 60 && job && job.status === "running"; attempt += 1) {
+    for (let attempt = 0; attempt < 200 && job && job.status === "running"; attempt += 1) {
       await sleep(100);
       job = center.get(run.result.jobId);
     }

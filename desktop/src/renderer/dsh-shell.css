@@ -1,0 +1,1040 @@
+/* ==========================================================================
+   DSH-informed shell for Hymnix Orbit 1.7.0
+   Structural rules are adapted from DeepSeek Harness' AppFrame, SidebarRoot,
+   ConversationRoot and InputBar: a 280px sidebar, a 56px caption/sidebar rail,
+   880px reading column, 2-row conversation header, rounded white input card,
+   blue active tabs, and restrained motion. Tokens stay theme-aware below the
+   default Camellia surface so the nine Hymnix themes still work.
+   ========================================================================== */
+
+/* The default light palette lives in styles/themes/dsh-shell.css so component CSS can stay token-only. */
+.app {
+  --side-width: 280px;
+  --reading-width: 780px;
+  --dsh-radius-sm: 8px;
+  --dsh-radius-md: 12px;
+  --dsh-radius-lg: 16px;
+  --dsh-radius-input: 20px;
+  --dsh-motion: cubic-bezier(0.2, 0.8, 0.2, 1);
+  grid-template-columns: var(--side-width) minmax(0, 1fr);
+  grid-template-rows: 44px minmax(0, 1fr) 24px;
+  background: var(--sidebar);
+}
+
+/* Caption strip: quiet chrome, no heavy divider. */
+.app .titlebar {
+  height: 44px;
+  gap: 10px;
+  padding: 0 8px 0 12px;
+  border: 0;
+  background: var(--sidebar);
+}
+.app .tb-left { gap: 2px; }
+.app .tb-icon, .app .panel-toggle {
+  display: grid; place-items: center; width: 30px; height: 30px; padding: 0;
+  border: 0; border-radius: 8px; background: transparent; color: var(--muted);
+  transition: background 140ms var(--dsh-motion), color 140ms var(--dsh-motion);
+}
+.app .tb-icon:hover, .app .panel-toggle:hover { background: var(--highlight); color: var(--text); }
+.app .tb-icon svg, .app .panel-toggle svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.app .tb-window { gap: 0; margin-left: 2px; }
+.app .tb-window button { width: 36px; height: 30px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-size: 13px; transition: background 120ms ease, color 120ms ease; }
+.app .tb-window button:hover { background: var(--highlight); color: var(--text); }
+.app .tb-window button.close:hover { background: var(--window-close-hover, var(--danger)); color: var(--on-window-close, var(--on-accent)); }
+.app .tb-badges { display: flex; align-items: center; gap: 4px; -webkit-app-region: no-drag; }
+.app .head-badge { height: 26px; padding: 0 8px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--muted); font-size: 11px; transition: background 140ms ease, border-color 140ms ease; }
+.app .head-badge:hover { background: var(--highlight); border-color: var(--border-strong); }
+.app .head-badge.alert { color: var(--warning); }
+.app .badge-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--success); }
+.app .preview-close { height: 26px; padding: 0 9px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface); margin-right: 6px; font-size: 12px; }
+
+/* Sidebar — the DSH composition: brand, surface switch, New, workspace, sessions. */
+.app .side {
+  gap: 0; padding: 6px 8px 6px; border: 0; background: var(--sidebar);
+  overflow-y: auto; scrollbar-width: thin;
+}
+.app .side-brand-wrap { order: 0; }
+.app .surface-switch { order: 1; }
+.app .side-new { order: 2; }
+.app .side-workspace { order: 3; }
+.app .side-sessions { order: 4; }
+.app .side-nav { order: 5; }
+.app .side-foot { order: 6; }
+.app .side-brand-wrap { margin: 0 0 8px; }
+.app .side-brand {
+  display: flex; width: 100%; height: 40px; align-items: center; gap: 8px; padding: 0 8px;
+  border: 0; border-radius: 8px; background: transparent; color: var(--text); text-align: left;
+}
+.app .side-brand:hover { background: var(--highlight); }
+.app .side-brand img { width: 30px; height: 30px; flex: 0 0 30px; border-radius: 0; object-fit: contain; filter: drop-shadow(0 2px 5px color-mix(in srgb, var(--accent) 18%, transparent)); }
+.app .side-brand-name { flex: 0 1 auto; overflow: hidden; font-size: 18px; font-weight: 600; letter-spacing: -0.02em; text-overflow: ellipsis; white-space: nowrap; }
+.app .side-brand-version { flex: 0 0 auto; margin-left: 1px; padding: 1px 5px; border-radius: 4px; background: var(--sunken); color: var(--muted); font: 10px var(--font-mono); }
+.app .side-brand > svg { display: none; }
+
+/* Persistent two-surface switcher: Orbit is an agent, AI is a plain chat. */
+.app .surface-switch {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 4px; flex: 0 0 auto;
+  padding: 4px; margin: 0 2px 8px; border: 1px solid var(--border); border-radius: 12px; background: var(--sunken);
+}
+.app .surface-switch-btn {
+  display: flex; min-width: 0; min-height: 42px; align-items: center; gap: 7px; padding: 5px 7px;
+  border: 0; border-radius: 9px; background: transparent; color: var(--muted); text-align: left;
+  transition: background 160ms var(--dsh-motion), color 160ms var(--dsh-motion), box-shadow 160ms var(--dsh-motion), transform 90ms ease;
+}
+.app .surface-switch-btn:active { transform: scale(0.985); }
+.app .surface-switch-btn:hover { color: var(--text); }
+.app .surface-switch-btn.active { background: var(--surface); color: var(--text); box-shadow: 0 1px 3px rgba(15,17,21,.10), 0 0 0 0.5px var(--border); }
+.app .surface-switch-btn[data-surface="orbit"].active { color: var(--accent-text); }
+.app .surface-switch-btn[data-surface="ai"].active { color: var(--text); }
+.app .surface-switch-icon { display: grid; width: 22px; height: 22px; flex: 0 0 22px; place-items: center; border-radius: 7px; background: transparent; }
+.app .surface-switch-btn[data-surface="orbit"] .surface-switch-icon { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.app .surface-switch-btn[data-surface="ai"] .surface-switch-icon { background: color-mix(in srgb, var(--text) 7%, transparent); }
+.app .surface-switch-icon svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.app .surface-switch-copy { display: flex; min-width: 0; flex-direction: column; line-height: 1.15; }
+.app .surface-switch-copy strong { overflow: hidden; font-size: 12px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.app .surface-switch-copy small { overflow: hidden; margin-top: 2px; color: var(--faint); font-size: 9.5px; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 38px elevated new-session button, the DSH sidebar's primary action. */
+.app .side-new {
+  justify-content: center; height: 38px; margin: 0 2px 8px; gap: 7px;
+  border: 1px solid var(--border); border-radius: 12px; background: var(--surface);
+  color: var(--text); font-size: 14px; font-weight: 500;
+  box-shadow: 0 1px 2px rgba(15,17,21,.04);
+  transition: background 140ms var(--dsh-motion), border-color 140ms var(--dsh-motion), box-shadow 140ms var(--dsh-motion);
+}
+.app .side-new:hover { border-color: var(--border-strong); background: var(--surface); box-shadow: 0 2px 6px rgba(15,17,21,.08); }
+.app .side-new svg { width: 15px; height: 15px; }
+.app .side-new kbd { display: none; }
+
+.app .side-workspace { margin: 0; padding: 2px 0 3px; border: 0; gap: 1px; }
+.app .ws-head { height: 28px; padding: 0 2px 0 6px; }
+.app .ws-label { padding-left: 4px; font-size: 11px; font-weight: 500; letter-spacing: 0.02em; color: var(--faint); }
+.app .ws-icon { width: 24px; height: 24px; border: 0; border-radius: 6px; color: var(--faint); transition: background 140ms ease, color 140ms ease; }
+.app .ws-icon:hover { background: var(--highlight); color: var(--text); }
+.app .ws-icon svg { width: 13px; height: 13px; }
+.app .ws-item {
+  height: 34px; margin: 0; padding: 0 8px; border: 0; border-radius: 8px;
+  color: var(--text); font-size: 13.5px; font-weight: 500;
+}
+.app .ws-item:hover { background: var(--highlight); }
+.app .ws-item svg { width: 15px; height: 15px; stroke: var(--faint); }
+
+/* Session rows: quiet until hovered; selected gets a soft wash, not a loud pill. */
+.app .side-sessions { gap: 1px; padding: 2px 0 8px; margin-top: 2px; }
+.app .side-group-label { padding: 8px 8px 4px; font-size: 10.5px; font-weight: 600; letter-spacing: 0.04em; }
+.app .side-session-row { position: relative; }
+.app .side-session {
+  height: 34px; gap: 7px; padding: 0 8px; border: 0; border-radius: 8px;
+  background: transparent; color: var(--muted); font-size: 13px; font-weight: 450;
+  transition: background 130ms ease, color 130ms ease;
+}
+.app .side-session:hover { background: var(--highlight); color: var(--text); }
+.app .side-session.active { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); font-weight: 500; }
+.app .side-session-title { flex: 1 1 auto; min-width: 0; }
+.app .side-session-time { margin-left: auto; color: var(--faint); font-size: 10.5px; font-weight: 400; white-space: nowrap; }
+.app .side-session-pin { color: var(--accent-text); }
+.app .side-session-delete { right: 6px; }
+.app .side-all { margin: 4px 8px 0; font-size: 12px; color: var(--faint); }
+.app .side-empty { padding: 8px; color: var(--faint); font-size: 12.5px; }
+.app[data-surface="ai"] .side-session.active { background: color-mix(in srgb, var(--text) 7%, transparent); }
+.app[data-surface="orbit"] .side-session.active { background: color-mix(in srgb, var(--accent) 10%, transparent); color: var(--text); }
+
+/* Global tools are compact and stay out of the conversation flow. */
+.app .side-nav {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 2px 4px; padding: 6px 2px;
+  border-top: 1px solid var(--border); flex: 0 0 auto;
+}
+.app .side-nav::before { content: "工作台"; grid-column: 1 / -1; padding: 2px 6px 4px; color: var(--faint); font-size: 10.5px; font-weight: 500; letter-spacing: 0.03em; }
+.app[data-lang="en"] .side-nav::before { content: "WORKBENCH"; }
+.app .side-row {
+  height: 29px; gap: 6px; padding: 0 6px; border-radius: 7px;
+  color: var(--muted); font-size: 11.5px; font-weight: 450;
+}
+.app .side-row svg { width: 14px; height: 14px; flex: 0 0 14px; }
+.app .side-row:hover { background: var(--highlight); color: var(--text); }
+.app .side-row.active { background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--text); font-weight: 550; }
+.app .side-row.active svg { stroke: var(--text); }
+
+.app .side-foot { gap: 2px; padding-top: 6px; border-top: 1px solid var(--border); }
+.app .side-usage { padding: 5px 7px 7px; border: 0; border-radius: 9px; background: transparent; }
+.app .side-usage-head { font-size: 10.5px; }
+.app .side-usage-bar { height: 3px; background: color-mix(in srgb, var(--text) 8%, transparent); }
+.app .side-usage-bar i { background: var(--accent); }
+.app .side-account { height: 36px; padding: 0 7px; border-radius: 8px; }
+.app .side-account:hover { background: var(--highlight); }
+.app .side-account .avatar { width: 26px; height: 26px; background: var(--surface); border-color: var(--border); }
+
+/* Main pane floats on the sidebar wash with rounded top-left like DSH desktop. */
+.app .main {
+  position: relative; grid-column: 2; grid-row: 2; min-width: 0; min-height: 0; margin: 0 6px 6px 0;
+  overflow: hidden; border: 0.5px solid var(--border); border-radius: 16px; background: var(--bg);
+  box-shadow: 0 1px 2px rgba(15,17,21,.03);
+}
+.app .main-host { display: flex; flex: 1 1 auto; min-height: 0; flex-direction: column; }
+.app .statusbar { height: 24px; padding: 0 12px 0 14px; border-top: 0; background: var(--sidebar); color: var(--faint); font-size: 10.5px; }
+.app .statusbar .sb-item { gap: 4px; }
+.app .statusbar .dot { width: 5px; height: 5px; }
+.app .sb-hardware { gap: 10px; }
+
+/* Conversation shell: two-row header, exactly the structure DSH's ConversationRoot uses. */
+.app .chat-page { flex: 1 1 auto; min-height: 0; }
+.app .chat-head {
+  display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 31px 35px;
+  height: 76px; min-height: 76px; align-items: stretch; gap: 0;
+  padding: 9px 28px 0 20px; border-bottom: 0.5px solid var(--border); background: var(--bg);
+}
+.app .chat-title-row { grid-row: 1; display: flex; min-width: 0; align-items: center; gap: 10px; }
+.app .chat-title-cluster { display: flex; min-width: 0; flex: 1 1 auto; align-items: center; gap: 9px; }
+.app .chat-title { max-width: none; min-width: 0; margin: 0; font-size: 14px; font-weight: 600; letter-spacing: -0.01em; color: var(--text); }
+.app .surface-chip {
+  display: inline-flex; height: 24px; align-items: center; padding: 0 9px; border-radius: 999px;
+  border: 1px solid var(--border); background: var(--surface); color: var(--muted);
+  font-size: 11px; font-weight: 550; letter-spacing: 0.02em; text-transform: none;
+}
+.app .surface-chip.orbit { border-color: color-mix(in srgb, var(--accent) 36%, var(--border)); background: var(--accent-soft); color: var(--accent-text); }
+.app .surface-chip.ai { border-color: var(--border); background: var(--sunken); color: var(--muted); }
+.app .surface-mode-note { min-width: 0; overflow: hidden; color: var(--faint); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.app .chat-head-actions { margin-left: auto; gap: 4px; }
+.app .chat-head-actions .icon-button { width: 28px; height: 28px; border-radius: 8px; }
+.app .chat-head-actions .icon-button:hover { background: var(--highlight); }
+.app .chat-head .chat-tabs {
+  grid-row: 2; display: flex; height: 35px; align-items: stretch; gap: 24px; padding: 0;
+  border: 0; margin-top: 0;
+}
+.app .chat-head .chat-tabs button {
+  position: relative; display: flex; height: 35px; align-items: center; padding: 0; border: 0; border-radius: 0; background: transparent;
+  color: var(--muted); font-size: 13px; font-weight: 450; line-height: 16px;
+  transition: color 140ms ease;
+}
+.app .chat-head .chat-tabs button:hover { color: var(--text); }
+.app .chat-head .chat-tabs button.active { color: var(--accent-text); font-weight: 550; }
+.app .chat-head .chat-tabs button.active::after { right: 0; bottom: -1px; left: 0; height: 2px; border-radius: 2px; background: var(--accent); }
+.app .chat-head .chat-tabs .tab-badge { margin-left: 6px; padding: 0 5px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent-text); font-size: 10px; }
+.app .chat-head .chat-tabs .tab-live { width: 5px; height: 5px; margin: 0 0 0 5px; border-radius: 50%; background: var(--accent); }
+.app .chat-head .rename-session { flex: 1 1 auto; }
+.app .chat-head .rename-session input { height: 30px; font-size: 13px; }
+
+/* Reading column and bubbles. */
+.app .chat-viewport { flex: 1 1 auto; min-height: 0; }
+.app .canvas { padding: 16px 32px 14px; }
+.app .canvas article.bubble { width: min(var(--reading-width), 100%); padding: 6px 0; }
+.app .canvas article.bubble.user { justify-content: flex-end; padding: 8px 0; }
+.app .bubble.user .bubble-card {
+  max-width: min(76%, 640px); padding: 10px 14px; border: 1px solid var(--border); border-radius: 14px;
+  background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgba(15,17,21,.03);
+}
+.app .bubble.assistant .bubble-card { padding: 0; border: 0; background: transparent; }
+.app .bubble-body p { font-size: var(--content-font-size); line-height: 1.72; color: var(--text); }
+.app .bubble-meta { margin-bottom: 4px; font-size: 11px; color: var(--faint); }
+.app .bubble-actions { margin-top: 3px; border-top: 0; }
+.app .bubble-actions button { width: 26px; height: 24px; border-radius: 6px; }
+.app .tool-card { width: min(var(--reading-width), 100%); margin: 4px auto 8px; border: 0.5px solid var(--border); border-radius: 10px; background: var(--sunken); }
+.app .chat-date-separator { width: min(var(--reading-width), 100%); }
+
+/* Empty hero: Orbit gets a workbench identity; AI stays a quiet conversation. */
+.app .chat-empty-state { width: min(var(--reading-width), 100%); padding: 12px 0 28px; gap: 0; }
+.app .chat-empty-state.has-card { gap: 14px; }
+.app .chat-empty-state.has-card .chat-ready-card { width: min(720px, 100%); margin: 0; padding: 12px 14px; border-radius: 14px; text-align: left; box-shadow: none; }
+.app .chat-empty-state.has-card .chat-ready-card .ready-copy h2 { margin: 0 0 3px; font-size: 14px; letter-spacing: -0.01em; }
+.app .chat-empty-state.has-card .chat-ready-card .ready-copy p { font-size: 12px; }
+.app .chat-empty-state.has-card .chat-ready-card .ready-icon { width: 34px; height: 34px; flex: 0 0 34px; border-radius: 9px; }
+.app .chat-empty-state.has-card .chat-ready-card .ready-actions { flex-direction: row; align-items: center; }
+.app .chat-landing-head { margin-bottom: 6px; }
+.app .empty-orbit { width: 46px; height: 46px; margin-bottom: 12px; border-radius: 14px; }
+.app .empty-orbit img { width: 42px; height: 42px; object-fit: contain; }
+.app .chat-landing-head .empty-orbit { width: 96px; height: 96px; margin-bottom: 14px; border-radius: 0; background: transparent; }
+.app .chat-landing-head .empty-orbit img { width: 96px; height: 96px; object-fit: contain; filter: drop-shadow(0 10px 22px color-mix(in srgb, var(--accent) 16%, transparent)); }
+.app .chat-landing-head .eyebrow { display: none; }
+.app .chat-empty-state h2 { margin: 4px 0 5px; font-size: 28px; line-height: 1.2; font-weight: 500; letter-spacing: -0.035em; }
+.app .chat-empty-state > p, .app .chat-landing-head p { color: var(--muted); font-size: 13px; line-height: 1.55; }
+.app .chat-landing-head.orbit-landing h2 { color: var(--text); }
+.app .chat-landing-head.orbit-landing .empty-orbit { background: transparent; }
+.app .orbit-workspace-line { display: inline-flex; align-items: center; gap: 7px; margin-top: 10px; padding: 5px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--muted); font-size: 12px; }
+.app .orbit-workspace-line svg { width: 13px; height: 13px; }
+.app .claude-launch { display: inline-flex; align-items: center; gap: 7px; min-height: 32px; margin-top: 12px; padding: 0 12px; border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--border)); border-radius: 9px; background: var(--surface); color: var(--accent-text); font-size: 12.5px; font-weight: 500; box-shadow: 0 1px 2px rgba(15,17,21,.03); transition: background 140ms var(--dsh-motion), border-color 140ms var(--dsh-motion), transform 90ms ease; }
+.app .claude-launch:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); background: var(--accent-soft); }
+.app .claude-launch:active { transform: scale(0.985); }
+.app .claude-launch svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.app .claude-launch span { margin-left: 2px; }
+.app .orbit-capabilities { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 10px; }
+.app .orbit-capabilities span { padding: 3px 8px; border-radius: 6px; background: var(--sunken); color: var(--muted); font-size: 11px; }
+.app .chat-landing-head.ai-landing .empty-orbit { display: none; }
+.app .chat-landing-head.ai-landing { padding-top: 8px; }
+.app .chat-landing-head.ai-landing h2 { font-size: 26px; font-weight: 500; }
+.app .chat-landing-head.ai-landing::before { content: "✦"; display: grid; width: 38px; height: 38px; place-items: center; margin: 0 auto 10px; border-radius: 50%; background: var(--sunken); color: var(--muted); font-size: 16px; }
+.app .chat-empty-state .composer { width: 100%; margin: 20px 0 2px; }
+.app .starter-row { gap: 8px; margin-top: 4px; }
+.app .starter-row.orbit-starters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; width: 100%; margin-top: 10px; }
+.app .starter { padding: 7px 12px; border-color: var(--border); border-radius: 999px; background: transparent; color: var(--muted); font-size: 12px; transition: background 140ms ease, border-color 140ms ease, color 140ms ease, transform 90ms ease; }
+.app .starter:hover { border-color: var(--border-strong); background: var(--surface); color: var(--text); }
+.app .starter:active { transform: scale(0.985); }
+.app .starter-row.orbit-starters .starter { display: flex; min-height: 44px; align-items: center; justify-content: flex-start; padding: 9px 12px; border-radius: 12px; background: var(--sunken); text-align: left; color: var(--text); }
+.app .starter-row.orbit-starters .starter:hover { border-color: color-mix(in srgb, var(--accent) 30%, var(--border)); background: var(--accent-soft); }
+
+/* Input card: 20px radius, soft shadow, no hard divider, DSH toolbar rhythm. */
+.app .composer {
+  position: relative; width: min(var(--reading-width), calc(100% - 24px));
+  margin: 8px auto 6px; padding: 8px 8px 7px;
+  border: 0; border-radius: var(--dsh-radius-input); background: var(--surface);
+  box-shadow: 0 1px 2px rgba(15,17,21,.04), 0 8px 28px rgba(15,17,21,.07), 0 0 0 0.5px var(--border);
+  transition: box-shadow 160ms ease, transform 160ms ease;
+}
+.app .composer:focus-within { border: 0; box-shadow: 0 1px 3px rgba(15,17,21,.05), 0 12px 32px rgba(15,17,21,.10), 0 0 0 1.5px color-mix(in srgb, var(--accent) 55%, transparent); }
+.app .composer textarea { min-height: 48px; max-height: 220px; padding: 10px 12px 4px; background: transparent; color: var(--text); font-size: var(--content-font-size); line-height: 24px; }
+.app .composer textarea::placeholder { color: var(--faint); }
+.app .composer-bar { display: flex; align-items: center; gap: 7px; padding: 4px 4px 0; border-top: 0; min-height: 38px; }
+.app .cb-icon { width: 32px; height: 32px; flex: 0 0 32px; border: 0; border-radius: 50%; background: var(--sunken); color: var(--muted); transition: background 140ms ease, color 140ms ease, transform 90ms ease; }
+.app .cb-icon:hover { background: var(--highlight); color: var(--text); }
+.app .cb-icon:active { transform: scale(0.94); }
+.app .cb-chip { height: 30px; padding: 0 9px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font-size: 12px; transition: background 140ms ease, color 140ms ease; }
+.app .cb-chip:hover { border: 0; background: var(--highlight); color: var(--text); }
+.app .cb-chip.approval { background: transparent; }
+.app .surface-flag { pointer-events: none; }
+.app .surface-flag.orbit { color: var(--accent-text); background: color-mix(in srgb, var(--accent) 9%, transparent); }
+.app .surface-flag.ai { display: none; }
+.app .cb-chip.model { max-width: 45%; padding: 0 7px; }
+.app .cb-model-name { font-size: 12px; }
+.app .cb-model-source { display: none; }
+.app .composer-hint { font-size: 10.5px; color: var(--faint); opacity: 0; }
+.app .composer:focus-within .composer-hint { opacity: 1; }
+.app .cb-right { gap: 7px; }
+.app .composer-send { width: 34px; height: 34px; flex: 0 0 34px; border: 0; border-radius: 50%; background: var(--accent-fill); color: var(--on-accent); font-size: 17px; box-shadow: 0 1px 3px color-mix(in srgb, var(--accent-fill) 28%, transparent); transition: background 140ms ease, transform 90ms ease, box-shadow 140ms ease; }
+.app .composer-send:hover:not(:disabled) { background: var(--accent-hover); box-shadow: 0 2px 8px color-mix(in srgb, var(--accent-fill) 32%, transparent); }
+.app .composer-send:active:not(:disabled) { transform: scale(0.94); }
+.app .composer-send:disabled { background: var(--sunken); color: var(--faint); box-shadow: none; opacity: 1; }
+.app .composer-send.stop { background: var(--danger); color: var(--on-accent); font-size: 11px; }
+.app .composer-modebar { display: flex; align-items: center; gap: 6px; padding: 0 4px 3px; color: var(--faint); font-size: 11px; }
+.app .composer-modebar .orbit-context-pill { display: inline-flex; align-items: center; gap: 4px; }
+.app .composer-modebar svg { width: 12px; height: 12px; }
+
+/* Standard page chrome inside the same floating surface. */
+.app .view-page, .app .page { padding: 20px 28px 30px; }
+.app .view-heading, .app .page-head:not(.chat-head) { height: 54px; min-height: 54px; margin: 0 0 18px; padding: 0; border-bottom: 0.5px solid var(--border); }
+.app .view-heading h2, .app .page-head:not(.chat-head) h2 { font-size: 18px; font-weight: 600; letter-spacing: -0.02em; }
+.app .card { border: 0.5px solid var(--border); border-radius: 12px; box-shadow: 0 1px 2px rgba(15,17,21,.02); }
+.app .chat-tab-body { padding: 18px 28px 26px; }
+.app .tab-panel { max-width: 760px; }
+
+/* Providers: catalog as recognisable brand tiles instead of a dense settings form. */
+.app .provider-catalog { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; margin-bottom: 12px; }
+.app .catalog-pill { display: flex; min-height: 60px; flex-direction: column; align-items: flex-start; justify-content: center; gap: 4px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); text-align: left; transition: border-color 140ms ease, background 140ms ease, transform 90ms ease; }
+.app .catalog-pill:hover { border-color: var(--border-strong); background: var(--sunken); }
+.app .catalog-pill:active { transform: scale(0.99); }
+.app .catalog-pill.active { border-color: var(--accent); background: var(--accent-soft); }
+.app .catalog-pill strong { font-size: 13px; font-weight: 550; }
+.app .catalog-pill small { max-width: 100%; overflow: hidden; color: var(--faint); font-size: 10.5px; text-overflow: ellipsis; white-space: nowrap; }
+.app .provider-form { padding: 18px; border-radius: 12px; }
+.app .provider-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 10px; }
+.app .provider-card { border-radius: 12px; }
+
+/* Motion: only respond to interaction; respect reduced motion. */
+@keyframes dsh-fade-up { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+.app .chat-landing-head { animation: dsh-fade-up 220ms var(--dsh-motion) both; }
+@media (prefers-reduced-motion: reduce) {
+  .app *, .app *::before, .app *::after { scroll-behavior: auto !important; transition-duration: 0ms !important; animation-duration: 0ms !important; }
+}
+
+/* Narrow windows: keep all ten sidebar entries visible at every supported window width. */
+@media (max-width: 1024px) {
+  .app { --side-width: 248px; }
+  .app .chat-head { padding-left: 16px; padding-right: 16px; }
+  .app .canvas { padding-left: 18px; padding-right: 18px; }
+  .app .starter-row.orbit-starters { grid-template-columns: 1fr; }
+  .app .surface-mode-note { display: none; }
+}
+@media (max-width: 760px) {
+  .app .main { margin: 0; border-radius: 0; }
+  .app .surface-switch-copy small { display: none; }
+  .app .composer { border-radius: 18px; }
+  .app .chat-empty-state h2 { font-size: 24px; }
+}
+
+
+/* ==========================================================================
+   Review refinement: keep Hymnix's own theme colours, align every row to
+   the same baseline, drop the tiny sub-labels and move secondary tools out
+   of the main sidebar surface into one calm popover.
+   ========================================================================== */
+
+.app .side { position: relative; overflow: visible; }
+.app .side-sessions { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.app .side-usage { display: none; }
+.app .side-workspace { margin-bottom: 2px; }
+.app .ws-head { justify-content: flex-start; gap: 4px; }
+
+/* Single-line, equal-width surface switch: no micro-copy. */
+.app .surface-switch { padding: 3px; gap: 3px; border-radius: 12px; }
+.app .surface-switch-btn { height: 36px; min-height: 36px; justify-content: center; gap: 6px; padding: 0 8px; border-radius: 9px; }
+.app .surface-switch-icon { width: 18px; height: 18px; flex: 0 0 18px; border-radius: 5px; background: transparent !important; }
+.app .surface-switch-icon svg { width: 14px; height: 14px; }
+.app .surface-switch-label { overflow: hidden; font-size: 13px; font-weight: 500; line-height: 18px; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Secondary workspace pages: one button in the footer + one aligned flyout. */
+.app .side-tools-wrap { order: 5; position: static; }
+.app .side-tools-trigger {
+  display: flex; width: 100%; height: 34px; align-items: center; gap: 9px; padding: 0 8px;
+  border: 0; border-radius: 8px; background: transparent; color: var(--muted);
+  font-size: 13px; text-align: left; transition: background 140ms var(--dsh-motion), color 140ms var(--dsh-motion);
+}
+.app .side-tools-trigger:hover { background: var(--highlight); color: var(--text); }
+.app .side-tools-trigger > svg:first-child { width: 16px; height: 16px; flex: 0 0 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.app .side-tools-trigger > svg:last-child { width: 13px; height: 13px; margin-left: auto; fill: none; stroke: var(--faint); stroke-width: 1.7; }
+.app .side-tools-trigger .side-row-label { flex: 1 1 auto; min-width: 0; }
+.app .side-tools-backdrop { position: fixed; inset: 0; z-index: 85; background: transparent; }
+.app .side-nav-pop {
+  position: fixed; z-index: 90; left: 10px; bottom: 106px; display: flex; width: 254px; max-height: min(460px, calc(100vh - 180px));
+  flex-direction: column; gap: 1px; padding: 6px; overflow-y: auto;
+  border: 1px solid var(--border); border-radius: 12px; background: var(--raised);
+  box-shadow: 0 12px 34px rgba(15, 17, 21, 0.14);
+}
+.app .side-nav-pop[hidden] { display: none; }
+.app .side-nav-pop::before { content: none; }
+.app .side-nav-pop .side-row { height: 34px; gap: 9px; padding: 0 10px; border-radius: 8px; font-size: 13px; font-weight: 450; }
+.app .side-nav-pop .side-row svg { width: 15px; height: 15px; flex: 0 0 15px; }
+.app .side-nav-pop .side-row.active { background: var(--accent-soft); color: var(--accent-text); font-weight: 500; }
+.app .side-nav-pop .side-row.active svg { stroke: var(--accent-text); }
+
+/* Hero and landing: fewer tokens, one clear primary action, aligned to 880px. */
+.app .chat-landing-head { gap: 0; }
+.app .chat-landing-head h2 { margin-bottom: 8px; }
+.app .chat-landing-head p { max-width: 560px; margin: 0 auto; }
+.app .orbit-workspace-line { margin-top: 12px; }
+.app .claude-launch { margin-top: 12px; }
+.app .starter-row.orbit-starters { display: flex; width: auto; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 8px; }
+.app .starter-row.orbit-starters .starter { min-height: 0; padding: 7px 12px; border-radius: 999px; background: transparent; color: var(--muted); font-size: 12px; text-align: center; }
+.app .starter-row.orbit-starters .starter:hover { background: var(--surface); border-color: var(--border-strong); color: var(--text); }
+
+/* Composer toolbar: one row only, no micro-copy competing with the controls. */
+.app .composer-hint { display: none; }
+.app .composer textarea { padding: 10px 12px 3px; }
+.app .composer-bar { gap: 4px; padding: 3px 2px 0; }
+.app .cb-chip.model { margin-left: 0; }
+.app .cb-chip.approval { color: var(--muted); }
+.app .cb-right { margin-left: auto; }
+
+/* DSH-like quiet panel rhythm on other pages. */
+.app .models-page .page-head { gap: 12px; }
+.app .models-page .section-head { align-items: center; }
+.app .provider-catalog { align-items: stretch; }
+.app .provider-catalog .catalog-pill { min-height: 62px; }
+
+@media (max-width: 1024px) {
+  .app .side-tools-wrap { display: none; }
+  .app .side-nav-pop { display: none; }
+}
+
+
+/* ==========================================================================
+   Review pass 3: fill the empty caption strip with working menus, keep the
+   global tool rows expanded above the workspace like DSH, and align the
+   brand wordmark with its version badge. No theme colours are redefined.
+   ========================================================================== */
+
+.app { grid-template-rows: 44px minmax(0, 1fr) 24px; }
+.app .titlebar { gap: 8px; padding: 0 8px 0 10px; }
+.app .tb-left { display: flex; align-items: center; gap: 2px; }
+.app .tb-menu { display: flex; align-items: center; gap: 1px; -webkit-app-region: no-drag; }
+.app .tb-menu-item { position: relative; }
+.app .tb-menu-btn {
+  height: 28px; padding: 0 9px; border: 0; border-radius: 6px; background: transparent;
+  color: var(--muted); font-size: 12px; font-weight: 450; transition: background 120ms ease, color 120ms ease;
+}
+.app .tb-menu-btn:hover, .app .tb-menu-btn[aria-expanded="true"] { background: var(--highlight); color: var(--text); }
+.app .titlebar-menu {
+  position: absolute; z-index: 120; top: 32px; left: 0; display: flex; width: 196px; flex-direction: column; gap: 1px;
+  padding: 5px; border: 1px solid var(--border); border-radius: 10px; background: var(--raised);
+  box-shadow: 0 12px 32px rgba(15, 17, 21, 0.14);
+}
+.app .titlebar-menu button {
+  display: flex; width: 100%; height: 32px; align-items: center; padding: 0 9px; border: 0; border-radius: 6px;
+  background: transparent; color: var(--text); font-size: 12.5px; text-align: left;
+}
+.app .titlebar-menu button:hover { background: var(--highlight); }
+
+.app .side { overflow: hidden; }
+.app .side-brand { gap: 8px; align-items: center; }
+.app .side-brand-name { display: flex; height: 24px; align-items: center; line-height: 24px; }
+.app .side-brand-version { display: inline-flex; height: 18px; align-items: center; padding: 0 6px; line-height: 18px; font-size: 10px; }
+
+.app .side-brand-wrap { order: 0; }
+.app .surface-switch { order: 1; }
+.app .side-new { order: 2; }
+.app .side-nav { order: 3; }
+.app .side-workspace { order: 4; }
+.app .side-sessions { order: 5; }
+.app .side-foot { order: 6; }
+
+/* The global rows stay visible above Workspace — no collapsed "More tools" seam. */
+.app .side-nav {
+  display: grid; width: 100%; flex: 0 0 auto; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 4px;
+  padding: 4px 2px 8px; margin: 0 0 4px; border-bottom: 1px solid var(--border);
+}
+.app .side-nav::before { content: none; }
+.app .side-nav .side-row {
+  width: 100%; min-width: 0; height: 32px; gap: 6px; padding: 0 8px; border-radius: 8px;
+  color: var(--muted); font-size: 13px; font-weight: 450;
+}
+.app .side-nav .side-row .side-row-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app .side-nav .side-row svg { width: 15px; height: 15px; flex: 0 0 15px; }
+.app .side-nav .side-row:hover { background: var(--highlight); color: var(--text); }
+.app .side-nav .side-row.active { background: var(--highlight); color: var(--text); font-weight: 500; }
+.app .side-nav .side-row.active svg { stroke: var(--text); }
+.app .side-workspace { margin-top: 0; padding: 2px 0 3px; }
+.app .side-sessions { margin-top: 2px; }
+
+
+/* ==========================================================================
+   Visual refresh (approved): Claude-like warmth and reading comfort, with
+   ChatGPT-like clear hierarchy. All colours still come from the existing themes.
+   ========================================================================== */
+
+.app { -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+.app .side-brand-name { font-size: 19px; font-weight: 600; letter-spacing: -0.025em; }
+.app .side-brand-version { height: 20px; padding: 0 6px; font-size: 11px; line-height: 20px; }
+.app .tb-menu-btn { height: 30px; padding: 0 10px; font-size: 13px; }
+.app .titlebar-menu { width: 204px; padding: 6px; border-radius: 12px; }
+.app .titlebar-menu button { height: 34px; padding: 0 10px; font-size: 13px; }
+
+.app .surface-switch { padding: 4px; gap: 4px; }
+.app .surface-switch-btn { height: 38px; min-height: 38px; gap: 7px; border-radius: 10px; }
+.app .surface-switch-label { font-size: 14px; line-height: 20px; }
+.app .side-new { height: 40px; gap: 8px; font-size: 14.5px; font-weight: 500; }
+.app .ws-head { height: 30px; padding-left: 4px; }
+.app .ws-label { padding-left: 6px; color: var(--muted); font-size: 12px; }
+.app .ws-item { height: 36px; gap: 9px; font-size: 14px; }
+.app .ws-search { height: 34px; font-size: 13px; }
+
+.app .side-nav { padding: 4px 2px 8px; gap: 1px; }
+.app .side-nav .side-row { height: 34px; gap: 10px; padding: 0 8px; font-size: 14px; }
+.app .side-nav .side-row svg { width: 16px; height: 16px; flex-basis: 16px; }
+.app .side-sessions { gap: 2px; }
+.app .side-session { height: 36px; padding: 0 9px; border-radius: 8px; font-size: 14px; }
+.app .side-session-time { font-size: 11.5px; }
+.app .side-empty { padding: 10px 9px; font-size: 13px; }
+.app .side-session-delete { width: 22px; height: 22px; right: 8px; }
+.app .side-account { height: 38px; padding: 0 8px; }
+.app .side-account .side-row-label strong { font-size: 13.5px; line-height: 18px; }
+.app .side-account .side-row-label small { font-size: 11.5px; line-height: 16px; }
+
+.app .chat-head .chat-title { font-size: 15px; line-height: 22px; }
+.app .surface-chip { height: 26px; padding: 0 10px; font-size: 12px; font-weight: 500; }
+.app .chat-head .chat-tabs button { font-size: 14px; line-height: 20px; }
+.app .chat-head .chat-tabs .tab-badge { font-size: 10.5px; line-height: 16px; }
+
+.app .chat-landing-head h2 { margin: 0 0 8px; font-family: var(--font-display); font-size: 32px; font-weight: 400; line-height: 40px; letter-spacing: -0.025em; }
+.app .chat-landing-head.ai-landing h2 { font-size: 30px; }
+.app .chat-landing-head p { max-width: 540px; font-size: 14px; line-height: 22px; }
+.app .orbit-workspace-line { height: 30px; padding: 0 11px; font-size: 12.5px; }
+.app .claude-launch { min-height: 34px; padding: 0 14px; border-radius: 10px; font-size: 13px; }
+.app .chat-ready-card { padding: 14px 16px; border-radius: 14px; }
+.app .chat-empty-state.has-card .chat-ready-card .ready-copy h2 { font-size: 15px; line-height: 22px; }
+.app .chat-empty-state.has-card .chat-ready-card .ready-copy p { font-size: 13px; line-height: 20px; }
+.app .starter { padding: 7px 13px; font-size: 13px; }
+
+.app .bubble-body { font-size: var(--content-font-size); line-height: var(--lh-15); }
+.app .bubble-body p { font-size: var(--content-font-size); line-height: var(--lh-15); }
+.app .bubble-body li { line-height: var(--lh-15); }
+.app .bubble-meta { font-size: 12px; line-height: 18px; }
+.app .bubble-actions button { width: 28px; height: 26px; }
+.app .chat-date-separator { font-size: 12px; line-height: 18px; }
+.app .user-turn-time { font-size: 11.5px; }
+
+.app .composer { padding: 9px 9px 8px; }
+.app .composer textarea { padding: 10px 11px 3px; font-size: var(--content-font-size); line-height: var(--lh-15); }
+.app .composer-bar { gap: 5px; padding: 3px 2px 0; min-height: 40px; }
+.app .cb-icon { width: 34px; height: 34px; flex-basis: 34px; }
+.app .cb-chip { height: 32px; padding: 0 10px; border-radius: 9px; font-size: 13px; }
+.app .cb-model-name { font-size: 13px; }
+.app .composer-send { width: 36px; height: 36px; flex-basis: 36px; font-size: 18px; }
+
+.app .page-head h2, .app .view-heading h2, .app .page-head:not(.chat-head) h2, .app .view-heading h2 { font-size: 20px; line-height: 28px; font-weight: 600; letter-spacing: -0.02em; }
+.app .models-section > p, .app .models-section .hint { font-size: 14px; line-height: 22px; }
+.app .provider-catalog .catalog-pill strong { font-size: 14px; }
+.app .provider-catalog .catalog-pill small { font-size: 11.5px; }
+.app .card { border-radius: 12px; }
+
+.app .provider-connect-row .controls { align-items: center; }
+.app .provider-probe-result { margin: -2px 0 12px; padding: 8px 12px; border: 1px solid transparent; border-radius: 9px; font-size: 14px; line-height: 20px; }
+.app .provider-probe-result.ok { color: var(--success); background: color-mix(in srgb, var(--success) 8%, transparent); border-color: color-mix(in srgb, var(--success) 28%, var(--border)); }
+.app .provider-probe-result.error { color: var(--danger); background: color-mix(in srgb, var(--danger) 8%, transparent); border-color: color-mix(in srgb, var(--danger) 28%, var(--border)); }
+
+.app .provider-form { padding: 20px 24px 22px; }
+.app .provider-form-head h3 { font-size: 15px; line-height: 22px; font-weight: 600; letter-spacing: 0; }
+.app .provider-form-tabs { width: fit-content; margin-bottom: 16px; }
+.app .provider-catalog { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 16px; }
+.app .provider-catalog .catalog-pill { min-height: 64px; align-items: flex-start; gap: 4px; padding: 12px 14px; border-radius: 10px; text-align: left; }
+.app .provider-catalog .catalog-pill strong { font-size: 14px; line-height: 20px; }
+.app .provider-catalog .catalog-pill small { width: 100%; overflow: hidden; font-size: 12px; line-height: 18px; text-overflow: ellipsis; white-space: nowrap; }
+.app .provider-form .setting-row { display: grid; grid-template-columns: 184px minmax(0, 1fr); gap: 16px; align-items: start; padding: 13px 0; }
+.app .provider-form .setting-row > label { padding-top: 7px; }
+.app .provider-form .setting-row > .controls { justify-content: flex-start; width: 100%; max-width: 720px; min-width: 0; }
+.app .provider-form .setting-row .controls input { width: 100%; min-width: 0; }
+.app .provider-form .setting-row .hint { font-size: 12px; line-height: 18px; }
+.app .provider-form .setting-row > .controls.segmented { width: fit-content; }
+.app .provider-advanced { margin-top: 4px; }
+@media (max-width: 1180px) { .app .provider-catalog { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* Chinese typography pass: Noto SC metrics need slightly more breathing room than DM Sans. */
+.app[data-lang="zh"] .chat-landing-head p { line-height: 24px; letter-spacing: 0.012em; }
+.app[data-lang="zh"] .side-nav .side-row, .app[data-lang="zh"] .side-session, .app[data-lang="zh"] .side-new, .app[data-lang="zh"] .ws-item { letter-spacing: 0.012em; }
+.app[data-lang="zh"] .chat-tabs button, .app[data-lang="zh"] .chat-title-row .chat-title, .app[data-lang="zh"] .page-head h2 { letter-spacing: 0.01em; }
+.app[data-lang="zh"] .page-head h2, .app[data-lang="zh"] .provider-form-head h3 { letter-spacing: 0; }
+.app[data-lang="zh"] .bubble-body, .app[data-lang="zh"] .bubble-body p, .app[data-lang="zh"] .bubble-body li { letter-spacing: 0.012em; line-height: 1.62; }
+.app[data-lang="zh"] .provider-form .setting-row > label { line-height: 22px; }
+.app[data-lang="zh"] .side-brand-version, .app[data-lang="zh"] .surface-chip, .app[data-lang="zh"] .cb-chip { letter-spacing: 0; }
+
+/* Joined split button: the short Chinese label exposed a gap between two primary pills. */
+.app .automation-create-group { gap: 0; }
+.app .automation-create-group > .btn.primary:first-child { padding-right: 14px; border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.app .automation-create-group .automation-create-more { width: 32px; min-width: 32px; margin-left: 1px; padding: 0; border-left: 1px solid color-mix(in srgb, var(--on-accent) 32%, transparent); border-top-left-radius: 0; border-bottom-left-radius: 0; border-top-right-radius: 9px; border-bottom-right-radius: 9px; }
+.app[data-lang="zh"] .release-section h4 { letter-spacing: 0.02em; text-transform: none; }
+
+.app .term-logfilters button.active, .app .term-logfilters button:hover { color: var(--text); }
+
+/* ==========================================================================
+   Unified type roles — every page uses the same sizes for the same job:
+   page title 20/28 · section title 15/22 · body & controls 14/20-22 ·
+   meta 12/18 · conversation 15/24. No page-specific drift.
+   ========================================================================== */
+.app .page-head p, .app .view-heading p, .app .view-page .subtitle { font-size: 14px; line-height: 22px; }
+.app .page-head > div > label, .app .view-heading > div > label, .app .page-head label, .app .view-heading label { font-size: 12px; line-height: 18px; font-weight: 600; letter-spacing: 0.06em; }
+.app[data-lang="zh"] .page-head label, .app[data-lang="zh"] .view-heading label { letter-spacing: 0.04em; }
+.app .view-page .card-title, .app .view-page .card h3, .app .view-page .section-heading h3 { font-size: 15px; line-height: 22px; font-weight: 600; letter-spacing: 0; }
+.app .view-page p { font-size: 14px; line-height: 22px; }
+.app .view-page .empty-state strong { font-size: 15px; line-height: 22px; }
+.app .view-page .empty-state span, .app .view-page .empty-inline { font-size: 14px; line-height: 22px; }
+.app .view-page .hint, .app .view-page .plugin-meta, .app .view-page .plugin-meta-row, .app .view-page .subtitle { font-size: 12px; line-height: 18px; }
+.app .view-page .setting-row > label { font-size: 14px; line-height: 22px; font-weight: 500; }
+.app .view-page .setting-row .hint { font-size: 12px; line-height: 18px; }
+.app .view-page .setting-row .controls > input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), .app .view-page .setting-row select, .app .view-page .setting-row textarea { font-size: 14px; line-height: 20px; }
+.app .view-page input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), .app .view-page select, .app .view-page textarea { font-size: 14px; line-height: 20px; }
+.app .btn, .app .view-page .btn, .app .view-page .btn.ghost, .app .view-page .btn.tonal, .app .view-page .btn.small { font-size: 14px; line-height: 20px; }
+.app .segmented button, .app .section-tabs button strong, .app .tab-strip .tab, .app .model-tabs button { font-size: 14px; line-height: 20px; }
+.app .section-tabs button small { font-size: 12px; line-height: 18px; }
+.app .view-page .inline-toggle { font-size: 14px; line-height: 20px; }
+.app .view-page .plugin-summary span { font-size: 14px; line-height: 22px; }
+.app .view-page .plugin-summary small { font-size: 12px; line-height: 18px; }
+.app .view-page .plugin-card h3 { font-size: 15px; line-height: 22px; }
+.app .view-page .metric-card > span, .app .view-page .metric-card small { font-size: 12px; line-height: 18px; }
+.app .view-page .metric-card strong { font-size: 22px; line-height: 28px; }
+.app .view-page .detail-grid > span { font-size: 12px; line-height: 18px; }
+.app .view-page .detail-grid > strong { font-size: 14px; line-height: 22px; }
+.app .view-page .release-section h4 { font-size: 12px; line-height: 18px; }
+.app .view-page .admin-key-row .btn, .app .view-page .header-actions .btn { font-size: 14px; line-height: 20px; }
+
+/* Shell + composer controls share the same control size. */
+.app .tb-menu-btn { font-size: 14px; line-height: 20px; }
+.app .titlebar-menu button { font-size: 14px; line-height: 20px; }
+.app .side-brand-version { font-size: 12px; line-height: 18px; height: 20px; }
+.app .side-new { font-size: 14px; line-height: 20px; }
+.app .side-account .side-row-label strong { font-size: 14px; line-height: 20px; }
+.app .side-account .side-row-label small { font-size: 12px; line-height: 18px; }
+.app .side-session-time { font-size: 12px; line-height: 18px; }
+.app .cb-chip, .app .cb-model-name { font-size: 14px; line-height: 20px; }
+.app .composer-hint, .app .composer-rate { font-size: 12px; line-height: 18px; }
+
+/* Strict typography lock: Models uses .page while other tabs use .view-page. Same roles, same sizes. */
+.app .page .card-title, .app .page .card h3, .app .page .section-heading h3 { font-size: 15px; line-height: 22px; font-weight: 600; letter-spacing: 0; }
+.app .page .setting-row > label { font-size: 14px; line-height: 22px; font-weight: 500; }
+.app .page .hint, .app .page .subtitle { font-size: 12px; line-height: 18px; }
+.app .page .empty-state strong { font-size: 15px; line-height: 22px; }
+.app .page .empty-state span, .app .page .empty-inline { font-size: 14px; line-height: 22px; }
+.app .page p { font-size: 14px; line-height: 22px; }
+.app .page input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), .app .page select, .app .page textarea { font-size: 14px; line-height: 20px; }
+.app .page .provider-catalog .catalog-pill strong { font-size: 14px; line-height: 20px; }
+.app .page .provider-catalog .catalog-pill small { font-size: 12px; line-height: 18px; }
+
+/* Terminal controls use the same 14/20 control metrics as every other page. */
+.app .term-input input, .app .term-search, .app .term-model select, .app .term-logfilters button, .app .term-link, .app .term-pill { font-size: 14px !important; line-height: 20px !important; }
+
+/* ==========================================================================
+ Final type and rhythm lock — one grid for every visible text run:
+   meta 12/18 · controls 14/20 · reading 14/22 · card titles 15/22
+   page titles 20/28 · metric values 22/28 · greeting 32/40 (34/46 in Chinese)
+ Weights are limited to 400 / 500 / 600. No fractional px, no 450/550/650.
+========================================================================== */
+.app { font-size: 14px; line-height: 22px; grid-template-rows: 44px minmax(0, 1fr) 28px; -webkit-font-smoothing: auto; text-rendering: auto; letter-spacing: 0; }
+.app button, .app input, .app select, .app textarea { font-size: 14px; line-height: 20px; }
+.app p, .app li, .app dt, .app dd, .app label { font-size: 14px; line-height: 22px; }
+.app small { font-size: 12px; line-height: 18px; }
+.app code, .app kbd { font-size: 12px; line-height: 18px; }
+.app h1, .app h2 { font-size: 20px; line-height: 28px; font-weight: 600; letter-spacing: 0; }
+.app h3 { font-size: 15px; line-height: 22px; font-weight: 600; letter-spacing: 0; }
+.app h4 { font-size: 12px; line-height: 18px; font-weight: 600; letter-spacing: 0; }
+.app strong, .app b { font-weight: 600; }
+.app .btn, .app .view-page .btn, .app .page .btn, .app button.btn { font-weight: 500; }
+.app button.active, .app .section-tabs button strong, .app .segmented button, .app .model-tabs button, .app .tab-strip .tab { font-weight: 500; }
+
+/* Sidebar and chrome */
+.app .side-foot .side-row { height: 36px; font-size: 14px; line-height: 20px; font-weight: 400; }
+.app .side-foot .side-row.active { font-weight: 500; }
+.app .side-nav .side-row, .app .side-nav-pop .side-row, .app .side-tools-trigger { font-size: 14px; line-height: 20px; font-weight: 400; }
+.app .side-nav .side-row.active, .app .side-nav-pop .side-row.active { font-weight: 500; }
+.app .side-session { font-size: 14px; line-height: 20px; font-weight: 400; }
+.app .side-session.active { font-weight: 500; }
+.app .ws-item { font-size: 14px; line-height: 20px; font-weight: 400; }
+.app .ws-search { font-size: 14px; line-height: 20px; }
+.app .side-empty, .app .ws-empty, .app .side-group-label { font-size: 12px; line-height: 18px; }
+.app .side-empty { padding: 10px 9px; }
+.app .side-brand-name { font-size: 18px; line-height: 24px; font-weight: 600; }
+.app .side-brand-version { height: 20px; font-size: 12px; line-height: 18px; font-weight: 400; }
+.app .tb-menu-btn { font-size: 14px; line-height: 20px; font-weight: 400; }
+.app .titlebar-menu button { font-size: 14px; line-height: 20px; font-weight: 400; }
+.app .statusbar { height: 28px; font-size: 12px; line-height: 18px; }
+.app .statusbar .sb-item { font-size: 12px; line-height: 18px; }
+.app .avatar, .app .side-account .avatar { font-size: 12px; line-height: 18px; font-weight: 500; }
+.app .side-account .side-row-label strong { font-size: 14px; line-height: 20px; font-weight: 500; }
+.app .side-account .side-row-label small { font-size: 12px; line-height: 18px; }
+.app .surface-switch-label { font-size: 14px; line-height: 20px; font-weight: 500; }
+.app .surface-chip { height: 26px; font-size: 12px; line-height: 18px; font-weight: 500; }
+.app .chip, .app .status-pill, .app .head-badge, .app .release-latest { font-size: 12px; line-height: 18px; font-weight: 500; }
+.app .status-pill { padding: 3px 8px; }
+.app .permission-state { font-size: 12px; line-height: 18px; font-weight: 400; }
+.app .release-latest { padding: 2px 8px; }
+.app .side-session-time, .app .user-turn-time { font-size: 12px; line-height: 18px; }
+.app .side-session-delete { width: 22px; height: 22px; }
+
+/* Chat header, landing and composer */
+.app .chat-head .chat-title { font-size: 15px; line-height: 22px; font-weight: 600; }
+.app .chat-head .chat-tabs button { font-size: 14px; line-height: 20px; font-weight: 400; }
+.app .chat-head .chat-tabs button.active { font-weight: 500; }
+.app .chat-head .chat-tabs .tab-badge { height: 18px; padding: 0 6px; font-size: 12px; line-height: 18px; font-weight: 600; }
+.app .chat-head .rename-session input { height: 32px; font-size: 14px; line-height: 20px; }
+.app .bubble-meta, .app .chat-date-separator { font-size: 12px; line-height: 18px; }
+.app .orbit-workspace-line { height: 30px; font-size: 12px; line-height: 18px; font-weight: 500; }
+.app .claude-launch { min-height: 34px; font-size: 14px; line-height: 20px; font-weight: 500; }
+.app .starter { font-size: 14px; line-height: 20px; }
+.app .chat-empty-state h2, .app .chat-landing-head h2, .app .chat-landing-head.ai-landing h2 { margin: 4px 0 8px; font-family: var(--font-display); font-size: 32px; line-height: 40px; font-weight: 400; letter-spacing: -0.025em; }
+.app[data-lang="zh"] .chat-empty-state h2, .app[data-lang="zh"] .chat-landing-head h2, .app[data-lang="zh"] .chat-landing-head.ai-landing h2 { font-family: var(--font-ui); font-size: 34px; line-height: 46px; font-weight: 500; letter-spacing: -0.01em; }
+.app .chat-empty-state > p, .app .chat-landing-head p { font-size: 14px; line-height: 22px; }
+.app .chat-empty-state.has-card .chat-ready-card .ready-copy h2, .app .ready-copy h2 { font-size: 15px; line-height: 22px; font-weight: 600; letter-spacing: 0; }
+.app .chat-empty-state.has-card .chat-ready-card .ready-copy p, .app .ready-copy p { font-size: 14px; line-height: 22px; }
+.app .offline-card strong { font-size: 15px; line-height: 22px; font-weight: 600; }
+.app .offline-card span { font-size: 14px; line-height: 22px; }
+.app .cb-chip, .app .cb-model-name { font-size: 14px; line-height: 20px; }
+.app .composer-modebar { font-size: 12px; line-height: 18px; }
+.app .composer textarea { font-size: var(--content-font-size); line-height: 24px; }
+.app .composer-send { font-size: 18px; line-height: 20px; }
+.app .composer-send.stop { font-size: 12px; line-height: 20px; }
+.app .provider-catalog .catalog-pill strong { font-size: 14px; line-height: 20px; font-weight: 500; }
+.app .provider-catalog .catalog-pill small { font-size: 12px; line-height: 18px; }
+
+/* Cards, settings, lists, dialogs */
+.app .view-page h3, .app .page h3, .app .view-page .card-title, .app .page .card-title, .app .view-page .release-headline { font-size: 15px; line-height: 22px; font-weight: 600; letter-spacing: 0; }
+.app .view-page .release-headline { margin-bottom: 12px; }
+.app .view-page .release-section h4 { font-size: 12px; line-height: 18px; font-weight: 600; }
+.app .view-page .release-code, .app .view-page code, .app .page code { font-size: 12px; line-height: 18px; }
+.app .view-page .plugin-summary span { font-size: 14px; line-height: 22px; font-weight: 500; }
+.app .view-page .plugin-permissions > strong { font-size: 14px; line-height: 22px; font-weight: 500; }
+.app .view-page .plugin-permission-note { font-size: 12px; line-height: 18px; }
+.app .view-page .plugin-permission .btn { min-height: 30px; padding: 4px 9px; }
+.app .view-page .detail-grid { font-size: 12px; line-height: 18px; }
+.app .view-page .detail-grid > strong { font-size: 14px; line-height: 22px; font-weight: 500; }
+.app .view-page .metric-card strong { font-size: 22px; line-height: 28px; font-weight: 600; }
+.app .view-page .metric-card > span { font-size: 12px; line-height: 18px; }
+.app .view-page .job-detail-empty { font-size: 14px; line-height: 22px; }
+.app .view-page .job-detail-empty strong { font-size: 15px; line-height: 22px; font-weight: 600; }
+.app .view-page .empty-state strong { font-size: 15px; line-height: 22px; font-weight: 600; }
+.app .view-page .setting-row { min-height: 50px; padding: 8px 0; }
+.app .settings-nav { padding: 6px; gap: 2px; }
+.app .settings-nav button { min-height: 36px; padding: 7px 10px; font-size: 14px; line-height: 20px; font-weight: 400; }
+.app .settings-nav button.active { font-weight: 500; }
+.app .settings-layout { grid-template-columns: 180px minmax(0, 1fr); }
+.app .reset-button { min-height: 30px; padding: 3px 8px; }
+.app .inline-toggle, .app .inline-status, .app .inline-check { font-size: 14px; line-height: 20px; }
+.app .notice { font-size: 12px; line-height: 18px; }
+.app .error { font-size: 14px; line-height: 22px; }
+.app .panel-row { font-size: 14px; line-height: 20px; }
+.app .panel-note { font-size: 12px; line-height: 18px; }
+.app .panel-textarea { font-size: 14px; line-height: 22px; }
+.app .confirm-dialog h2, .app .welcome-card h2 { font-size: 20px; line-height: 28px; font-weight: 600; }
+.app .confirm-dialog p, .app .welcome-card > p, .app .welcome-card.onboarding > p { font-size: 14px; line-height: 22px; }
+.app .welcome-step-copy strong { font-size: 14px; line-height: 22px; font-weight: 500; }
+.app .automation-field { font-size: 14px; line-height: 22px; }
+.app .automation-field > span { color: var(--muted); font-weight: 500; }
+.app .share-steps li { font-size: 14px; line-height: 20px; }
+.app .share-step-number { font-size: 12px; line-height: 18px; }
+.app .public-link { font-size: 14px; line-height: 20px; }
+.app .host-row .panel-link strong { font-size: 14px; line-height: 20px; font-weight: 500; }
+.app .sharing-summary > span, .app .password-meter-label, .app .qr-link { font-size: 12px; line-height: 18px; }
+.app .star-text { font-size: 14px; line-height: 20px; }
+.app .star-pill, .app .star-count { font-size: 12px; line-height: 18px; }
+.app .toast { font-size: 14px; line-height: 22px; }
+.app .toast button { font-size: 14px; line-height: 20px; }
+.app .palette-search input, .app .palette-icon { font-size: 14px; line-height: 20px; }
+.app .palette-results strong { font-size: 14px; line-height: 20px; font-weight: 500; }
+.app .palette-empty, .app .command-palette footer { font-size: 12px; line-height: 18px; }
+.app .eyebrow { font-size: 12px; line-height: 18px; font-weight: 600; letter-spacing: .06em; }
+.app .attachment-chip { font-size: 14px; line-height: 20px; }
+.app .slash-menu > button, .app .combobox-option { font-size: 14px; line-height: 20px; }
+.app .slash-menu code, .app .slash-menu span { font-size: 12px; line-height: 18px; }
+.app .combobox-option-main small, .app .combobox-empty { font-size: 12px; line-height: 18px; }
+
+/* Terminal and code */
+.app .term-line, .app .term-time, .app .term-tag, .app .term-body { font-size: var(--terminal-font-size) !important; line-height: 24px; }
+.app .term-tag { font-weight: 600; }
+.app .term-line { line-height: 24px; }
+.app .term-hint, .app .term-log-title { font-size: 12px !important; line-height: 18px; }
+.app .term-hint { font-weight: 400; }
+.app .bubble-body code, .app .code-head span, .app .code-actions .code-copy { font-size: var(--code-font-size) !important; line-height: 20px; }
+.app .code-block pre { font-size: var(--code-font-size) !important; line-height: 20px; }
+.app .bubble-think summary { font-size: 14px; line-height: 20px; }
+.app .bubble-think pre { font-size: var(--code-font-size) !important; line-height: 20px; }
+.app .bubble-rate { font-size: 12px; line-height: 18px; }
+
+.app .tb-window button { font-size: 14px; line-height: 20px; }
+.app .cb-chip, .app .cb-model-name { font-weight: 400; }
+.app .cb-chip.active, .app .cb-chip[aria-expanded="true"] { font-weight: 500; }
+
+/* Secondary-state locks: model catalog, appearance gallery, shortcuts, advanced rows. */
+.app .ws-label { font-size: 12px; line-height: 18px; font-weight: 500; }
+.app summary { font-size: 14px; line-height: 20px; }
+.app .catalog-field > span { font-size: 14px; line-height: 22px; font-weight: 500; }
+.app .catalog-main strong { font-size: 14px; line-height: 20px; font-weight: 500; }
+.app .catalog-main small, .app .catalog-results .catalog-main small { font-size: 12px; line-height: 18px; }
+.app .gallery-heading strong { font-size: 14px; line-height: 22px; font-weight: 500; }
+.app .gallery-heading small { font-size: 12px; line-height: 18px; }
+.app .theme-card-copy strong { font-size: 14px; line-height: 20px; font-weight: 500; }
+.app .theme-card-copy small { font-size: 12px; line-height: 18px; }
+.app .theme-check { font-size: 12px; line-height: 18px; }
+.app .scale-control output { font-size: 12px; line-height: 18px; font-weight: 500; }
+.app .shortcut-edit-label { font-size: 14px; line-height: 20px; }
+
+.app .release-version { font-size: 12px; line-height: 18px; }
+
+/* Shared control geometry: one height, radius and focus ring for every form control. */
+.app .view-page input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]),
+.app .page input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]),
+.app .view-page select, .app .page select,
+.app .view-page textarea, .app .page textarea {
+  height: 36px; min-height: 36px; padding: 7px 10px;
+  border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text);
+  box-shadow: none; transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+.app .view-page textarea, .app .page textarea { height: auto; min-height: 84px; line-height: 22px; resize: vertical; }
+.app .view-page input:hover, .app .page input:hover, .app .view-page select:hover, .app .page select:hover,
+.app .view-page textarea:hover, .app .page textarea:hover { border-color: var(--border-strong); }
+.app .view-page input:focus, .app .page input:focus, .app .view-page select:focus, .app .page select:focus,
+.app .view-page textarea:focus, .app .page textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 18%, transparent); }
+.app .view-page input::placeholder, .app .page input::placeholder, .app .view-page textarea::placeholder, .app .page textarea::placeholder { color: var(--faint); }
+.app .view-page input:disabled, .app .page input:disabled, .app .view-page select:disabled, .app .page select:disabled { opacity: .55; }
+.app .composer textarea { height: auto; min-height: 48px; padding: 10px 11px 3px; border: 0; border-radius: 0; background: transparent; box-shadow: none; resize: none; }
+.app .composer textarea:focus { border: 0; box-shadow: none; }
+.app .catalog-field { gap: 6px; }
+.app .catalog-field input, .app .catalog-field select { width: 100%; }
+.app .catalog-size-error { margin: 2px 0 6px; color: var(--danger); }
+
+.app .term-title, .app .term-key, .app .term-clock, .app .term-dim, .app .term-foot { font-size: 12px; line-height: 18px; }
+.app .release-date { font-size: 12px; line-height: 18px; }
+
+/* Native rewind dialog: message quote, affected files, and message picker. */
+.app .rewind-dialog { width: min(540px, 100%); }
+.app .rewind-quote { max-height: 120px; overflow: auto; margin: 0 0 14px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--sunken); color: var(--text); font-size: 14px; line-height: 22px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.app .rewind-files { max-height: 200px; overflow: auto; margin: 0 0 14px; border: 1px solid var(--border); border-radius: 10px; }
+.app .rewind-file { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; border-bottom: 1px solid var(--border); font-size: 14px; line-height: 22px; }
+.app .rewind-file:last-child { border-bottom: 0; }
+.app .rewind-file span { min-width: 0; overflow: hidden; font-family: var(--font-mono); font-size: 12px; line-height: 18px; text-overflow: ellipsis; white-space: nowrap; }
+.app .rewind-file em { flex: 0 0 auto; color: var(--muted); font-size: 12px; line-height: 18px; font-style: normal; }
+.app .rewind-picker-list { display: flex; max-height: min(50vh, 360px); flex-direction: column; gap: 4px; overflow: auto; margin-bottom: 14px; }
+.app .rewind-pick { display: flex; width: 100%; padding: 9px 10px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--text); text-align: left; font-size: 14px; line-height: 20px; }
+.app .rewind-pick:hover { border-color: var(--border); background: var(--sunken); }
+.app .rewind-pick span { display: -webkit-box; overflow: hidden; text-overflow: ellipsis; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+
+/* Context tab: composition bar, legend and recent-evolution list. */
+.app .context-summary { color: var(--text); font-size: 14px; line-height: 22px; font-weight: 500; }
+.app .context-bar { display: flex; height: 8px; overflow: hidden; margin: 8px 0 10px; border-radius: 999px; background: var(--sunken); }
+.app .context-bar i { display: block; height: 100%; }
+.app .context-bar .system { background: var(--accent-fill); }
+.app .context-bar .tools { background: color-mix(in srgb, var(--accent-fill) 55%, var(--border-strong)); }
+.app .context-bar .conversation { background: color-mix(in srgb, var(--text) 32%, transparent); }
+.app .context-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 5px 0; color: var(--muted); font-size: 14px; line-height: 20px; }
+.app .context-row > span { display: flex; align-items: center; gap: 8px; }
+.app .context-row strong { color: var(--text); font-weight: 500; }
+.app .context-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; }
+.app .context-dot.system { background: var(--accent-fill); }
+.app .context-dot.tools { background: color-mix(in srgb, var(--accent-fill) 55%, var(--border-strong)); }
+.app .context-dot.conversation { background: color-mix(in srgb, var(--text) 32%, transparent); }
+.app .context-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 12px; margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--border); color: var(--faint); font-size: 12px; line-height: 18px; }
+.app .context-evolution { display: flex; max-height: 264px; flex-direction: column; overflow: auto; }
+.app .context-entry { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 7px 0; border-bottom: 1px solid var(--border); }
+.app .context-entry:last-child { border-bottom: 0; }
+.app .context-role { color: var(--muted); font-size: 12px; line-height: 18px; font-weight: 500; }
+.app .context-role.user { color: var(--accent-text); }
+.app .context-preview { min-width: 0; overflow: hidden; color: var(--text); font-size: 14px; line-height: 20px; text-overflow: ellipsis; white-space: nowrap; }
+.app .context-count { color: var(--faint); font-family: var(--font-mono); font-size: 12px; line-height: 18px; white-space: nowrap; }
+
+/* Search settings: engine rows, order controls, and test status. */
+.app .search-engine-list { margin: 0; }
+.app .search-engine-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 46px; padding: 8px 0; border-top: 1px solid var(--border); }
+.app .search-engine-row:last-child { border-bottom: 1px solid var(--border); }
+.app .search-engine-toggle { display: flex; align-items: center; gap: 10px; color: var(--text); font-size: 14px; line-height: 22px; font-weight: 500; }
+.app .search-engine-toggle input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent-fill); }
+.app .search-engine-row.disabled .search-engine-toggle { color: var(--muted); }
+.app .search-engine-meta { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.app .search-engine-status { max-width: 260px; overflow: hidden; color: var(--muted); font-size: 12px; line-height: 18px; text-overflow: ellipsis; white-space: nowrap; }
+.app .search-engine-status.ok { color: var(--success); }
+.app .search-engine-row .btn.icon-button { width: 30px; height: 30px; padding: 0; }
+
+/* Global Context page: 7-day chart, mix donut, heatmap and session cards. */
+.app .context-overview-grid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 12px; margin-bottom: 12px; }
+.app .context-chart-card, .app .context-mix-card, .app .context-heatmap-card { padding: 16px 18px; }
+.app .context-chart { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; align-items: end; margin-top: 12px; }
+.app .context-chart-col { display: flex; min-width: 0; flex-direction: column; align-items: center; gap: 6px; }
+.app .context-chart-value { color: var(--faint); font-size: 12px; line-height: 18px; white-space: nowrap; }
+.app .context-chart-track { display: flex; width: 100%; height: 96px; align-items: flex-end; justify-content: center; border-radius: 6px; background: var(--sunken); }
+.app .context-chart-track i { display: block; width: 60%; border-radius: 4px 4px 2px 2px; background: var(--accent-fill); }
+.app .context-chart-day { color: var(--muted); font-size: 12px; line-height: 18px; white-space: nowrap; }
+.app .context-mix-body { display: flex; align-items: center; gap: 18px; margin-top: 14px; }
+.app .context-donut { position: relative; display: grid; width: 112px; height: 112px; flex: 0 0 112px; place-items: center; border-radius: 50%; }
+.app .context-donut::after { position: absolute; inset: 16px; border-radius: 50%; background: var(--surface); content: ""; }
+.app .context-donut span { position: relative; z-index: 1; color: var(--text); font-size: 14px; line-height: 20px; font-weight: 600; }
+.app .context-mix-legend { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 8px; }
+.app .context-mix-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--muted); font-size: 14px; line-height: 20px; }
+.app .context-mix-row > span { display: flex; align-items: center; gap: 8px; }
+.app .context-mix-row strong { color: var(--text); font-weight: 500; }
+.app .context-heatmap-card { margin-bottom: 16px; }
+.app .context-heatmap { display: grid; grid-template-columns: repeat(14, 24px); justify-content: start; gap: 5px; margin-top: 12px; }
+.app .context-heatmap i { display: block; width: 24px; height: 24px; border-radius: 4px; background: var(--sunken); }
+.app .context-heatmap i[data-level="1"] { background: color-mix(in srgb, var(--accent-fill) 22%, var(--surface)); }
+.app .context-heatmap i[data-level="2"] { background: color-mix(in srgb, var(--accent-fill) 42%, var(--surface)); }
+.app .context-heatmap i[data-level="3"] { background: color-mix(in srgb, var(--accent-fill) 68%, var(--surface)); }
+.app .context-heatmap i[data-level="4"] { background: var(--accent-fill); }
+.app .context-sessions-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin: 4px 0 10px; }
+.app .context-filters { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.app .context-filters input { width: 220px; }
+.app .context-sessions { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+.app .context-session { display: flex; min-width: 0; flex-direction: column; align-items: flex-start; gap: 4px; padding: 12px 14px; border-radius: 12px; background: var(--surface); color: var(--text); text-align: left; cursor: pointer; }
+.app .context-session:hover { border-color: var(--border-strong); background: var(--sunken); }
+.app .context-session strong { max-width: 100%; overflow: hidden; font-size: 15px; line-height: 22px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.app .context-session small { max-width: 100%; overflow: hidden; color: var(--muted); font-size: 12px; line-height: 18px; text-overflow: ellipsis; white-space: nowrap; }
+.app .context-session-stats { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; line-height: 18px; }
+
+/* Side chats: right-panel list, compact messages, composer and errors. */
+.app .session-panel-head .side-chat-title { flex: 1; min-width: 0; overflow: hidden; font-size: 14px; line-height: 20px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.app .session-panel-head .btn.icon-button { width: 28px; height: 28px; padding: 0; }
+.app .side-chat-body { flex: 1; min-height: 0; gap: 0; padding: 0; overflow: hidden; }
+.app .side-chat-messages { display: flex; flex: 1 1 auto; min-height: 0; flex-direction: column; gap: 10px; overflow-y: auto; padding: 12px; }
+.app .side-bubble { overflow-wrap: anywhere; }
+.app .side-bubble .bubble-body p:last-child { margin-bottom: 0; }
+.app .side-bubble .bubble-body pre { max-width: 100%; overflow-x: auto; }
+.app .side-bubble-error { margin-top: 6px; color: var(--danger); font-size: 12px; line-height: 18px; }
+.app .sidechat-section { padding-bottom: 10px; border-bottom: 1px solid var(--border); }
+.app .sidechat-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.app .sidechat-head h4 { margin: 0; color: var(--faint); font-size: 12px; line-height: 18px; font-weight: 500; }
+.app .sidechat-list { display: flex; flex-direction: column; gap: 4px; margin: 8px 0 0; padding: 0; list-style: none; }
+.app .sidechat-row { display: flex; align-items: center; gap: 4px; }
+.app .sidechat-open { display: flex; flex: 1 1 auto; min-width: 0; height: 32px; align-items: center; overflow: hidden; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; color: var(--text); font-size: 14px; line-height: 20px; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.app .sidechat-open:hover { background: var(--highlight); }
+.app .sidechat-delete { display: grid; width: 26px; height: 26px; flex: 0 0 26px; place-items: center; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--faint); font-size: 14px; line-height: 20px; }
+.app .sidechat-delete:hover { background: var(--danger-soft); color: var(--danger); }
+
+/* Integrated right sidebar: in-flow column instead of a floating card over the chat. */
+.app .chat-page { display: flex; flex: 1 1 auto; height: 100%; min-height: 0; flex-direction: row; }
+.app .chat-main { display: flex; flex: 1 1 auto; min-width: 0; min-height: 0; flex-direction: column; }
+.app .session-panel { position: static; inset: auto; z-index: auto; display: flex; width: clamp(300px, 32vw, 360px); max-width: 45%; height: auto; min-height: 0; flex: 0 0 clamp(300px, 32vw, 360px); align-self: stretch; flex-direction: column; border: 0; border-left: 0.5px solid var(--border); border-radius: 0; background: var(--bg); box-shadow: none; }
+.app .session-panel-head { display: flex; height: 76px; flex: 0 0 76px; align-items: center; justify-content: flex-start; gap: 8px; padding: 0 14px 0 18px; border-bottom: 0.5px solid var(--border); }
+.app .session-panel-head .side-chat-title { flex: 1 1 auto; min-width: 0; overflow: hidden; color: var(--text); font-size: 15px; line-height: 22px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.app .session-panel-head .side-panel-close { margin-left: auto; }
+.app .session-panel-head .btn.icon-button { width: 30px; height: 30px; padding: 0; }
+.app .session-panel-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 14px 16px 16px; }
+.app .session-panel-body.side-chat-body { display: flex; overflow: hidden; padding: 0; gap: 0; }
+.app .side-chat-messages { gap: 14px; padding: 18px; }
+.app .side-bubble { max-width: 88%; padding: 0; border: 0; border-radius: 0; background: transparent; color: var(--text); font-size: 14px; line-height: 22px; }
+.app .side-bubble.user { align-self: flex-end; padding: 8px 12px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); box-shadow: 0 1px 2px rgba(15, 17, 21, .03); }
+.app .side-bubble.assistant { align-self: flex-start; }
+.app .side-bubble .bubble-body { font-size: 14px; line-height: 22px; }
+.app .side-bubble .bubble-body p { margin: 0 0 6px; line-height: 22px; }
+.app .side-fork-divider { display: flex; align-items: center; gap: 10px; margin: 2px 0; color: var(--faint); font-size: 12px; line-height: 18px; }
+.app .side-fork-divider::before, .app .side-fork-divider::after { height: 1px; flex: 1; background: var(--border); content: ""; }
+.app .side-composer { display: flex; align-items: flex-end; gap: 8px; margin: 0 14px 14px; padding: 8px 8px 8px 14px; border: 1px solid var(--border); border-radius: 20px; background: var(--surface); box-shadow: 0 2px 8px rgba(15, 17, 21, .05); }
+.app .side-composer .btn { flex: 0 0 auto; }
+.app .side-composer textarea { flex: 1 1 auto; min-width: 0; height: auto; min-height: 44px; max-height: 140px; padding: 3px 0; border: 0; border-radius: 0; background: transparent; color: var(--text); font-size: 14px; line-height: 22px; resize: none; box-shadow: none; }
+.app .side-composer textarea:focus { outline: none; border: 0; box-shadow: none; }
+.app .side-send { width: 32px; height: 32px; flex: 0 0 32px; font-size: 17px; }
+.app .side-send:disabled { opacity: .32; box-shadow: none; }
+.app .side-chat-body .panel-note { padding: 18px; margin: 0; }
+
+/* Floating action for starting a side chat from selected conversation text. */
+.app .selection-side-button { position: fixed; z-index: 80; height: 32px; padding: 0 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text); box-shadow: 0 4px 14px rgba(15, 17, 21, .14); font-size: 14px; line-height: 20px; font-weight: 500; transform: translate(-50%, -100%); }
+.app .selection-side-button:hover { background: var(--highlight); }
+
+.app .side-stop { background: var(--text); color: var(--surface); }
+
+/* Claude Code benchmark pass: visible side-chat entry, compact readiness line, quieter empty state. */
+.app .side-chat-launch { display: inline-flex; height: 32px; align-items: center; gap: 6px; padding: 0 10px; border: 1px solid var(--border); border-radius: 9px; background: transparent; color: var(--muted); font-size: 14px; line-height: 20px; font-weight: 500; }
+.app .side-chat-launch:hover { border-color: var(--border-strong); background: var(--highlight); color: var(--text); }
+.app .side-chat-launch svg { width: 14px; height: 14px; flex: 0 0 14px; }
+.app .chat-empty-state { justify-content: safe center; gap: 0; }
+.app .chat-ready-card.ready-line { display: flex; width: min(var(--reading-width), 100%); align-items: center; justify-content: flex-start; flex-wrap: wrap; gap: 10px; margin: 12px 0 0; padding: 8px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--sunken); text-align: left; }
+.app .chat-ready-card.ready-line .ready-title { color: var(--text); font-size: 14px; line-height: 22px; font-weight: 500; }
+.app .chat-ready-card.ready-line .ready-error { max-width: 100%; overflow: hidden; color: var(--muted); font-size: 12px; line-height: 18px; text-overflow: ellipsis; white-space: nowrap; }
+.app .chat-ready-card.ready-line .ready-actions { display: flex; flex: 0 0 auto; flex-direction: row; gap: 8px; margin-left: auto; }
+.app .chat-ready-card.ready-line .ready-actions .btn { height: 32px; padding: 0 12px; }
+.app .chat-ready-card.ready-line .orbit-loader { width: 14px; height: 14px; flex: 0 0 14px; }
+.app .chat-empty-state .starter-row { margin-top: 12px; }
+
+.app .gateway-alert { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; margin-bottom: 12px; border-color: color-mix(in srgb, var(--danger) 35%, var(--border)); background: var(--danger-soft); color: var(--text); font-size: 14px; line-height: 22px; }
+
+.app .cb-chip.context-meter { gap: 6px; font-size: 12px; line-height: 18px; }
+.app .cb-chip.context-meter > span { font-size: 12px; line-height: 18px; }
+.app .cb-context-ring { width: 12px; height: 12px; flex: 0 0 12px; border-radius: 50%; }
+
+/* Session-first sidebar: secondary pages live in a compact More menu. */
+.app .side { overflow: visible; }
+.app .side-more-wrap { position: relative; grid-column: 1 / -1; }
+.app .side-more-trigger { width: 100%; justify-content: flex-start; }
+.app .side-more-trigger > svg:last-child { width: 13px; height: 13px; margin-left: auto; }
+.app .side-more-backdrop { position: fixed; inset: 0; z-index: 90; background: transparent; }
+.app .side-more-menu { position: absolute; z-index: 95; top: calc(100% + 6px); left: 0; display: flex; width: 244px; flex-direction: column; gap: 2px; padding: 6px; border: 1px solid var(--border); border-radius: 12px; background: var(--raised); box-shadow: 0 12px 34px rgba(15, 17, 21, .14); }
+.app .side-more-menu .side-row { display: flex; width: 100%; height: 34px; align-items: center; gap: 9px; padding: 0 10px; border-radius: 8px; background: transparent; color: var(--muted); font-size: 14px; line-height: 20px; font-weight: 400; text-align: left; }
+.app .side-more-menu .side-row:hover { background: var(--highlight); color: var(--text); }
+.app .side-more-menu .side-row.active { background: var(--highlight); color: var(--text); font-weight: 500; }
+
+/* Sidebar conversation search and pinned/recent grouping. */
+.app .ws-search { width: 100%; height: 36px; margin: 2px 0 4px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); font-size: 14px; line-height: 20px; }
+.app .side-group-label { margin: 8px 2px 3px; color: var(--faint); font-size: 12px; line-height: 18px; font-weight: 500; }
+
+/* Sub2API account panel. */
+.app .sub2api-status { flex-wrap: wrap; gap: 6px; }
+.app .sub2api-actions { flex-wrap: wrap; gap: 8px; }
+.app .sub2api-models { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 0 10px; }
+
+/* Image and video generation settings previews. */
+.app .gen-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; padding: 4px 0 12px; }
+.app .gen-gallery img { width: 100%; aspect-ratio: 1 / 1; object-fit: cover; border: 1px solid var(--border); border-radius: 10px; background: var(--sunken); }
+.app .gen-video { padding: 4px 0 12px; }
+.app .gen-video video { width: 100%; max-height: 360px; border: 1px solid var(--border); border-radius: 10px; background: var(--sunken); }
+
+/* Compact Jobs empty state and collapsed-rail cleanup. */
+.app .jobs-empty { display: grid; min-height: 180px; place-items: center; padding: 24px; }
+.app.rail-collapsed .side-brand-name,
+.app.rail-collapsed .side-brand-version,
+.app.rail-collapsed .surface-switch,
+.app.rail-collapsed .side-workspace,
+.app.rail-collapsed .side-nav { display: none; }
+.app .selection-side-button { height: 34px; }
+
+/* Office preview dialog. */
+.app .office-preview-backdrop { align-items: center; justify-content: center; padding: 28px; }
+.app .office-preview-dialog { display: flex; width: min(920px, 92vw); max-height: 86vh; flex-direction: column; overflow: hidden; border: 1px solid var(--border); border-radius: 14px; background: var(--raised); box-shadow: 0 24px 70px rgba(15, 17, 21, .24); }
+.app .office-preview-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--border); }
+.app .office-preview-head strong { overflow: hidden; color: var(--text); font-size: 15px; line-height: 22px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.app .office-preview-body { overflow: auto; padding: 18px 20px 24px; color: var(--text); font-size: 14px; line-height: 22px; }
+.app .office-doc p { margin: 0 0 8px; white-space: pre-wrap; }
+.app .office-slide, .app .office-sheet { margin: 0 0 18px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.app .office-slide h4, .app .office-sheet h4 { margin: 0 0 8px; color: var(--muted); font-size: 12px; line-height: 18px; font-weight: 500; }
+.app .office-slide p { margin: 0 0 4px; white-space: pre-wrap; }
+.app .office-table-wrap { overflow: auto; }
+.app .office-sheet table { border-collapse: collapse; font-size: 14px; line-height: 20px; }
+.app .office-sheet td { padding: 4px 8px; border: 1px solid var(--border); white-space: pre-wrap; vertical-align: top; }
+
+.app .gen-ref-thumb { width: 40px; height: 40px; object-fit: cover; border: 1px solid var(--border); border-radius: 8px; background: var(--sunken); }
+
+.app .side-bubble-rewind { margin-top: 6px; padding: 0; border: 0; background: transparent; color: var(--muted); font-size: 12px; line-height: 18px; font-weight: 500; }
+.app .side-bubble-rewind:hover:not(:disabled) { color: var(--text); text-decoration: underline; }
+
+.app .side-deliverables { margin: 0 14px 8px; }
+
+.app .gen-ref-item { display: inline-flex; align-items: center; gap: 6px; }
+
+.app .gen-gallery .gen-image-open { display: block; width: 100%; padding: 0; border: 0; background: transparent; cursor: pointer; }

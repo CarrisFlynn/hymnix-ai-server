@@ -1,14 +1,17 @@
 import { searchSessions as rankSessions } from "../shared/session-search.ts";
 import { formatWebContext } from "../shared/web-context.ts";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import type { ApprovalRecord, AutomationTask, DesktopApi, GatewayHealth, PluginDescriptor, ProviderKind, ProviderProfile, TerminalBridgeReply, ToolDescriptor, JobView, ScheduleRule } from "../shared/protocol";
+import type { ApprovalRecord, AutomationTask, DesktopApi, GatewayHealth, OfficePreviewResult, PluginDescriptor, ProviderKind, ProviderProfile, RewindPreview, Sub2apiClientState, Sub2apiModel, TerminalBridgeReply, ToolDescriptor, JobView, ScheduleRule } from "../shared/protocol";
 import "../styles/index.css";
 import "./styles.css";
 import "./orbit-v2.css";
+import "./dsh-shell.css";
 import { transcriptFingerprint } from "./lib/fingerprint";
+import { copyText } from "./lib/clipboard.js";
+import { rankSearch } from "./lib/search-rank.js";
 import { clampFontSize } from "../shared/type-scale.ts";
-import { buildMessageContent } from "../shared/message-content.ts";
+import { buildGatewayTurn } from "../shared/message-content.ts";
 import { buildStars, KNOB_INSET, energyFor, fillBackgroundFor, KNOB_RADIUS, KNOB_SIZE, knobLeft, particleCountFor, starTiming, valueColorFor } from "./effort-slider";
 
 /** Pointer x → 0..1 across the travel the knob actually has (one radius in from each end). */
@@ -32,12 +35,12 @@ function effortHysteresis(ratio: number, current: number, stops: number): number
   if (pointer <= current - 2 / 3) return Math.max(0, Math.round(pointer));
   return current;
 }
-import brandIcon from "./assets/hymnix-red-white-star.png";
+import brandIcon from "./assets/hymnix-future-orbit.png";
 import { THEMES, readStoredTheme, readStoredMode, applyTheme, persistTheme, persistAppearanceMode, activeMode, selectedTheme, systemMode, type AppearanceMode } from "../theme/themeManager";
 import { t, tf, getLang, setLang, type Lang } from "./i18n";
 import { applyGoalPatch, consumeRound, continuationPrompt, createGoal, shouldContinue, type Goal } from "./lib/goals.js";
 import { agentPath, appendExchange, closeAgent, emptyAgents, listAgents, mapWithLimit, normalizeFanout, spawnAgent, summarizeFanout, treeRows, wireMessages, type AgentMap } from "./lib/agents.js";
-import type { ChatMessage } from "./chat";
+import { Markdown, type ChatMessage } from "./chat";
 import { ChatViewport } from "./chat-navigation";
 import { pullErrorMessage, trackDownloadProgress } from "./model-download";
 import { ModelCatalog } from "./ModelCatalog";
@@ -58,7 +61,8 @@ import { buildInstructionsBlock } from "./lib/project-instructions.js";
 import { buildSkillCatalog } from "./lib/skill-catalog.js";
 import { needsApproval } from "./lib/approval-gate.js";
 import { CONTEXT_BUDGET_TOKENS, contextBudgetFor } from "./lib/context-window.js";
-import { sessionToMarkdown } from "./lib/session-export.js";
+import { sessionToMarkdown, sessionToHtml, sessionToJson } from "./lib/session-export.js";
+import { gatewayCompatible as isGatewayCompatible } from "./lib/gateway-version.js";
 import { buildDiffReport } from "./lib/diff-report.js";
 import { approvalPreview, previewText } from "./lib/diff.js";
 import { lastSessionId, rememberSession, recoverInterrupted } from "./lib/session-resume.js";
@@ -137,7 +141,8 @@ const AGENT_INTERRUPT_SPEC = { type: "function", function: { name: "agent.interr
 const AGENT_FANOUT_SPEC = { type: "function", function: { name: "agent.fanout", description: "Run several named agents at the same time and collect every answer in one call. Each task gets its own agent; the call waits for all of them under one deadline and returns the answers together. Use it instead of agent.send in a loop when the tasks do not depend on each other. Max 8 tasks.", parameters: { type: "object", properties: { tasks: { type: "array", items: { type: "object", properties: { name: { type: "string" }, task: { type: "string" } }, required: ["task"] } }, system: { type: "string", description: "Shared instructions for every agent" }, waitSeconds: { type: "number", description: "1-600, default 120 for all of them together" }, maxParallel: { type: "number", description: "How many run at once, 1-8, default 3" } }, required: ["tasks"] } } };
 const ASK_USER_SPEC = { type: "function", function: { name: "ask_user_question", description: "Ask the user up to 4 questions and wait for the answer. Use it when a choice changes what you do next and you cannot decide it from the code. Each question may offer options (multi_select allows several); the user can always answer in their own words instead. timeout_s (default 300, -1 waits forever) keeps an unattended run from waiting for a person who is not there; a timeout skips the questions and is not consent.", parameters: { type: "object", properties: { questions: { type: "array", items: { type: "object", properties: { id: { type: "string" }, question: { type: "string" }, header: { type: "string", description: "Short label, 1-3 words" }, options: { type: "array", items: { type: "object", properties: { label: { type: "string" }, description: { type: "string" } }, required: ["label"] } }, multi_select: { type: "boolean" } }, required: ["question"] } }, timeout_s: { type: "number", description: "Seconds to wait for an answer, 1-3600, default 300; -1 waits forever. A timeout skips the questions and is never consent." } }, required: ["questions"], additionalProperties: false } } };
 const PRESENT_SPEC = { type: "function", function: { name: "present", description: "Declare up to 4 files as the finished deliverables of this turn, so the user can open them. Paths may be workspace-relative or absolute and must already exist. Use it once at the end instead of listing files in prose.", parameters: { type: "object", properties: { files: { type: "array", items: { type: "object", properties: { path: { type: "string" }, description: { type: "string" } }, required: ["path"] } } }, required: ["files"], additionalProperties: false } } };
-const WEB_SEARCH_SPEC = { type: "function", function: { name: "web.search", description: "Search the web and get titles, URLs and snippets. Use it when you do not already know the address; follow up with web.fetch for a full page. Bing is tried first, Baidu second.", parameters: { type: "object", properties: { query: { type: "string" }, count: { type: "number", description: "1-20, default 8" }, provider: { type: "string", enum: ["auto", "bing", "baidu"] } }, required: ["query"], additionalProperties: false } } };
+const WEB_SEARCH_SPEC = { type: "function", function: { name: "web.search", description: "Search the web and get titles, URLs and snippets. Use it when you do not already know the address; follow up with web.fetch for a full page. Auto follows the engine order in Settings and falls back when an engine fails; provider forces one engine.", parameters: { type: "object", properties: { query: { type: "string" }, count: { type: "number", description: "1-20, default 8" }, provider: { type: "string", enum: ["auto", "bing", "baidu", "ddg", "so360", "searxng", "exa", "tavily", "firecrawl", "parallel"] } }, required: ["query"], additionalProperties: false } } };
+const MULTI_SEARCH_SPEC = { type: "function", function: { name: "multi_search", description: "Search several web engines concurrently and merge results by URL. Partial failures are reported per engine; use for broader research when one engine may miss results.", parameters: { type: "object", properties: { query: { type: "string" }, count: { type: "number", description: "1-20 merged hits, default 8" }, engines: { type: "array", items: { type: "string" } } }, required: ["query"], additionalProperties: false } } };
 const JOB_START_SPEC = { type: "function", function: { name: "job.start", description: "Run a shell command in the background and return a job id. The user must approve the command before it runs. Read the log with job.output and stop it with job.kill; the Jobs page shows the same rows.", parameters: { type: "object", properties: { command: { type: "string" }, title: { type: "string", description: "Short label for the Jobs page" }, cwd: { type: "string" } }, required: ["command"], additionalProperties: false } } };
 const JOB_LIST_SPEC = { type: "function", function: { name: "job.list", description: "List background jobs (shell commands, model downloads, gateway restarts) with status, elapsed time and exit code. Filter with status=running or status=finished.", parameters: { type: "object", properties: { status: { type: "string", enum: ["all", "running", "finished"] }, limit: { type: "number", description: "1-100, default 20" } }, additionalProperties: false } } };
 const JOB_OUTPUT_SPEC = { type: "function", function: { name: "job.output", description: "Read the tail of one background job\u0027s output. Use job.list first to get the id.", parameters: { type: "object", properties: { id: { type: "string" }, maxChars: { type: "number", description: "200-64000, default 8000" } }, required: ["id"], additionalProperties: false } } };
@@ -179,11 +184,11 @@ const SHORTCUT_KEY = "hymnix.shortcuts.v1";
 
 /** Read-only tools the model is allowed to call mid-turn. */
 /** Tools the main process executes itself and that change this machine. They ask first. */
-const DANGER_LOCAL_TOOLS = new Set(["fs.write", "fs.edit", "patch.apply", "fs.mkdir", "fs.move", "fs.remove", "shell.run", "term.start", "term.write", "term.stop", "test.run", "lsp.rename", "schedule.edit", "access.request"]);
+const DANGER_LOCAL_TOOLS = new Set(["fs.write", "fs.edit", "patch.apply", "fs.mkdir", "fs.move", "fs.remove", "shell.run", "term.start", "term.write", "term.stop", "test.run", "lsp.rename", "schedule.edit", "access.request", "computer.screenshot", "computer.click", "computer.scroll", "computer.drag", "computer.hover", "computer.toggle_mouse", "computer.invoke_element", "computer.type_text", "computer.keypress", "office.create_docx", "office.create_pptx", "office.create_xlsx"]);
 
 const RENDERER_DANGER_TOOLS = new Set(["worktree.create", "worktree.remove", "job.kill"]);
 
-const ADVERTISED_TOOLS = new Set(["time.now", "calc", "sysinfo", "fs.list", "fs.read", "fs.stat", "fs.write", "fs.edit", "patch.apply", "shell.run", "term.start", "term.write", "term.read", "term.stop", "term.list", "repo.tree", "repo.glob", "repo.search", "repo.read", "repo.status", "repo.diff", "repo.log", "repo.branches", "web.fetch", "test.run", "lsp.rename", "schedule.create", "schedule.list", "schedule.view", "schedule.edit", "access.request", "mcp.reload"]);
+const ADVERTISED_TOOLS = new Set(["time.now", "calc", "sysinfo", "fs.list", "fs.read", "fs.stat", "fs.write", "fs.edit", "patch.apply", "shell.run", "term.start", "term.write", "term.read", "term.stop", "term.list", "repo.tree", "repo.glob", "repo.search", "repo.read", "repo.status", "repo.diff", "repo.log", "repo.branches", "web.fetch", "test.run", "lsp.rename", "schedule.create", "schedule.list", "schedule.view", "schedule.edit", "access.request", "mcp.reload", "media.read_image", "media.read_video", "media.read_audio", "media.generate_image", "media.generate_video", "office.preview", "computer.list_windows", "computer.get_ui_outline", "computer.get_element", "computer.screenshot", "computer.click", "computer.scroll", "computer.drag", "computer.hover", "computer.toggle_mouse", "computer.invoke_element", "computer.type_text", "computer.keypress", "office.create_docx", "office.create_pptx", "office.create_xlsx"]);
 
 /**
  * The model's own plan channel. It is handled in this process — no IPC, no
@@ -245,6 +250,7 @@ function redactArgs(args: Record<string, unknown>): Record<string, unknown> {
 
 const ICONS: Record<string, string> = {
   Chat: "M4 5h16v10H9l-4 4V5z",
+  Context: "M12 4a8 8 0 1 0 8 8M12 12l5-5",
   Projects: "M3 6h6l2 2h10v10H3z",
   Files: "M6 3h7l4 4v14H6zM13 3v4h4",
   History: "M12 8v5l3 2M4 12a8 8 0 1 0 3-6M4 4v4h4",
@@ -301,6 +307,9 @@ const PROVIDER_CATALOG = [
   { id: "deepseek", label: "DeepSeek", kind: "openai", base: "https://api.deepseek.com/v1", models: ["deepseek-chat", "deepseek-reasoner"] },
   { id: "openai", label: "OpenAI", kind: "openai", base: "https://api.openai.com/v1", models: ["gpt-4.1", "gpt-4.1-mini", "o4-mini"] },
   { id: "anthropic", label: "Anthropic Claude", kind: "anthropic", base: "https://api.anthropic.com", models: ["claude-sonnet-4-5", "claude-haiku-4-5"] },
+  { id: "volcengine", label: "Volcengine Ark", kind: "openai", base: "https://ark.cn-beijing.volces.com/api/v3", models: [] },
+  { id: "opencode-go", label: "OpenCode Go", kind: "openai", base: "https://opencode.ai/inference/go/openai/v1", models: ["deepseek-v4.1-flash", "deepseek-v4-pro", "kimi-k3.1-pro", "glm-5.4", "qwen3.8-max"] },
+  { id: "opencode-go-anthropic", label: "OpenCode Go (Anthropic)", kind: "anthropic", base: "https://opencode.ai/inference/go/anthropic/v1", models: ["minimax-m4", "qwen3.8-max", "claude-haiku-5-5"] },
   { id: "moonshot", label: "Moonshot Kimi", kind: "openai", base: "https://api.moonshot.cn/v1", models: ["kimi-k2-0905-preview", "moonshot-v1-128k"] },
   { id: "zhipu", label: "智谱 GLM", kind: "openai", base: "https://open.bigmodel.cn/api/paas/v4", models: ["glm-4.6", "glm-4.5-air"] },
   { id: "qwen", label: "通义千问", kind: "openai", base: "https://dashscope.aliyuncs.com/compatible-mode/v1", models: ["qwen3-max", "qwen-plus"] },
@@ -315,18 +324,58 @@ const SLASH_COMMANDS = [
   { name: "/model", detail: "Switch the active model", insert: "/model " },
   { name: "/clear", detail: "Clear this conversation" },
   { name: "/export", detail: "Export the conversation as text" },
+  { name: "/html", detail: "Export the conversation as a styled HTML page" },
+  { name: "/json", detail: "Export the conversation as a JSON document" },
+  { name: "/copy", detail: "Copy the last assistant reply" },
   { name: "/system", detail: "Set a system prompt", insert: "/system " },
   { name: "/compact", detail: "Fold the conversation into a summary now" },
   { name: "/mcp", detail: "Show MCP servers and the tools they registered" },
   { name: "/git", detail: "Show the branch, its tracking state and what changed" },
   { name: "/diff", detail: "Show the uncommitted patch in this conversation" },
   { name: "/test", detail: "Run the project's test script (or /test <command>) and show the report", insert: "/test " },
+  { name: "/context", detail: "Show how the current context is composed" },
+  { name: "/side", detail: "Open a new side conversation from here" },
+  { name: "/rewind", detail: "Rewind to an earlier message, optionally restoring files" },
+  { name: "/undo", detail: "Rewind to an earlier message" },
+  { name: "/office", detail: "Preview a DOCX, PPTX or XLSX file", insert: "/office " },
+  { name: "/docx", detail: "Export this conversation to a DOCX file (--overwrite to replace)", insert: "/docx " },
+  { name: "/pptx", detail: "Export this conversation to a PPTX file (--overwrite to replace)", insert: "/pptx " },
+  { name: "/xlsx", detail: "Export this conversation to an XLSX file (--overwrite to replace)", insert: "/xlsx " },
 ];
 
 const DEFAULT_UI_SETTINGS = { betaChannel: false, runAtStartup: false, dpiScaling: false, startFullscreen: false, autoUpdate: true, smoothScroll: true, gpuAcceleration: true, cacheDir: "", previewMode: "inapp" as "inapp" | "browser",
   // Per-role type sizes, the way DSH writes them: conversation text, code and the
   // terminal are three separate decisions, not one global multiplier.
-  contentFontSize: 14, codeFontSize: 11, terminalFontSize: 13, hooksEnabled: false };
+  contentFontSize: 14, codeFontSize: 12, terminalFontSize: 14, hooksEnabled: false, searchEngines: ["bing", "baidu", "ddg", "so360"] as string[], searchSearxUrl: "", searchApiKeys: {} as Record<string, string>, imageGenBaseUrl: "", imageGenApiKey: "", imageGenModel: "", imageGenProtocol: "", videoGenBaseUrl: "", videoGenApiKey: "", videoGenModel: "", videoGenProtocol: "" };
+const SEARCH_ENGINE_ORDER: string[] = ["bing", "baidu", "ddg", "so360", "searxng", "exa", "tavily", "firecrawl", "parallel"];
+const DEFAULT_SEARCH_ENGINES = ["bing", "baidu", "ddg", "so360"];
+const SEARCH_ENGINE_LABELS: Record<string, string> = { bing: "Bing (RSS)", baidu: "Baidu", ddg: "DuckDuckGo", so360: "360 Search", searxng: "SearXNG", exa: "Exa", tavily: "Tavily", firecrawl: "Firecrawl", parallel: "Parallel" };
+
+/** A side conversation is forked from a main session and kept out of the left sidebar. */
+type SideChat = { id: string; parentId: string; title: string; createdAt: string; updatedAt: string; messages: ChatMessage[]; forkCount?: number; deliverables?: Deliverable[] };
+const SIDECHAT_STORE_KEY = "hymnix.sidechats.v1";
+const SIDE_CHAT_EXCLUDED_TOOLS = new Set<string>();
+function readSideChats(): SideChat[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(SIDECHAT_STORE_KEY) || "[]");
+    if (!Array.isArray(raw)) return [];
+    return raw
+      .filter((row) => row && typeof row.id === "string" && typeof row.parentId === "string" && Array.isArray(row.messages))
+      .map((row) => ({
+        ...row,
+        deliverables: normalizeDeliverables(row.deliverables),
+        messages: row.messages
+          .filter((message: unknown) => {
+            if (!message || typeof message !== "object") return false;
+            const item = message as { role?: unknown; content?: unknown; error?: unknown };
+            return (item.role === "user" || item.role === "assistant") && (Boolean(item.content) || Boolean(item.error));
+          })
+          .map((message: Record<string, unknown>) => { const { images: _images, ...rest } = message; return rest; }),
+      }))
+      .filter((row) => Array.isArray(row.messages) && row.messages.length > 0)
+      .slice(0, 50) as SideChat[];
+  } catch { return []; }
+}
 
 /**
  * The three upstream dialects, in the order the settings page lists them. `note`
@@ -385,9 +434,18 @@ function readSavedHosts(): SavedHost[] {
   } catch { return []; }
 }
 
+function catalogEntry(name: string) {
+  return MODEL_CATALOG.find((item) => item.name === name || item.name === name.replace(/:latest$/, "")) || MODEL_CATALOG.find((item) => item.name + ":latest" === name);
+}
 function catalogSizeGb(name: string): number | null {
-  const entry = MODEL_CATALOG.find((item) => item.name === name || item.name === name.replace(/:latest$/, "")) || MODEL_CATALOG.find((item) => item.name + ":latest" === name);
+  const entry = catalogEntry(name);
   return entry ? entry.downloadGb : null;
+}
+/** Local models known to take pictures from the offline catalog get the real pixels.
+ *  Unknown local tags try them too and fall back to names if the runtime refuses. */
+function localModelSeesImages(name: string): boolean {
+  const entry = catalogEntry(name);
+  return !entry || entry.use === "Vision";
 }
 
 type ModelDownload = {
@@ -487,9 +545,19 @@ function conversationTitle(messages: Message[], fallback: string): string {
 function writeChatSessions(sessions: LocalChatSession[]): boolean {
   try {
     const ordered = [...sessions].sort((a, b) => Number(b.pinned) - Number(a.pinned) || String(b.movedAt || b.createdAt).localeCompare(String(a.movedAt || a.createdAt))).slice(0, 200);
-    localStorage.setItem("hymnix.chat.sessions.v2", JSON.stringify(ordered));
-    localStorage.setItem("hymnix.chat.history", JSON.stringify(ordered.map(({ id, name, updatedAt, count, model }) => ({ id, name, at: updatedAt, count, model }))));
-    const latest = ordered[0];
+    // Pixels stay in the running app's savedSessions for follow-ups and session switching,
+    // but never go into localStorage: six normalized screenshots would blow its quota and
+    // take every conversation down with them. The saved copy keeps the [Image: name]
+    // markers and file text; like tool-produced images, the bytes live for this run only.
+    const storedMessages = (messages: Message[]): Message[] => messages.map((item) => {
+      if (!item.images?.length) return item;
+      const { images: _pixelsForThisRunOnly, ...rest } = item;
+      return rest;
+    });
+    const persisted = ordered.map((item) => ({ ...item, messages: storedMessages(item.messages) }));
+    localStorage.setItem("hymnix.chat.sessions.v2", JSON.stringify(persisted));
+    localStorage.setItem("hymnix.chat.history", JSON.stringify(persisted.map(({ id, name, updatedAt, count, model }) => ({ id, name, at: updatedAt, count, model }))));
+    const latest = persisted[0];
     if (latest) localStorage.setItem("hymnix.chat.saved", JSON.stringify({ id: latest.id, name: latest.name, at: latest.updatedAt, model: latest.model, messages: latest.messages }));
     else localStorage.removeItem("hymnix.chat.saved");
     return true;
@@ -546,6 +614,21 @@ function App() {
   // telemetry in the status bar and the Context tab.
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => { try { return localStorage.getItem("hymnix.sidebar.collapsed") === "1"; } catch { return false; } });
   const [historyQuery, setHistoryQuery] = useState("");
+  const [contextFilter, setContextFilter] = useState<"all" | "7d" | "30d">("all");
+  const [contextQuery, setContextQuery] = useState("");
+  const [sideChats, setSideChats] = useState<SideChat[]>(() => readSideChats());
+  const [activeSideChatId, setActiveSideChatId] = useState<string | null>(null);
+  const [sideDraft, setSideDraft] = useState("");
+  const [sideBusy, setSideBusy] = useState(false);
+  const sideComposerRef = useRef<HTMLTextAreaElement | null>(null);
+  const sideMessagesRef = useRef<HTMLDivElement | null>(null);
+  const createSideChatRef = useRef<() => void>(() => undefined);
+  const sideRequestRef = useRef<string | null>(null);
+  const sideActiveRef = useRef<{ sideId: string; parentId: string; requestId: string; assistantId: string } | null>(null);
+  const sideTurnMockRef = useRef<Array<{ text: string; calls: ToolCallPart[] }> | null>(null);
+  const [sideSelection, setSideSelection] = useState<{ text: string; x: number; y: number } | null>(null);
+  const activeSideChat = sideChats.find((row) => row.id === activeSideChatId && row.parentId === currentSessionId) || null;
+  const parentSideChats = sideChats.filter((row) => row.parentId === currentSessionId);
   /** Right-click menu on a history row: the row itself is a button, so the menu is positioned from the pointer. */
   const [historyMenu, setHistoryMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   // The context menu had no way out except a click on the backdrop: no Escape, no
@@ -568,10 +651,15 @@ function App() {
   const [modelsTab, setModelsTab] = useState<"Installed" | "Discover" | "Downloads">("Installed");
 
   const [settingsSection, setSettingsSection] = useState("General");
+  const [settingsFilter, setSettingsFilter] = useState("");
+  const settingsContentRef = useRef<HTMLDivElement | null>(null);
+  const settingsSearchRef = useRef<HTMLInputElement | null>(null);
   const [terminalFilter, setTerminalFilter] = useState("All");
   const [terminalSearch, setTerminalSearch] = useState("");
   const [monitorAutoRefresh, setMonitorAutoRefresh] = useState(false);
   const [toast, setToast] = useState<{ message: string; action?: string; undo?: () => void } | null>(null);
+const [rewindPrompt, setRewindPrompt] = useState<{ index: number; messageId?: string; text: string; workspace?: string; preview: RewindPreview | null; busy?: boolean } | null>(null);
+const [rewindPickerOpen, setRewindPickerOpen] = useState(false);
   /** Installed skills, offered in the slash menu next to the built-in commands. */
   const [skillSlash, setSkillSlash] = useState<Array<{ name: string; detail: string; insert: string }>>([]);
   /** A full store is announced once, not on every keystroke that fails to save. */
@@ -585,6 +673,8 @@ function App() {
   const [conversationMenuOpen, setConversationMenuOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState("");
+  const [paletteCursor, setPaletteCursor] = useState(0);
+  useEffect(() => { if (paletteOpen) setPaletteCursor(0); }, [paletteOpen]);
   const [renamingSession, setRenamingSession] = useState(false);
   const [renameDraft, setRenameDraft] = useState("");
   const [clearAllConfirm, setClearAllConfirm] = useState(false);
@@ -619,6 +709,7 @@ function App() {
   const surfaceRef = useRef<"ai" | "orbit">("ai");
   const [surface, setSurface] = useState<"ai" | "orbit">(() => { try { return localStorage.getItem("hymnix.surface") === "orbit" ? "orbit" : "ai"; } catch { return "ai"; } });
   const [productMenuOpen, setProductMenuOpen] = useState(false);
+  const [topMenuOpen, setTopMenuOpen] = useState<string | null>(null);
   const [chatTab, setChatTab] = useState<"chat" | "context" | "trace" | "plan">("chat");
   // ---- plan / evidence -----------------------------------------------------
   const [plan, setPlan] = useState<PlanState | null>(() => loadPlan(window.localStorage, bootSessionRef.current?.id || ""));
@@ -784,6 +875,7 @@ function App() {
   const [effortPos, setEffortPos] = useState<number | null>(null);
   const [modelPopover, setModelPopover] = useState<"closed" | "root" | "models">("closed");
   const [sessionSearchOpen, setSessionSearchOpen] = useState(false);
+  const sessionSearchRef = useRef<HTMLInputElement | null>(null);
   const [changelog, setChangelog] = useState<Array<{ version: string; date: string; latest: boolean; headline: string; sections: Array<{ title: string; items: Array<{ label: string; text: string }> }> }>>([]);
   const [todayUsage, setTodayUsage] = useState<{ messages: number; tokens: number }>({ messages: 0, tokens: 0 });
   const [modelQuery, setModelQuery] = useState("");
@@ -791,6 +883,7 @@ function App() {
     id: string; label: string; kind: string; base_url: string; api_key: string; models: string[];
     max_effort: boolean; agent_id: string; max_tokens: number;
     tab: "catalog" | "custom"; catalogId: string; modelDraft: string;
+    probeBusy: "" | "probe" | "models"; probeMessage: string; probeKind: "" | "ok" | "error";
   }>(null);
   const [savedFlash, setSavedFlash] = useState(false);
   const transport = useRef<{ startedAt: number; chars: number; reasoningStartedAt: number | null; reasoningMs: number }>({ startedAt: 0, chars: 0, reasoningStartedAt: null, reasoningMs: 0 });
@@ -820,6 +913,40 @@ function App() {
   // control (attachments, slash commands, stop, terminal) keeps working.
   const [composerMode, setComposerMode] = useState<"chat" | "code">("chat");
   const [uiSettings, setUiSettings] = useState(DEFAULT_UI_SETTINGS);
+  const [searchTests, setSearchTests] = useState<Record<string, { ok: boolean; ms: number; hits: number; error?: string }>>({});
+  const [searchTesting, setSearchTesting] = useState(false);
+  const [sub2apiState, setSub2apiState] = useState<Sub2apiClientState | null>(null);
+  const [sub2apiBase, setSub2apiBase] = useState("https://sub.svpai.net");
+  const [sub2apiEmail, setSub2apiEmail] = useState("");
+  const [sub2apiPassword, setSub2apiPassword] = useState("");
+  const [sub2apiCode, setSub2apiCode] = useState("");
+  const [sub2apiModels, setSub2apiModels] = useState<Sub2apiModel[]>([]);
+  const [sub2apiNotice, setSub2apiNotice] = useState("");
+  const [sub2apiBusy, setSub2apiBusy] = useState(false);
+  const [sub2apiBalance, setSub2apiBalance] = useState<string>("");
+  const [imageGenPrompt, setImageGenPrompt] = useState("");
+  const [imageGenSize, setImageGenSize] = useState("1024x1024");
+  const [imageGenCount, setImageGenCount] = useState(1);
+  const [imageGenBusy, setImageGenBusy] = useState(false);
+  const [imageGenImages, setImageGenImages] = useState<Array<{ url?: string; dataUrl?: string; path?: string }>>([]);
+  const [imageGenNotice, setImageGenNotice] = useState("");
+  const [imageGenReferences, setImageGenReferences] = useState<Array<{ name: string; dataUrl: string }>>([]);
+  const imageGenRefInputRef = useRef<HTMLInputElement | null>(null);
+  const [videoGenPrompt, setVideoGenPrompt] = useState("");
+  const [videoGenDuration, setVideoGenDuration] = useState(5);
+  const [videoGenAspect, setVideoGenAspect] = useState("16:9");
+  const [videoGenBusy, setVideoGenBusy] = useState(false);
+  const [videoGenUrl, setVideoGenUrl] = useState("");
+  const [videoGenNotice, setVideoGenNotice] = useState("");
+  const [videoGenFirstFrame, setVideoGenFirstFrame] = useState<{ name: string; dataUrl: string } | null>(null);
+  const [videoGenLastFrame, setVideoGenLastFrame] = useState<{ name: string; dataUrl: string } | null>(null);
+  const videoFirstInputRef = useRef<HTMLInputElement | null>(null);
+  const videoLastInputRef = useRef<HTMLInputElement | null>(null);
+  const [officePreviewOpen, setOfficePreviewOpen] = useState(false);
+  const [officePreviewBusy, setOfficePreviewBusy] = useState(false);
+  const [officePreviewPath, setOfficePreviewPath] = useState("");
+  const [officePreviewData, setOfficePreviewData] = useState<OfficePreviewResult | null>(null);
+  const [officePreviewError, setOfficePreviewError] = useState("");
   const [memoryNotes, setMemoryNotes] = useState<{ id: string; text: string; at: number }[]>([]);
   const [hookInfo, setHookInfo] = useState<{ enabled: boolean; hooks: unknown[]; error?: string }>({ enabled: false, hooks: [] });
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -946,6 +1073,7 @@ function App() {
   const [bridgeReplies, setBridgeReplies] = useState<TerminalBridgeReply[]>([]);
   const bridgeBusy = useRef(false);
   const [termBusy, setTermBusy] = useState(false);
+  const [terminalProfileRequest, setTerminalProfileRequest] = useState("");
   const termId = useRef("");
   const termHistory = useRef<string[]>([]);
   const termCursor = useRef(0);
@@ -1024,6 +1152,7 @@ function App() {
   function chooseSurface(next: "ai" | "orbit"): void {
     if (next === "ai" && remoteActive()) return;
     setSurface(next);
+    if (next === "ai") setChatTab("chat");
   }
 
 function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim(); }
@@ -1102,6 +1231,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
         localApprovalResolvers.current.delete(id);
         setApprovals((current) => current.filter((item) => item.id !== id));
         setApprovalsSelected((current) => current.filter((row) => row !== id));
+        if (approvals.filter((item) => item.id !== id).length === 0) setApprovalsOpen(false);
         if (record) archiveApproval(record, decision === "approve" ? "approved" : "denied");
         localResolve(decision === "approve");
         setToolCall({ status: decision === "approve" ? "success" : "error", message: decision === "approve" ? t("Approved") : t("Denied") });
@@ -1111,6 +1241,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
       if (!result.ok) throw new Error(result.error?.message || t("Approval decision failed"));
       setApprovals((current) => current.filter((item) => item.id !== id));
       setApprovalsSelected((current) => current.filter((row) => row !== id));
+      if (approvals.filter((item) => item.id !== id).length === 0) setApprovalsOpen(false);
       if (record) archiveApproval(record, decision === "approve" ? "approved" : "denied");
       if (waiter) { approvalWaiters.current.delete(id); waiter({ decision, result: result.result }); }
       setToolCall({ status: decision === "approve" ? "success" : "error", message: decision === "approve" ? t("Approved") : t("Denied") });
@@ -1275,7 +1406,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     // MCP tools are named by their server at connect time, so the fixed whitelist
     // cannot list them; the prefix is the contract and the name is still the identity.
     const advertised = list.filter((item) => ADVERTISED_TOOLS.has(item.name) || item.name.startsWith("mcp__")).map((item) => ({ type: "function" as const, function: { name: item.name, description: item.description, parameters: item.schema } }));
-    return [TODO_TOOL_SPEC, SUBAGENT_TOOL_SPEC, AGENT_SPAWN_SPEC, AGENT_SEND_SPEC, AGENT_LIST_SPEC, AGENT_CLOSE_SPEC, CODE_OUTLINE_SPEC, CODE_DEFINITION_SPEC, CODE_REFERENCES_SPEC, GOAL_TOOL_SPEC, GOAL_READ_SPEC, SKILL_LIST_SPEC, SKILL_LOAD_SPEC, RUN_CODE_SPEC, LSP_SPEC, READ_IMAGE_SPEC, WORKTREE_LIST_SPEC, WORKTREE_CREATE_SPEC, WORKTREE_REMOVE_SPEC, LIST_SESSION_SPEC, SESSION_SEARCH_SPEC, AGENT_WAIT_SPEC, AGENT_INTERRUPT_SPEC, AGENT_FANOUT_SPEC, ASK_USER_SPEC, PRESENT_SPEC, WEB_SEARCH_SPEC, JOB_START_SPEC, JOB_LIST_SPEC, JOB_OUTPUT_SPEC, JOB_KILL_SPEC, ...advertised];
+    return [TODO_TOOL_SPEC, SUBAGENT_TOOL_SPEC, AGENT_SPAWN_SPEC, AGENT_SEND_SPEC, AGENT_LIST_SPEC, AGENT_CLOSE_SPEC, CODE_OUTLINE_SPEC, CODE_DEFINITION_SPEC, CODE_REFERENCES_SPEC, GOAL_TOOL_SPEC, GOAL_READ_SPEC, SKILL_LIST_SPEC, SKILL_LOAD_SPEC, RUN_CODE_SPEC, LSP_SPEC, READ_IMAGE_SPEC, WORKTREE_LIST_SPEC, WORKTREE_CREATE_SPEC, WORKTREE_REMOVE_SPEC, LIST_SESSION_SPEC, SESSION_SEARCH_SPEC, AGENT_WAIT_SPEC, AGENT_INTERRUPT_SPEC, AGENT_FANOUT_SPEC, ASK_USER_SPEC, PRESENT_SPEC, WEB_SEARCH_SPEC, MULTI_SEARCH_SPEC, JOB_START_SPEC, JOB_LIST_SPEC, JOB_OUTPUT_SPEC, JOB_KILL_SPEC, ...advertised];
   }
   const toolSpecs = useMemo(() => specsFor(tools), [tools]);
   useEffect(() => { toolSpecsRef.current = toolSpecs; }, [toolSpecs]);
@@ -1310,7 +1441,10 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     } catch { return null; }
   }
   /** One model turn: streams text into the open bubble and collects tool calls. */
-  async function streamTurn(wire: WireMessage[], requestId: string, specs: unknown[] | undefined): Promise<{ text: string; calls: ToolCallPart[] }> {
+  async function streamTurnFor(
+    wire: WireMessage[], requestId: string, specs: unknown[] | undefined,
+    hooks: { isActive: () => boolean; onText: (content: string, thinking: string) => void },
+  ): Promise<{ text: string; calls: ToolCallPart[] }> {
     const cloudMode = source === "cloud";
     const chatBase = cloudMode ? cloudBase.trim() : (remoteActive() ? serverBase.trim() : gatewayBase);
     const chatKey = cloudMode ? cloudKey.trim() : (remoteActive() ? apiKey.trim() : "");
@@ -1323,41 +1457,51 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     for (let attempt = 0; ; attempt += 1) {
       produced = false;
       try {
-    await window.hymnix.gateway.streamChat({
-      requestId, baseUrl: chatBase, apiKey: chatKey, model: chatModel, reasoningEffort: effort,
-      kind: cloudMode ? providerKind : "openai", agentId: cloudMode ? agentId.trim() : "",
-      maxTokens: cloudMode ? providerMaxTokens : 0, messages: wire as never,
-      ...(specs && specs.length ? { tools: specs as never } : {}),
-      onDelta: (part: any) => {
-        if (requestRef.current !== requestId) return;
-        const choice = part?.choices?.[0] || {};
-        const delta = choice.delta || {};
-        // Fragments may be keyed by index or id, and the arguments may already be
-        // parsed; the collector normalises all of that.
-        collector.push(delta.tool_calls);
-        const content = delta.content || "";
-        const thinking = delta.reasoning_content || delta.reasoning || "";
-        // A frame that only names the role is not an answer: it must not stop a retry,
-        // or a 429 before the first token would still kill the turn.
-        if (content || thinking || (Array.isArray(delta.tool_calls) && delta.tool_calls.length)) produced = true;
-        if (!content && !thinking) return;
-        text += content;
-        if (thinking && transport.current.reasoningStartedAt == null) transport.current.reasoningStartedAt = performance.now();
-        transport.current.chars += content.length + thinking.length;
-        setMessages((current) => current.map((item, index) => index === current.length - 1 ? { ...item, content: item.content + content, reasoning: (item.reasoning || "") + thinking } : item));
-      },
-    });
-    return { text, calls: collector.calls(() => "call_" + crypto.randomUUID().slice(0, 8)) };
+        await window.hymnix.gateway.streamChat({
+          requestId, baseUrl: chatBase, apiKey: chatKey, model: chatModel, reasoningEffort: effort,
+          target: cloudMode ? "cloud" : (remoteActive() ? "remote" : "local"),
+          kind: cloudMode ? providerKind : "openai", agentId: cloudMode ? agentId.trim() : "",
+          maxTokens: cloudMode ? providerMaxTokens : 0, messages: wire as never,
+          ...(specs && specs.length ? { tools: specs as never } : {}),
+          onDelta: (part: any) => {
+            if (!hooks.isActive()) return;
+            const choice = part?.choices?.[0] || {};
+            const delta = choice.delta || {};
+            // Fragments may be keyed by index or id, and the arguments may already be
+            // parsed; the collector normalises all of that.
+            collector.push(delta.tool_calls);
+            const content = delta.content || "";
+            const thinking = delta.reasoning_content || delta.reasoning || "";
+            // A frame that only names the role is not an answer: it must not stop a retry,
+            // or a 429 before the first token would still kill the turn.
+            if (content || thinking || (Array.isArray(delta.tool_calls) && delta.tool_calls.length)) produced = true;
+            if (!content && !thinking) return;
+            text += content;
+            hooks.onText(content, thinking);
+          },
+        });
+        return { text, calls: collector.calls(() => "call_" + crypto.randomUUID().slice(0, 8)) };
       } catch (reason) {
         const plan = shouldRetryStream({ error: reason instanceof Error ? reason.message : String(reason), attempt, produced });
         // Half an answer on screen must not be replayed, and a rejected request must
         // not be repeated: only a clean, transient failure is worth another try.
         if (!plan.retry) throw reason;
         await wait(plan.delayMs);
-      // Stop means stop: a cancel during backoff must not fire another request.
-      if (requestRef.current !== requestId) throw new Error("cancelled");
+        // Stop means stop: a cancel during backoff must not fire another request.
+        if (!hooks.isActive()) throw new Error("cancelled");
       }
     }
+  }
+  /** Main-chat adapter around the shared streaming turn used by side chats too. */
+  async function streamTurn(wire: WireMessage[], requestId: string, specs: unknown[] | undefined): Promise<{ text: string; calls: ToolCallPart[] }> {
+    return streamTurnFor(wire, requestId, specs, {
+      isActive: () => requestRef.current === requestId,
+      onText: (content, thinking) => {
+        if (thinking && transport.current.reasoningStartedAt == null) transport.current.reasoningStartedAt = performance.now();
+        transport.current.chars += content.length + thinking.length;
+        setMessages((current) => current.map((item, index) => index === current.length - 1 ? { ...item, content: item.content + content, reasoning: (item.reasoning || "") + thinking } : item));
+      },
+    });
   }
   /** Execute one tool call: the plan channel locally, everything else through the gateway. */
   /**
@@ -1385,6 +1529,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     setSubagentRunning((current) => current.includes(name) ? current : current.concat([name]));
     const callOnce = () => window.hymnix.gateway.complete({
       requestId, baseUrl: base, apiKey: key, model: turnModel,
+      target: cloudTurn ? "cloud" : (remoteActive() ? "remote" : "local"),
       kind: cloudTurn ? providerKind : "openai",
       agentId: cloudTurn ? agentId.trim() : "",
       maxTokens: cloudTurn ? providerMaxTokens : 0,
@@ -1413,8 +1558,9 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     return { requestId, promise };
   }
 
-  async function runToolCall(call: ToolCallPart, round: number): Promise<string> {
+  async function runToolCall(call: ToolCallPart, round: number, context?: { origin?: string; isActive?: () => boolean; toolImages?: Array<{ mime: string; data: string; name: string }>; todo?: { id: string; get: () => PlanState | null; set: (next: PlanState | null) => void }; goal?: { id: string; get: () => Goal | null; set: (next: Goal | null) => void }; present?: { get: () => Deliverable[]; set: (next: Deliverable[]) => void } }): Promise<string> {
     const started = performance.now();
+    if (context?.isActive && !context.isActive()) return JSON.stringify({ ok: false, error: "cancelled" });
     let args: ToolArgs = {};
     if (call.arguments.trim()) {
       try { args = JSON.parse(call.arguments) as ToolArgs; }
@@ -1432,15 +1578,17 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
       if (call.name === "worktree.create") reasons.push(t("Creates a git worktree and a branch outside the workspace folder"));
       if (call.name === "worktree.remove") reasons.push(t("Deletes a git worktree directory"));
       if (call.name === "job.kill") reasons.push(t("Stops a background job you started"));
-      const approved = await requestLocalApproval(call.name, args as Record<string, unknown>, reasons);
+      const approved = await requestLocalApproval(call.name, args as Record<string, unknown>, context?.origin ? [context.origin, ...reasons] : reasons);
       if (!approved) {
         recordEvidence({ kind: "approval", title: call.name, detail: t("You denied this call"), status: "denied", durationMs: Math.round(performance.now() - started) });
         return JSON.stringify({ ok: false, error: "denied_by_user" });
       }
+      if (context?.isActive && !context.isActive()) return JSON.stringify({ ok: false, error: "cancelled" });
     }
     if (call.name === "todo_write") {
-      const next = applyTodos(planRef.current || createPlan(currentSessionId), args);
-      updatePlan(next);
+      const todoStore = context?.todo;
+      const next = applyTodos((todoStore ? todoStore.get() : planRef.current) || createPlan(todoStore ? todoStore.id : currentSessionId), args);
+      if (todoStore) todoStore.set(next); else updatePlan(next);
       recordEvidence({ kind: "plan", title: t("Plan updated"), detail: next.steps.map((step) => step.intent).slice(0, 6).join(" · ") || t("No steps"), durationMs: Math.round(performance.now() - started) });
       // The list is normalised (blanks dropped, duplicates merged, 30 kept); saying so
       // is the difference between "your plan is 30 steps" and "your plan lost five".
@@ -1453,16 +1601,18 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
       return JSON.stringify({ ok: true, steps: next.steps.length, given: diff.given, ...(notes.length ? { note: notes.join("; ") + "." } : {}) });
     }
     if (call.name === "goal.write") {
-      const created = goalRef.current ? { goal: goalRef.current } : createGoal(String(args.objective || ""), Number(args.maxRounds) || 6);
+      const goalStore = context?.goal;
+      const currentGoal = goalStore ? goalStore.get() : goalRef.current;
+      const created = currentGoal ? { goal: currentGoal } : createGoal(String(args.objective || ""), Number(args.maxRounds) || 6);
       if ("error" in created) return JSON.stringify({ ok: false, error: created.error });
       const patched = applyGoalPatch(created.goal || null, args as Record<string, unknown>);
       if ("error" in patched) return JSON.stringify({ ok: false, error: patched.error });
-      goalRef.current = patched.goal || null;
-      setGoal(patched.goal || null);
+      if (goalStore) goalStore.set(patched.goal || null);
+      else { goalRef.current = patched.goal || null; setGoal(patched.goal || null); }
       recordEvidence({ kind: "plan", title: t("Goal updated"), detail: (patched.goal?.objective || "").slice(0, 140), status: "ok", durationMs: Math.round(performance.now() - started) });
       return JSON.stringify({ ok: true, goal: patched.goal });
     }
-    if (call.name === "goal.read") return JSON.stringify({ ok: true, goal: goalRef.current });
+    if (call.name === "goal.read") return JSON.stringify({ ok: true, goal: context?.goal ? context.goal.get() : goalRef.current });
     if (call.name === "skill.list") {
       const listing = await window.hymnix.skills.list().catch((reason: unknown) => ({ ok: false, skills: [], error: String(reason) }));
       return JSON.stringify({ ok: listing.ok !== false, skills: (listing.skills || []).map((item) => ({ id: item.id, name: item.name, description: item.description })) });
@@ -1479,15 +1629,17 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
       // The whole program goes into the request: approving the first 600 characters
       // of a 20 000 character program is not consent to run the other 19 400.
       const codeLines = code.split(/\r?\n/).length;
-      const approved = await requestLocalApproval("run_code", { code, lines: codeLines, characters: code.length }, [
+      const runCodeReasons = [
         tf("Runs a {lines}-line Node.js program in a child process", { lines: String(codeLines) }),
         t("It can call your tools; each call goes through the usual approval check"),
         t("Node itself can touch the filesystem, which is why this needs a decision"),
-      ]);
+      ];
+      const approved = await requestLocalApproval("run_code", { code, lines: codeLines, characters: code.length }, context?.origin ? [context.origin, ...runCodeReasons] : runCodeReasons);
       if (!approved) {
         recordEvidence({ kind: "approval", title: "run_code", detail: String(args.code || "").slice(0, 120), status: "denied", durationMs: Math.round(performance.now() - started) });
         return JSON.stringify({ ok: false, error: "denied_by_user" });
       }
+      if (context?.isActive && !context.isActive()) return JSON.stringify({ ok: false, error: "cancelled" });
       const outcome = await window.hymnix.run.program({ code, timeoutMs: Number(args.timeoutMs) || 20_000 }).catch((reason: unknown) => ({ ok: false, value: undefined as unknown, error: String(reason), logs: [] as string[], calls: [] as string[], durationMs: 0 }));
       recordEvidence({ kind: "tool", title: "run_code", detail: String(outcome.error || "ok") + " · " + String((outcome.calls || []).length) + " calls", status: outcome.ok ? "ok" : "error", durationMs: Math.round(performance.now() - started) });
       return JSON.stringify({ ok: Boolean(outcome.ok), ...(outcome.ok ? { value: outcome.value } : { error: outcome.error }), logs: (outcome.logs || []).slice(-40), calls: outcome.calls || [], durationMs: outcome.durationMs });
@@ -1511,7 +1663,8 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     if (call.name === "read_image") {
       const image = await window.hymnix.files.image(String(args.path || "")).catch((reason: unknown) => ({ ok: false, mime: undefined as string | undefined, data: undefined as string | undefined, bytes: undefined as number | undefined, path: undefined as string | undefined, size: undefined as { width: number; height: number } | undefined, original: undefined as { width: number; height: number; bytes: number } | undefined, resized: undefined as { width: number; height: number } | undefined, error: String(reason) }));
       if (!image.ok || !image.data || !image.mime) return JSON.stringify({ ok: false, error: image.error || "image_unreadable" });
-      toolImagesRef.current.push({ mime: image.mime, data: image.data, name: String(args.path || "").slice(0, 120) });
+      const imageSink = context?.toolImages ?? toolImagesRef.current;
+      imageSink.push({ mime: image.mime, data: image.data, name: String(args.path || "").slice(0, 120) });
       // A picture over the limits is scaled before it gets here; say so, because the
       // model is about to reason about coordinates in it.
       const shrink = image.resized && image.original
@@ -1546,6 +1699,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     if (call.name === "ask_user_question") {
       const questions = normalizeQuestions(args.questions);
       if (!questions.length) return JSON.stringify({ ok: false, error: "questions_required" });
+      if (askResolver.current) return JSON.stringify({ ok: false, error: "ask_in_progress" });
       setAskPicked({}); setAskCustom({});
       // A question with no deadline can hold the turn until the app closes: an
       // overnight run waits for a person who is asleep. DSH's ask tool has a timed
@@ -1579,33 +1733,55 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
       }
       const good = checked.filter((row) => row.ok).map(({ path, description }) => ({ path, description }));
       if (!good.length) return JSON.stringify({ ok: false, error: "files_not_found", files: checked.map((row) => ({ path: row.path, error: row.error })) });
-      setDeliverables((current) => good.concat(current.filter((row) => !good.some((item) => item.path === row.path))).slice(0, 4));
+      if (context?.present) {
+        const prev = context.present.get();
+        context.present.set(good.concat(prev.filter((row) => !good.some((item) => item.path === row.path))).slice(0, 4));
+      } else {
+        setDeliverables((current) => good.concat(current.filter((row) => !good.some((item) => item.path === row.path))).slice(0, 4));
+      }
       recordEvidence({ kind: "tool", title: "present", detail: good.map((row) => row.path).join(", ").slice(0, 140), status: "ok", durationMs: Math.round(performance.now() - started) });
       return JSON.stringify({ ok: true, files: good, ...(good.length < checked.length ? { skipped: checked.filter((row) => !row.ok).map((row) => row.path) } : {}) });
     }
     if (call.name === "web.search") {
+      const asked = String(args.provider || "auto");
+      const provider = (["auto", "bing", "baidu", "ddg", "so360", "searxng", "exa", "tavily", "firecrawl", "parallel"] as string[]).includes(asked) ? asked as "auto" | "bing" | "baidu" | "ddg" | "so360" | "searxng" | "exa" | "tavily" | "firecrawl" | "parallel" : "auto";
       const found = await window.hymnix.web.search({
         query: String(args.query || ""),
         count: Number(args.count) || 8,
-        provider: (args.provider === "bing" || args.provider === "baidu" ? args.provider : "auto") as "auto" | "bing" | "baidu",
-      }).catch((reason: unknown) => ({ ok: false, provider: undefined as string | undefined, query: undefined as string | undefined, hits: [] as Array<{ title: string; url: string; snippet: string }>, error: String(reason) }));
+        provider,
+      }).catch((reason: unknown) => ({ ok: false, provider: undefined as string | undefined, query: undefined as string | undefined, hits: [] as Array<{ title: string; url: string; snippet: string }>, error: String(reason), note: undefined as string | undefined, attempts: undefined as Array<{ engine: string; ok?: boolean; ms: number; error?: string; hits?: number }> | undefined }));
       if (!found.ok) {
         recordEvidence({ kind: "tool", title: "web.search", detail: String(found.error || "failed"), status: "error", durationMs: Math.round(performance.now() - started) });
-        return JSON.stringify({ ok: false, error: found.error || "search_unavailable" });
+        return JSON.stringify({ ok: false, error: found.error || "search_unavailable", ...(found.attempts?.length ? { attempts: found.attempts } : {}) });
       }
       recordEvidence({ kind: "tool", title: "web.search", detail: String(args.query || "").slice(0, 120), status: "ok", durationMs: Math.round(performance.now() - started) });
-      return JSON.stringify({ ok: true, provider: found.provider, query: found.query, hits: found.hits });
+      return JSON.stringify({ ok: true, provider: found.provider, ...(found.note ? { note: found.note } : {}), ...(found.attempts?.length ? { attempts: found.attempts } : {}), query: found.query, hits: found.hits });
+    }
+    if (call.name === "multi_search") {
+      const found = await window.hymnix.web.multiSearch({
+        query: String(args.query || ""),
+        count: Number(args.count) || 8,
+        ...(Array.isArray(args.engines) ? { engines: args.engines.map(String) } : {}),
+      }).catch((reason: unknown) => ({ ok: false, query: undefined as string | undefined, engines: [] as string[], hits: [] as Array<{ title: string; url: string; snippet: string; engines: string[] }>, results: [] as Array<{ engine: string; ok: boolean; ms: number; hits: number; error?: string }>, error: String(reason), note: undefined as string | undefined }));
+      if (!found.ok) {
+        recordEvidence({ kind: "tool", title: "multi_search", detail: String(found.error || "failed"), status: "error", durationMs: Math.round(performance.now() - started) });
+        return JSON.stringify({ ok: false, error: found.error || "search_unavailable", ...(found.results?.length ? { results: found.results } : {}) });
+      }
+      recordEvidence({ kind: "tool", title: "multi_search", detail: String(args.query || "").slice(0, 120), status: "ok", durationMs: Math.round(performance.now() - started) });
+      return JSON.stringify({ ok: true, query: found.query, engines: found.engines, hits: found.hits, results: (found.results || []).map((row) => ({ engine: row.engine, ok: row.ok, ms: row.ms, hits: row.hits, ...(row.error ? { error: row.error } : {}) })), ...(found.note ? { note: found.note } : {}) });
     }
     if (call.name === "job.start") {
       const command = String(args.command || "").trim();
       if (!command) return JSON.stringify({ ok: false, error: "command_required" });
       if (/[\r\n]/.test(command)) return JSON.stringify({ ok: false, error: "invalid_command" });
       const preApproved = alwaysAllow.includes("job.start") || sessionAllowRef.current.has("job.start");
-      const approved = preApproved || await requestLocalApproval("job.start", { command, cwd: String(args.cwd || "").slice(0, 300) }, [t("Runs a shell command that outlives this turn"), t("The process tree can be stopped from job.kill"), t("Output stays visible on the Jobs page")]);
+      const jobReasons = [t("Runs a shell command that outlives this turn"), t("The process tree can be stopped from job.kill"), t("Output stays visible on the Jobs page")];
+      const approved = preApproved || await requestLocalApproval("job.start", { command, cwd: String(args.cwd || "").slice(0, 300) }, context?.origin ? [context.origin, ...jobReasons] : jobReasons);
       if (!approved) {
         recordEvidence({ kind: "approval", title: "job.start", detail: command.slice(0, 120), status: "denied", durationMs: Math.round(performance.now() - started) });
         return JSON.stringify({ ok: false, error: "denied_by_user" });
       }
+      if (context?.isActive && !context.isActive()) return JSON.stringify({ ok: false, error: "cancelled" });
       const launched = await window.hymnix.jobs.start({ command, ...(args.title ? { title: String(args.title).slice(0, 120) } : {}), ...(args.cwd ? { cwd: String(args.cwd) } : {}) }).catch((reason: unknown) => ({ ok: false, error: String(reason) } as { ok: boolean; job?: JobView; error?: string }));
       if (!launched.ok || !launched.job) return JSON.stringify({ ok: false, error: launched.error || "start_failed" });
       recordEvidence({ kind: "tool", title: "job.start", detail: command.slice(0, 120), status: "ok", durationMs: Math.round(performance.now() - started) });
@@ -1754,6 +1930,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
       const turnModel = cloudTurn ? (cloudModel.trim() || model) : model;
       const reply: { ok: boolean; text?: string; error?: string } = await window.hymnix.gateway.complete({
         baseUrl: base, apiKey: key, model: turnModel,
+        target: cloudTurn ? "cloud" : (remoteActive() ? "remote" : "local"),
         kind: cloudTurn ? providerKind : "openai",
         agentId: cloudTurn ? agentId.trim() : "",
         maxTokens: cloudTurn ? providerMaxTokens : 0,
@@ -1788,11 +1965,12 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
           }).catch(() => ({ ok: false as const, command: undefined, error: "plan_unavailable" }));
           reasons.unshift(plan.ok && plan.command ? t("Runs") + ": " + plan.command : t("Runs your project's test script"));
         }
-        const approved = await requestLocalApproval(call.name, args as Record<string, unknown>, reasons);
+        const approved = await requestLocalApproval(call.name, args as Record<string, unknown>, context?.origin ? [context.origin, ...reasons] : reasons);
         if (!approved) {
           recordEvidence({ kind: "approval", title: call.name, detail: t("You denied this call"), status: "denied", durationMs: Math.round(performance.now() - started) });
           return JSON.stringify({ ok: false, error: "denied_by_user" });
         }
+        if (context?.isActive && !context.isActive()) return JSON.stringify({ ok: false, error: "cancelled" });
       }
       response = await window.hymnix.tools.call({ requestId: crypto.randomUUID(), tool: call.name, args });
     }
@@ -1803,10 +1981,12 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     }
     if (response.approval_required) {
       const record = response.approval_required;
+      if (context?.origin) record.reasons = [context.origin, ...(record.reasons || [])];
       setApprovals((current) => current.some((row) => row.id === record.id) ? current : current.concat([record]));
-      setLoopState({ round, waitingFor: record.tool });
+      if (!context?.origin) setLoopState({ round, waitingFor: record.tool });
       const outcome = await waitForApproval(record);
       const millis = Math.round(performance.now() - started);
+      if (context?.isActive && !context.isActive()) return JSON.stringify({ ok: false, error: "cancelled" });
       if (outcome.decision === "deny") {
         recordEvidence({ kind: "approval", title: call.name, detail: t("You denied this call"), status: "denied", durationMs: millis });
         return JSON.stringify({ ok: false, error: "denied_by_user" });
@@ -1873,15 +2053,20 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
       const previous = lastHealth.current;
       lastHealth.current = h;
       setHealth(h);
-      setState(h.ok && h.ollama !== false ? "ready" : "degraded");
-      setConnectionError("");
-      if (h.ollama === true && previous?.ollama !== true) {
+      const remoteIncompatible = remote && !isGatewayCompatible(h.gateway, __APP_VERSION__);
+      const gatewayBroken = !remote && (h.gateway_ready === false || h.gateway_state === "failed");
+      const usable = h.ok !== false && (h.backend === "cloud" ? h.ready !== false : h.ollama !== false);
+      const prevUsable = previous ? previous.ok !== false && (previous.backend === "cloud" ? previous.ready !== false : previous.ollama !== false) : false;
+      setState(gatewayBroken ? "error" : remoteIncompatible ? "degraded" : usable ? "ready" : "degraded");
+      setConnectionError(gatewayBroken ? (h.gateway_error || h.gateway_last_error || t("Gateway failed to start")) : "");
+      if (remoteIncompatible) setNetError(tf("Remote gateway version {version} is not compatible with this Orbit {local}.", { version: String(h.gateway || ""), local: __APP_VERSION__ }));
+      if (usable && !prevUsable) {
         setOllamaError("");
-        if (previous?.ollama === false && !remote) setError("");
+        if (!remote) setError("");
       }
-      if (h.ok && h.ollama !== false && (forceModels || !previous?.ok || previous.ollama !== h.ollama || previous.models !== h.models)) {
+      if (usable && (forceModels || !prevUsable || previous?.models !== h.models || previous?.backend !== h.backend)) {
         await loadModels();
-      } else if (h.ollama === false && previous?.ollama !== false) {
+      } else if (!usable && prevUsable) {
         ++modelRequest.current;
         setModels([]);
       }
@@ -1977,6 +2162,26 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     const timer = window.setInterval(() => { void loadHealth(); if (adminKey.trim()) void loadStatus(); }, 5000);
     return () => window.clearInterval(timer);
   }, [active, monitorAutoRefresh, adminKey]);
+  useEffect(() => { if (active === "Settings" && settingsSection === "Sub2API") void refreshSub2api(); }, [active, settingsSection]);
+  useEffect(() => {
+    if (!officePreviewOpen) return;
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") closeOfficePreview(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [officePreviewOpen]);
+  useEffect(() => {
+    if (mode !== "remote" || !serverBase.trim()) return;
+    let cancelled = false; let timer = 0; let delay = 15_000;
+    const tick = async () => {
+      if (cancelled) return;
+      await loadHealth();
+      const failed = lastHealth.current === null || lastHealth.current?.ok === false;
+      delay = failed ? Math.min(delay * 2, 60_000) : 15_000;
+      if (!cancelled) timer = window.setTimeout(() => void tick(), delay);
+    };
+    timer = window.setTimeout(() => void tick(), delay);
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [mode, serverBase, apiKey]);
   useEffect(() => {
     let alive = true;
     const tick = async () => { try { const next = await window.hymnix.system.stats(); if (alive) setStats(next); } catch { /* ignore */ } };
@@ -2054,6 +2259,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
   }, [modelPopover]);
   useEffect(() => { setModelPopover("closed"); setConversationMenuOpen(false); }, [active]);
   useEffect(() => { setDeliverables([]); }, [currentSessionId]);
+  useEffect(() => { try { settingsContentRef.current?.scrollTo({ top: 0 }); } catch { /* older engines */ } }, [settingsSection]);
   // A run_code program calls back into the same tool loop, so approvals still apply.
   // runToolCall closes over the state of the render that created it; the ref keeps the
   // newest one, or a program calling session_search/skill.list inside a long
@@ -2102,6 +2308,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
   }, [mode]);
   // The surface sets the default working mode: Orbit is the coding agent.
   useEffect(() => { setComposerMode(surface === "orbit" ? "code" : "chat"); }, [surface]);
+  useEffect(() => { if (active !== "Terminal" && terminalProfileRequest) setTerminalProfileRequest(""); }, [active, terminalProfileRequest]);
   useEffect(() => {
     void window.hymnix.system.disk("").then((info) => setDiskFree(info?.free ?? null)).catch(() => undefined);
   }, []);
@@ -2119,6 +2326,8 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     if (!__DEV_BUILD__) return;
     (window as any).__hymnixDev = {
       toolNames: () => toolSpecsRef.current.map((spec) => spec.function.name),
+      sideToolNames: () => toolSpecsRef.current.map((spec) => spec.function.name).filter((name) => !SIDE_CHAT_EXCLUDED_TOOLS.has(name)),
+      toolImagesCount: () => toolImagesRef.current.length,
       navigate: (page: string) => setActive(page),
       applyTheme: (id: string) => changeTheme(id),
       setSettingsSection: (section: string) => { setActive("Settings"); setSettingsSection(section); },
@@ -2138,6 +2347,11 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
       // model in front of it, so it must not exist in a shipped installer.
       ...(__DEV_BUILD__ ? { runTool: (name: string, args: unknown) => runToolRef.current({ id: "dev-" + name, name, arguments: JSON.stringify(args ?? {}) }, 0) } : {}),
       setChatTab: (tab: "chat" | "context" | "plan" | "trace") => { setActive("Chat"); setChatTab(tab); },
+seedConversation: (rows: ChatMessage[]) => { setMessages(rows); setDraft(""); setEditingMessageIndex(null); setError(""); setChatBusy(false); setActive("Chat"); },
+sessionId: () => currentSessionId,
+seedSessions: (rows: unknown[]) => { const list = rows as LocalChatSession[]; setSavedSessions(list); writeChatSessions(list); },
+    mockSideComplete: (reply: string | null) => { sideTurnMockRef.current = reply === null ? null : [{ text: reply, calls: [] }]; },
+    mockSideTurns: (turns: Array<{ text?: string; calls?: Array<{ id?: string; name: string; arguments?: unknown }> }> | null) => { sideTurnMockRef.current = turns ? turns.map((turn, index) => ({ text: String(turn.text || ""), calls: (turn.calls || []).map((call, callIndex) => ({ id: call.id || ("mock-call-" + index + "-" + callIndex), name: call.name, arguments: typeof call.arguments === "string" ? call.arguments : JSON.stringify(call.arguments ?? {}) })) })) : null; },
       openApprovals: () => { setApprovalsOpen(true); setApprovalsTab("pending"); },
       openShortcuts: () => setShortcutsOpen(true),
       setLanguage: (next: Lang) => changeLang(next),
@@ -2196,6 +2410,8 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
       const target = event.target as Element | null;
       if (sessionPanelRef.current?.contains(target as Node)) return;
       if (target?.closest('[data-session-panel-toggle="true"]')) return;
+      // Approval dialogs render outside the panel; answering one must not dismiss the side chat.
+      if (target?.closest(".drawer-backdrop, .dialog-backdrop")) return;
       setSessionPanelOpen(false);
     };
     const onKeyDown = (event: KeyboardEvent) => {
@@ -2430,6 +2646,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
       }
       // Recording consumes the next combination before any command can act on it.
       if (recordingId) return;
+      if (active === "Settings" && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "f") { event.preventDefault(); settingsSearchRef.current?.focus(); settingsSearchRef.current?.select(); return; }
       if (pressed("palette.open", event)) { event.preventDefault(); setPaletteOpen((value) => !value); setPaletteQuery(""); return; }
       // Alt+Left is the browser convention users expect regardless of the table.
       if ((event.altKey && event.key === "ArrowLeft") || pressed("nav.back", event)) { event.preventDefault(); goBack(); return; }
@@ -2525,6 +2742,49 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     }, 350);
     return () => window.clearTimeout(timer);
   }, [messages, draft, model, currentSessionId, sessionName, savedSessions.length, pinnedKey]);
+  useEffect(() => {
+    try { localStorage.setItem(SIDECHAT_STORE_KEY, JSON.stringify(sideChats.slice(0, 50))); } catch { /* storage unavailable */ }
+  }, [sideChats]);
+  useEffect(() => {
+    if (!activeSideChatId) return;
+    const node = sideMessagesRef.current;
+    if (node) node.scrollTop = node.scrollHeight;
+  }, [activeSideChatId, activeSideChat?.messages.length, activeSideChat?.messages[activeSideChat.messages.length - 1]?.content?.length, sideBusy]);
+  useEffect(() => {
+    cancelActiveSideChat();
+    setActiveSideChatId(null);
+    setSideDraft("");
+    setSideSelection(null);
+  }, [currentSessionId]);
+  useEffect(() => {
+    if (!sideSelection) return;
+    const clear = (event: Event) => {
+      const target = event.target as Element | null;
+      if (event.type === "pointerdown" && target?.closest(".selection-side-button")) return;
+      setSideSelection(null);
+    };
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") setSideSelection(null); };
+    window.addEventListener("pointerdown", clear, true);
+    window.addEventListener("keydown", onKey, true);
+    window.addEventListener("wheel", clear, { capture: true, passive: true });
+    window.addEventListener("resize", clear);
+    return () => {
+      window.removeEventListener("pointerdown", clear, true);
+      window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("wheel", clear, { capture: true } as EventListenerOptions);
+      window.removeEventListener("resize", clear);
+    };
+  }, [sideSelection]);
+  useEffect(() => {
+    const onSideKey = (event: KeyboardEvent) => {
+      if (matchesBinding(shortcutFor("sidechat.open"), event, PLATFORM)) {
+        event.preventDefault();
+        createSideChatRef.current();
+      }
+    };
+    window.addEventListener("keydown", onSideKey, true);
+    return () => window.removeEventListener("keydown", onSideKey, true);
+  }, [shortcuts]);
   // A conversation that outgrows the model window is folded, not truncated: the
   // older turns become one summary card so the thread survives. The fold is
   // idempotent, so this may run on every change; it never touches a conversation
@@ -2581,6 +2841,11 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     return lines.join("\n");
   }
 
+  /** Tool evidence from the current live conversation, passed into deterministic folds. */
+  function foldEvidence(): Array<{ title: string; detail: string; status: string }> {
+    return evidence.filter((row) => row.kind === "tool").map((row) => ({ title: row.title, detail: row.detail, status: row.status }));
+  }
+
   /**
    * /compact: fold now instead of waiting for the budget to be exceeded.
    *
@@ -2594,7 +2859,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
       window.setTimeout(() => setToast(null), 3200);
       return;
     }
-    const result = forceCompact(messages, { format: foldCardFormat });
+    const result = forceCompact(messages, { format: foldCardFormat, evidence: foldEvidence() });
     if (!result.folded) {
       setToast({ message: t("Nothing to compact yet.") });
       window.setTimeout(() => setToast(null), 3200);
@@ -2610,10 +2875,10 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
   useEffect(() => {
     if (!contextKnown) return;
     if (chatBusy || requestRef.current || editingMessageIndex != null) return;
-    const trimmed = compactConversation(messages, { budget: contextBudget, format: foldCardFormat });
+    const trimmed = compactConversation(messages, { budget: contextBudget, format: foldCardFormat, evidence: foldEvidence() });
     if (!trimmed.folded) return;
     setMessages(trimmed.messages);
-  }, [messages, chatBusy, editingMessageIndex, contextBudget, contextKnown]);
+  }, [messages, chatBusy, editingMessageIndex, contextBudget, contextKnown, evidence]);
   // No DOM rewriting: every string goes through t()/tf(), which keeps React and
   // the language switch in agreement (the old MutationObserver could not undo).
 
@@ -2819,7 +3084,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
   const sendRef = useRef<(text?: string) => Promise<{ ok: boolean; error?: string }>>(async () => ({ ok: false, error: "not_ready" }));
   const modelRef = useRef(model);
   modelRef.current = model;
-  async function send(textOverride?: string, historyOverride?: Message[]): Promise<{ ok: boolean; error?: string }> {
+  async function send(textOverride?: string, historyOverride?: Message[], carriedImages?: Array<{ mime: string; data: string; name?: string }>): Promise<{ ok: boolean; error?: string }> {
     const typed = (textOverride ?? draft).trim();
     if (!typed && !attachments.length) return { ok: true, error: "empty" };
     // Busy is not sent: a scheduled prompt that found the composer occupied was skipped.
@@ -2847,16 +3112,17 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     // use until the user found the load button.
     const ready = usingCloud ? !!cloudModel.trim() && !!cloudBase.trim() : !!model;
     if (!ready) { setStartupNote(t("Pick a model, start Ollama, or switch to Cloud API.")); window.setTimeout(() => setStartupNote(""), 5000); return { ok: false, error: "no_model" }; }
-    // Images go to the model as images when the provider and the model can take them;
-    // a local text model is told what it cannot see instead of guessing.
-    // The chat transport still carries strings, not content parts, so an image can be
-    // named but not seen. The builder is called in text mode on purpose: the model is
-    // told an image exists and that it cannot view it, instead of being left to guess.
-    const built = buildMessageContent(promptText, attachments, "text");
-    const text = built.content as string;
+    // Pictures go to models that can see them. Known text-only local models get the
+    // old honest filename notice without a wasted request; cloud, catalog vision
+    // models, unknown local tags and retried turns carry the normalized pixels.
+    const maySeeImages = usingCloud || remoteActive() || localModelSeesImages(model);
+    const built = buildGatewayTurn(promptText, attachments, maySeeImages);
+    const text = built.content;
+    const sendImages = maySeeImages ? (built.images.length ? built.images : (carriedImages || [])) : [];
     if (built.skipped.length) { setStartupNote(tf("{name} could not be sent as an image.", { name: built.skipped[0] })); window.setTimeout(() => setStartupNote(""), 5000); }
     const history = historyOverride ?? (editingMessageIndex == null ? messages : messages.slice(0, editingMessageIndex));
-    const next: Message[] = [...history, { role: "user", content: text, at: stamp() }, { role: "assistant", content: "", at: stamp() }];
+    const userMessageId = crypto.randomUUID();
+const next: Message[] = [...history, { id: userMessageId, role: "user", content: text, at: stamp(), ...(sendImages.length ? { images: sendImages } : {}) }, { role: "assistant", content: "", at: stamp() }];
     setMessages(next); if (textOverride === undefined) setDraft(""); setAttachments([]); setEditingMessageIndex(null); setError("");
     setFollowSignal((current) => current + 1);
     const requestId = crypto.randomUUID(); requestRef.current = requestId; setChatBusy(true);
@@ -2882,7 +3148,10 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     // The root the tools are relative to: a model that has to guess it guesses wrong,
     // and an absolute path from a guess fails as "out_of_scope".
     const root = await window.hymnix.workspace.current().catch(() => null);
-    const envBlock = environmentContextText({ root: String(root?.effective || root?.path || ""), platform: navigator.platform || "", shell: "" });
+    const rootPath = String(root?.effective || root?.path || "");
+    try { await window.hymnix.rewind.beginTurn({ sessionId: currentSessionId, messageId: userMessageId, workspace: rootPath }); }
+    catch { /* rewind snapshots are optional */ }
+    const envBlock = environmentContextText({ root: rootPath, platform: navigator.platform || "", shell: "" });
     const prompt = [systemPrompt.trim(), composerMode === "code" ? t(CODE_MODE_PROMPT) : "", envBlock, instructionBlock, skillBlock, timeContextText()].filter(Boolean).join("\n\n");
     // One builder for what the model receives, so a folded summary is on the wire
     // exactly where it sits on screen.
@@ -2894,6 +3163,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     // model that does not speak tool calls still answers normally.
     let specs = composerMode === "code" ? toolSpecs : undefined;
     if (specs) setLoopState({ round: 1, waitingFor: "" });
+    let imagesOnWire = sendImages.length > 0;
     try {
       for (let round = 0; round <= TOOL_ROUND_LIMIT; round += 1) {
         let turn;
@@ -2913,7 +3183,28 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
           // A local model without tool support answers 400 the moment tools are
           // advertised. Dropping them once is better than failing the turn.
           const detail = reason instanceof Error ? reason.message : String(reason);
-          if (round > 0 || !specs || !/tool|function/i.test(detail)) throw reason;
+          if (imagesOnWire && /\b(?:image|images|vision|multimodal|image_url)\b/i.test(detail)) {
+            imagesOnWire = false;
+            // The endpoint/model refused the picture. Resend this same round with the
+            // filename markers only; never loop on the same refusal.
+            for (const item of wire) {
+              const count = item.images?.length || 0;
+              if (!count) continue;
+              item.content = [item.content, "[" + count + " image(s) attached, but the current model cannot see images]"].filter(Boolean).join("\n\n");
+              delete item.images;
+            }
+            const dropStoredImages = (item: Message): Message => {
+              const count = item.images?.length || 0;
+              if (!count) return item;
+              const { images: _refused, ...rest } = item;
+              return { ...rest, content: [rest.content, "[" + count + " image(s) attached, but the current model cannot see images]"].filter(Boolean).join("\n\n") };
+            };
+            setMessages((current) => current.map(dropStoredImages));
+            setStartupNote(t("This model cannot see images; they were sent as file names only."));
+            window.setTimeout(() => setStartupNote(""), 7000);
+            continue;
+          }
+          if (!specs || !/tool|function/i.test(detail)) throw reason;
           specs = undefined;
           setMessages((current) => current.map((item, index) => index === current.length - 1 && item.role === "assistant" ? { ...item, content: "", reasoning: "" } : item));
           recordEvidence({ kind: "tool", title: t("Tools unavailable"), detail: t("This model does not accept tool calls; answering without the plan loop."), status: "error", durationMs: null });
@@ -2995,7 +3286,10 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
       setMessages((current) => current.map((item, index) => index === current.length - 1 && item.role === "assistant"
         ? { ...item, error: detail || t("Connection lost") } : item));
       return { ok: false, error: detail };
-    } finally { if (requestRef.current === requestId) { requestRef.current = null; setChatBusy(false); setLoopState(null); } }
+    } finally {
+      void window.hymnix.rewind.endTurn(currentSessionId).catch(() => undefined);
+      if (requestRef.current === requestId) { requestRef.current = null; setChatBusy(false); setLoopState(null); }
+    }
     return { ok: true };
   }
   function settleTransport() {
@@ -3096,7 +3390,208 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     setMessages((current) => current.concat([{ role: "assistant", content: lines.join("\n"), at: stamp() }]));
   }
 
-  function runSlash(input: string): boolean {
+  function contextUsageNow() {
+const promptText = [systemPrompt.trim(), composerMode === "code" ? t(CODE_MODE_PROMPT) : ""].filter(Boolean).join("\n\n");
+const systemTokens = estimateTokens(promptText);
+const toolTokens = composerMode === "code" ? estimateTokens(JSON.stringify(toolSpecsRef.current || [])) : 0;
+const conversationTokens = estimateTokens(messages.map((item) => item.content || "").join(" "));
+const used = systemTokens + toolTokens + conversationTokens;
+const budget = Math.max(1, contextBudget);
+const scale = Math.max(budget, used) || 1;
+return {
+  systemTokens, toolTokens, conversationTokens, used, budget,
+  percent: Math.round((used / budget) * 100),
+  systemPct: (systemTokens / scale) * 100,
+  toolsPct: (toolTokens / scale) * 100,
+  conversationPct: (conversationTokens / scale) * 100,
+};
+}
+function contextEvolutionNow() {
+let cumulative = 0;
+return messages.map((item, index) => {
+const tokens = estimateTokens(item.content || "");
+cumulative += tokens;
+return { key: item.id || index, role: item.role, tokens, cumulative, folded: Boolean(item.folded), preview: String(item.content || "").replace(/\s+/g, " ").trim().slice(0, 72) };
+}).slice(-8);
+}
+function showContextStatus(): void {
+const usage = contextUsageNow();
+const evolution = contextEvolutionNow();
+const folded = messages.filter((item) => item.folded).length;
+const lines = [
+  "### " + t("Context"),
+  tf("Used ~{used} of ~{budget} tokens ({percent}%)", { used: String(usage.used), budget: String(usage.budget), percent: String(usage.percent) }),
+  t("System prompt") + ": ~" + usage.systemTokens,
+  t("Tool schemas") + ": ~" + usage.toolTokens,
+  t("Conversation") + ": ~" + usage.conversationTokens + " · " + tf("{count} messages", { count: String(messages.length) }),
+];
+if (folded) lines.push(tf("Folded messages: {count}", { count: String(folded) }));
+if (evolution.length) {
+  lines.push("", t("Recent context"));
+  for (const row of evolution) lines.push("- " + (row.folded ? t("Folded") : row.role === "user" ? t("You") : t("Assistant")) + " · ~" + row.tokens + " → ~" + row.cumulative + " · " + row.preview);
+}
+setMessages((current) => [...current, { role: "assistant", content: lines.join("\n"), at: stamp() }]);
+setFollowSignal((value) => value + 1);
+}
+function captureChatSelection(event: { target: EventTarget | null }): void {
+  const target = event.target as Element | null;
+  if (target?.closest(".selection-side-button")) return;
+  const selection = window.getSelection();
+  const text = selection?.toString().trim() || "";
+  if (!text || !selection?.anchorNode) { setSideSelection(null); return; }
+  const anchor = selection.anchorNode instanceof Element ? selection.anchorNode : selection.anchorNode.parentElement;
+  if (!anchor?.closest(".chat-viewport")) { setSideSelection(null); return; }
+  const range = selection.rangeCount ? selection.getRangeAt(0) : null;
+  const rect = range?.getBoundingClientRect();
+  if (!rect) { setSideSelection(null); return; }
+  setSideSelection({ text: text.slice(0, 4000), x: Math.max(70, Math.min(window.innerWidth - 70, rect.left + rect.width / 2)), y: Math.max(64, rect.top - 6) });
+}
+function createSideChat(selection?: string): void {
+  const id = "side-" + crypto.randomUUID();
+  const now = new Date().toISOString();
+  const fork = messages.filter((message) => (message.content || "").trim() || message.error).map((message) => { const { images: _images, ...rest } = message; return rest; });
+  const row: SideChat = { id, parentId: currentSessionId, title: tf("Side chat {count}", { count: String(parentSideChats.length + 1) }), createdAt: now, updatedAt: now, messages: fork, forkCount: fork.length };
+  setSideChats((current) => [row, ...current].slice(0, 50));
+  setActiveSideChatId(id);
+  setSideDraft(selection ? "> " + selection.replace(/\r?\n/g, "\n> ") + "\n\n" : "");
+  setSessionPanelOpen(true);
+  window.setTimeout(() => sideComposerRef.current?.focus(), 0);
+}
+createSideChatRef.current = createSideChat;
+function cancelActiveSideChat(): void {
+  const active = sideActiveRef.current;
+  if (!active) return;
+  sideActiveRef.current = null;
+  sideRequestRef.current = null;
+  void window.hymnix.gateway.cancelChat(active.requestId);
+  setSideChats((current) => current.map((row) => row.id === active.sideId ? { ...row, updatedAt: new Date().toISOString(), messages: row.messages.map((message) => message.id === active.assistantId && !message.content && !message.error ? { ...message, error: t("Stopped") } : message) } : row));
+  setSideBusy(false);
+}
+function removeSideChat(id: string): void {
+  if (sideActiveRef.current?.sideId === id) cancelActiveSideChat();
+  setSideChats((current) => current.filter((row) => row.id !== id));
+  if (activeSideChatId === id) { setActiveSideChatId(null); setSideDraft(""); }
+}
+async function sendSideChat(textOverride?: string): Promise<void> {
+  const target = activeSideChat;
+  const text = (textOverride ?? sideDraft).trim();
+  if (!target || !text || sideBusy) return;
+  const cloudTurn = source === "cloud";
+  const chatBase = cloudTurn ? cloudBase.trim() : (remoteActive() ? serverBase.trim() : gatewayBase);
+  const chatModel = cloudTurn ? (cloudModel.trim() || model) : model;
+  const ready = Boolean(sideTurnMockRef.current) || (cloudTurn ? Boolean(chatBase && chatModel) : Boolean(chatModel));
+  if (!ready) {
+    setToast({ message: t("Pick a model, start Ollama, or switch to Cloud API.") });
+    window.setTimeout(() => setToast(null), 3200);
+    return;
+  }
+  const requestId = "side-" + crypto.randomUUID();
+  const sideSessionId = "side-" + target.id;
+  sideRequestRef.current = requestId;
+  const now = new Date().toISOString();
+  let assistantId = crypto.randomUUID();
+  sideActiveRef.current = { sideId: target.id, parentId: target.parentId, requestId, assistantId };
+  const userMessage: ChatMessage = { id: crypto.randomUUID(), role: "user", content: text, at: now };
+  setSideDraft("");
+  setSideBusy(true);
+  setSideChats((current) => current.map((row) => row.id === target.id ? { ...row, updatedAt: now, messages: [...row.messages, userMessage, { id: assistantId, role: "assistant", content: "", at: now }] } : row));
+  const updateAssistant = (update: (message: ChatMessage) => ChatMessage) => {
+    setSideChats((current) => current.map((row) => row.id === target.id ? { ...row, updatedAt: new Date().toISOString(), messages: row.messages.map((message) => message.id === assistantId ? update(message) : message) } : row));
+  };
+  try {
+    let instructionBlock = "";
+    try { const found = await window.hymnix.workspace.instructions(); if (found && found.ok) instructionBlock = buildInstructionsBlock(found); } catch { instructionBlock = ""; }
+    let skillBlock = "";
+    try { const listing = await window.hymnix.skills.list(); if (listing && listing.ok !== false) skillBlock = buildSkillCatalog(listing.skills); } catch { skillBlock = ""; }
+    const root = await window.hymnix.workspace.current().catch(() => null);
+    const rootPath = String((root as { effective?: string; path?: string } | null)?.effective || (root as { path?: string } | null)?.path || "");
+    try { await window.hymnix.rewind.beginTurn({ sessionId: sideSessionId, messageId: userMessage.id || ("side-msg-" + Date.now()), workspace: rootPath }); } catch { /* snapshots are optional */ }
+    const envBlock = environmentContextText({ root: rootPath, platform: navigator.platform || "", shell: "" });
+    const prompt = [systemPrompt.trim(), composerMode === "code" ? t(CODE_MODE_PROMPT) : "", envBlock, instructionBlock, skillBlock, timeContextText()].filter(Boolean).join("\n\n");
+    const wire: WireMessage[] = buildWire([...target.messages, userMessage] as unknown as Message[], prompt) as WireMessage[];
+    const sideToolImages: Array<{ mime: string; data: string; name: string }> = [];
+    let sidePlan: PlanState | null = loadPlan(window.localStorage, sideSessionId);
+    const sideTodo = { id: sideSessionId, get: () => sidePlan, set: (next: PlanState | null) => { sidePlan = next; savePlan(window.localStorage, sideSessionId, next); } };
+    let sideGoal: Goal | null = null;
+    try { const all = JSON.parse(window.localStorage.getItem("hymnix.goals.v1") || "{}") as Record<string, Goal>; sideGoal = all[sideSessionId] || null; } catch { sideGoal = null; }
+    const sideGoalStore = { id: sideSessionId, get: () => sideGoal, set: (next: Goal | null) => { sideGoal = next; try { const all = JSON.parse(window.localStorage.getItem("hymnix.goals.v1") || "{}") as Record<string, Goal>; if (next) all[sideSessionId] = next; else delete all[sideSessionId]; window.localStorage.setItem("hymnix.goals.v1", JSON.stringify(all)); } catch { /* storage is best-effort */ } } };
+    let sideDeliverables: Deliverable[] = Array.isArray(target.deliverables) ? [...target.deliverables] : [];
+    const sidePresent = { get: () => sideDeliverables, set: (next: Deliverable[]) => { sideDeliverables = next; setSideChats((current) => current.map((row) => row.id === target.id ? { ...row, deliverables: next } : row)); } };
+    const sideSpecs = toolSpecs.filter((tool) => { const name = (tool as { function?: { name?: string } } | null)?.function?.name; return !name || !SIDE_CHAT_EXCLUDED_TOOLS.has(name); });
+    let specs: unknown[] | undefined = composerMode === "code" ? sideSpecs : undefined;
+    let droppedSpecs = false;
+    const mockTurns = sideTurnMockRef.current;
+    for (let round = 0; round <= TOOL_ROUND_LIMIT; round += 1) {
+      if (sideRequestRef.current !== requestId) break;
+      if (round > 0) {
+        const previousId = assistantId;
+        assistantId = crypto.randomUUID();
+        if (sideActiveRef.current?.requestId === requestId) sideActiveRef.current.assistantId = assistantId;
+        const nextId = assistantId;
+        setSideChats((current) => current.map((row) => row.id === target.id ? { ...row, messages: (() => {
+          const cleaned = row.messages.filter((message) => !(message.id === previousId && !message.content && !message.error));
+          return [...cleaned, { id: nextId, role: "assistant" as const, content: "", at: new Date().toISOString() }];
+        })() } : row));
+      }
+      let turn: { text: string; calls: ToolCallPart[] };
+      try {
+        if (mockTurns) {
+          const scripted = mockTurns[round];
+          if (!scripted) throw new Error("side mock exhausted");
+          turn = scripted;
+          if (turn.text) {
+            for (let offset = 0; offset < turn.text.length; offset += 12) {
+              if (sideRequestRef.current !== requestId) break;
+              const chunk = turn.text.slice(offset, offset + 12);
+              updateAssistant((message) => ({ ...message, content: message.content + chunk }));
+              await new Promise((resolve) => window.setTimeout(resolve, 8));
+            }
+          }
+        } else {
+          turn = await streamTurnFor(wire, requestId, specs, {
+            isActive: () => sideRequestRef.current === requestId,
+            onText: (content, thinking) => updateAssistant((message) => ({ ...message, content: message.content + content, reasoning: (message.reasoning || "") + thinking })),
+          });
+        }
+      } catch (reason) {
+        const detail = reason instanceof Error ? reason.message : String(reason);
+        if (!mockTurns && specs && !droppedSpecs && /tool|function/i.test(detail)) { droppedSpecs = true; specs = undefined; continue; }
+        throw reason;
+      }
+      if (sideRequestRef.current !== requestId) break;
+      if (!turn.calls.length) break;
+      if (round === TOOL_ROUND_LIMIT) {
+        updateAssistant((message) => ({ ...message, error: tf("Stopped after {count} tool rounds with no final answer. Send 'keep going' to continue from where it stopped.", { count: String(round) }) }));
+        break;
+      }
+      wire.push({ role: "assistant", content: turn.text, tool_calls: turn.calls.map((call) => ({ id: call.id, type: "function" as const, function: { name: call.name, arguments: call.arguments } })) });
+      for (const call of turn.calls) {
+        if (sideRequestRef.current !== requestId) break;
+        const result = await runToolCall(call, round + 1, { origin: tf("Side chat: {name}", { name: target.title }), isActive: () => sideRequestRef.current === requestId, toolImages: sideToolImages, todo: sideTodo, goal: sideGoalStore, present: sidePresent });
+        wire.push({ role: "tool", tool_call_id: call.id, content: result });
+      }
+      if (sideToolImages.length) {
+        const shots = sideToolImages.splice(0, 4);
+        const dropped = sideToolImages.splice(0);
+        const note = dropped.length ? "\n(" + dropped.length + " more image(s) were not attached)" : "";
+        wire.push({ role: "user", content: shots.map((shot) => "[Image: " + shot.name + "]").join("\n") + note, images: shots.map(({ mime, data }) => ({ mime, data })) });
+      }
+    }
+  } catch (reason) {
+    const detail = reason instanceof Error ? reason.message : String(reason);
+    updateAssistant((message) => ({ ...message, error: detail || t("Connection lost") }));
+  } finally {
+    void window.hymnix.rewind.endTurn(sideSessionId).catch(() => undefined);
+    if (sideRequestRef.current === requestId) {
+      sideRequestRef.current = null;
+      sideActiveRef.current = null;
+      updateAssistant((message) => (message.content || message.error ? message : { ...message, error: t("Connection lost") }));
+      setSideBusy(false);
+    }
+  }
+}
+
+function runSlash(input: string): boolean {
     const { command, argument, isCommand } = parseSlashCommand(input);
     if (!isCommand) return false;
     if (command === "model") {
@@ -3106,13 +3601,21 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
       setModel(match.name); setToast({ message: tf("Model switched to {name}", { name: match.name }) }); window.setTimeout(() => setToast(null), 2400);
       return true;
     }
-    if (command === "mcp") { void showMcpStatus(); return true; }
+    if (command === "side") { createSideChat(); return true; }
+if (command === "context") { showContextStatus(); return true; }
+if (command === "mcp") { void showMcpStatus(); return true; }
     if (command === "git") { void showGitStatus(); return true; }
     if (command === "diff") { void showGitDiff(); return true; }
     if (command === "test") { void runTests(argument); return true; }
-    if (command === "clear") { clearCurrentConversation(); return true; }
+    if (command === "rewind" || command === "undo") { openRewindPicker(); return true; }
+    if (command === "office") { void openOfficePreview(argument); return true; }
+    if (command === "docx" || command === "pptx" || command === "xlsx") { void exportConversationOffice(command, argument); return true; }
+if (command === "clear") { clearCurrentConversation(); return true; }
     if (command === "compact") { compactNow(); return true; }
-    if (command === "export") { void exportChat(); return true; }
+    if (command === "export") { void exportChat(argument); return true; }
+    if (command === "html") { void exportChatHtml(argument); return true; }
+    if (command === "json") { void exportChatJson(argument); return true; }
+    if (command === "copy") { void copyLastReply(); return true; }
     if (command === "system") {
       setSystemPrompt(argument);
       setToast({ message: argument ? t("System prompt set") : t("System prompt cleared") });
@@ -3134,8 +3637,15 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
       // An image is read as a data URL so the provider can actually receive it; above
       // the cap it stays a name and the message says so.
       let dataUrl: string | undefined;
-      if (kind === "image" && file.size <= 2_000_000) {
-        try { dataUrl = await new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result || "")); reader.onerror = () => reject(new Error("read_failed")); reader.readAsDataURL(file); }); } catch { /* keep the name only */ }
+      if (kind === "image" && file.size <= 5_000_000) {
+        try {
+          const raw = await new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result || "")); reader.onerror = () => reject(new Error("read_failed")); reader.readAsDataURL(file); });
+          // Check magic bytes and fit the picture before it rides with the turn. The
+          // main process has already normalized read_image this way; composer images
+          // used to stop at a raw 2 MB data URL that no model ever received.
+          const fitted = await window.hymnix.files.normalizeImage(raw).catch(() => null);
+          if (fitted?.ok && fitted.mime && fitted.data) dataUrl = "data:" + fitted.mime + ";base64," + fitted.data;
+        } catch { /* keep the name only */ }
       }
       picked.push({ id: crypto.randomUUID(), name: file.name, size: file.size, kind, text: body, ...(dataUrl ? { dataUrl } : {}) });
     }
@@ -3147,7 +3657,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     let userIndex = index;
     while (userIndex >= 0 && messages[userIndex].role !== "user") userIndex--;
     if (userIndex < 0) return;
-    void send(messages[userIndex].content, messages.slice(0, userIndex));
+    void send(messages[userIndex].content, messages.slice(0, userIndex), messages[userIndex].images);
   }
   function branchFrom(index: number): void {
     // Branching replaces the conversation, so the previous stream must stop:
@@ -3190,7 +3700,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     let userIndex = index - 1;
     while (userIndex >= 0 && messages[userIndex].role !== "user") userIndex--;
     if (userIndex < 0) return;
-    void send(messages[userIndex].content, messages.slice(0, userIndex));
+    void send(messages[userIndex].content, messages.slice(0, userIndex), messages[userIndex].images);
   }
   function deleteMessageTurn(index: number): void {
     if (requestRef.current) return;
@@ -3206,7 +3716,77 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     setToast({ message: t("Turn deleted"), action: t("Undo"), undo: () => { setMessages(previous); setToast(null); } });
     window.setTimeout(() => setToast((current) => current?.message === t("Turn deleted") ? null : current), 10000);
   }
-  function resizeComposer(): void {
+  async function rewindSideChatFiles(sideId: string, messageId: string | undefined): Promise<void> {
+    if (!messageId) return;
+    const root = await window.hymnix.workspace.current().catch(() => null);
+    const workspacePath = String(root?.effective || root?.path || "");
+    const sessionId = "side-" + sideId;
+    try {
+      const preview = await window.hymnix.rewind.preview({ sessionId, messageId, workspace: workspacePath });
+      if (!preview.ok) { setToast({ message: t("Could not restore files") }); window.setTimeout(() => setToast(null), 3200); return; }
+      if (!preview.available || !preview.changes.length) { setToast({ message: t("No file changes to rewind for this message") }); window.setTimeout(() => setToast(null), 3200); return; }
+      const result = await window.hymnix.rewind.restore({ sessionId, messageId, workspace: workspacePath });
+      if (!result.ok) { setToast({ message: t("Could not restore files") }); window.setTimeout(() => setToast(null), 3600); return; }
+      const count = (result.restored?.length || 0) + (result.deleted?.length || 0);
+      setToast({ message: tf("Files rewound: {count}", { count: String(count) }) }); window.setTimeout(() => setToast(null), 3200);
+    } catch { setToast({ message: t("Could not restore files") }); window.setTimeout(() => setToast(null), 3600); }
+  }
+  async function openRewind(index: number): Promise<void> {
+if (requestRef.current) return;
+const message = messages[index];
+if (!message || message.role !== "user") return;
+let preview: RewindPreview = { ok: true, available: false, changes: [] };
+let workspacePath = filesRoot;
+if (!workspacePath) { const root = await window.hymnix.workspace.current().catch(() => null); workspacePath = String(root?.effective || root?.path || ""); }
+if (message.id) {
+try { preview = await window.hymnix.rewind.preview({ sessionId: currentSessionId, messageId: message.id, workspace: workspacePath }); }
+catch { preview = { ok: false, available: false, changes: [] }; }
+}
+setRewindPickerOpen(false);
+setRewindPrompt({ index, messageId: message.id, text: message.content, workspace: workspacePath, preview });
+}
+function applyConversationRewind(index: number): void {
+const message = messages[index];
+if (!message || message.role !== "user") return;
+setMessages(messages.slice(0, index));
+setDraft(message.content);
+setEditingMessageIndex(null);
+setAttachments([]);
+setError("");
+updatePlan(null);
+setOpenStepId(null);
+setFollowSignal((value) => value + 1);
+setRewindPrompt(null);
+window.setTimeout(() => composerRef.current?.focus(), 0);
+}
+async function confirmRewind(restoreFiles: boolean): Promise<void> {
+const target = rewindPrompt;
+if (!target || target.busy || requestRef.current) return;
+let restoredCount = 0;
+if (restoreFiles) {
+if (!target.messageId) return;
+setRewindPrompt({ ...target, busy: true });
+let result;
+try { result = await window.hymnix.rewind.restore({ sessionId: currentSessionId, messageId: target.messageId, workspace: target.workspace || filesRoot || "" }); }
+catch { result = { ok: false }; }
+if (!result.ok) {
+setRewindPrompt({ ...target, busy: false });
+setToast({ message: t("Could not restore files") });
+window.setTimeout(() => setToast(null), 3200);
+return;
+}
+restoredCount = (result.restored?.length || 0) + (result.deleted?.length || 0);
+}
+applyConversationRewind(target.index);
+setToast({ message: restoreFiles ? tf("Rewound and restored {count} files", { count: String(restoredCount) }) : t("Rewound to before this message") });
+window.setTimeout(() => setToast(null), 3200);
+}
+function openRewindPicker(): void {
+if (requestRef.current) return;
+if (!messages.some((message) => message.role === "user")) { setToast({ message: t("No messages to rewind") }); window.setTimeout(() => setToast(null), 2600); return; }
+setRewindPickerOpen(true);
+}
+function resizeComposer(): void {
     const element = composerRef.current;
     if (!element) return;
     element.style.height = "auto";
@@ -3561,7 +4141,10 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
 
   async function copyLastReply() {
     const last = [...messages].reverse().find((item) => item.role === "assistant" && item.content);
-    if (last) await navigator.clipboard?.writeText(last.content);
+    if (!last) return;
+    const ok = await copyText(last.content);
+    setToast({ message: t(ok ? "Copied" : "Could not copy this reply.") });
+    window.setTimeout(() => setToast(null), 3000);
   }
   function loadChat() {
     const current = savedSessions.find((item) => item.id === currentSessionId) || savedSessions[0];
@@ -3578,26 +4161,81 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     window.setTimeout(() => setToast((current) => current?.message === t("All conversations cleared") ? null : current), 10000);
     if (previous.some((item) => item.id === currentSessionId)) startFreshSession();
   }
-  /** Write one conversation as Markdown; the same routine for the tab and for a row. */
-  async function exportConversation(record: { name: string; model?: string; createdAt?: string; updatedAt?: string; messages: Message[] }, activity: Array<{ title: string; detail?: string; status?: string; durationMs?: number | null }> = []): Promise<void> {
-    if (!record.messages.length) { setToast({ message: t("Nothing to export yet.") }); window.setTimeout(() => setToast(null), 3000); return; }
-    const markdown = sessionToMarkdown({ name: record.name, model: record.model || "", createdAt: record.createdAt, updatedAt: record.updatedAt || new Date().toISOString(), messages: record.messages }, {
+  /** Build one conversation as Markdown; the same routine for export and clipboard copy. */
+  function conversationMarkdown(record: { name: string; model?: string; createdAt?: string; updatedAt?: string; messages: Message[] }, activity: Array<{ title: string; detail?: string; status?: string; durationMs?: number | null }> = []): string {
+    return sessionToMarkdown({ name: record.name, model: record.model || "", createdAt: record.createdAt, updatedAt: record.updatedAt || new Date().toISOString(), messages: record.messages }, {
       labels: { user: t("You"), assistant: t("Hymnix Orbit"), folded: t("Folded context"), exported: t("Exported"), model: t("Model"), messages: t("Messages"), created: t("Started"), updated: t("Updated"), error: t("Error"), activity: t("Tool activity") },
       activity,
     });
+  }
+  async function copyConversation(record: { name: string; model?: string; createdAt?: string; updatedAt?: string; messages: Message[] }, activity: Array<{ title: string; detail?: string; status?: string; durationMs?: number | null }> = []): Promise<void> {
+    if (!record.messages.length) { setToast({ message: t("Nothing to export yet.") }); window.setTimeout(() => setToast(null), 3000); return; }
+    try {
+      if (!(await copyText(conversationMarkdown(record, activity)))) throw new Error("clipboard unavailable");
+      setToast({ message: t("Copied conversation as Markdown") });
+    } catch {
+      setToast({ message: t("Could not copy this conversation.") });
+    }
+    window.setTimeout(() => setToast(null), 3000);
+  }
+  async function copyChat(): Promise<void> {
+    const record = savedSessions.find((item) => item.id === currentSessionId);
+    const activity = evidence.filter((row) => row.kind === "tool").map((row) => ({ title: row.title, detail: row.detail, status: row.status, durationMs: row.durationMs }));
+    await copyConversation({ name: sessionName, model: model || record?.model || "", createdAt: record?.createdAt, updatedAt: record?.updatedAt, messages }, activity);
+  }
+  /** Write one conversation as Markdown and save it through the main process. */
+  async function exportConversation(record: { name: string; model?: string; createdAt?: string; updatedAt?: string; messages: Message[] }, activity: Array<{ title: string; detail?: string; status?: string; durationMs?: number | null }> = [], fileName?: string): Promise<void> {
+    if (!record.messages.length) { setToast({ message: t("Nothing to export yet.") }); window.setTimeout(() => setToast(null), 3000); return; }
+    const markdown = conversationMarkdown(record, activity);
     // The main process owns the file name too: one namer, one date suffix.
-    const result = await window.hymnix.sessionExport.write({ name: record.name, markdown }).catch((reason: unknown) => ({ ok: false, path: "", error: String(reason) }));
+    const result = await window.hymnix.sessionExport.write({ name: fileName?.trim() || record.name, markdown }).catch((reason: unknown) => ({ ok: false, path: "", error: String(reason) }));
     setToast({ message: result.ok ? tf("Saved to {path}", { path: String(result.path || "") }) : t("Could not export this conversation.") });
     window.setTimeout(() => setToast(null), 5000);
   }
 
   // A conversation leaves as one Markdown document with its title, model and times,
   // written by the main process so it does not depend on a browser download.
-  async function exportChat(): Promise<void> {
+  async function exportChat(fileName?: string): Promise<void> {
     const record = savedSessions.find((item) => item.id === currentSessionId);
     // The current conversation's tool runs go with it; a history row has only text.
     const activity = evidence.filter((row) => row.kind === "tool").map((row) => ({ title: row.title, detail: row.detail, status: row.status, durationMs: row.durationMs }));
-    await exportConversation({ name: sessionName, model: model || record?.model || "", createdAt: record?.createdAt, messages }, activity);
+    await exportConversation({ name: sessionName, model: model || record?.model || "", createdAt: record?.createdAt, messages }, activity, fileName);
+  }
+  async function exportConversationHtml(record: { name: string; model?: string; createdAt?: string; updatedAt?: string; messages: Message[] }, activity: Array<{ title: string; detail?: string; status?: string; durationMs?: number | null }> = [], fileName?: string): Promise<void> {
+    if (!record.messages.length) { setToast({ message: t("Nothing to export yet.") }); window.setTimeout(() => setToast(null), 3000); return; }
+    const html = sessionToHtml({ name: record.name, model: record.model || "", createdAt: record.createdAt, updatedAt: record.updatedAt || new Date().toISOString(), messages: record.messages }, {
+      labels: { user: t("You"), assistant: t("Hymnix Orbit"), folded: t("Folded context"), exported: t("Exported"), model: t("Model"), messages: t("Messages"), created: t("Started"), updated: t("Updated"), error: t("Error"), activity: t("Tool activity") },
+      activity,
+    });
+    const result = await window.hymnix.sessionExport.writeHtml({ name: fileName?.trim() || record.name, html }).catch((reason: unknown) => ({ ok: false, path: "", error: String(reason) }));
+    setToast({ message: result.ok ? tf("Saved to {path}", { path: String(result.path || "") }) : t("Could not export this conversation.") });
+    window.setTimeout(() => setToast(null), 5000);
+  }
+  async function exportChatHtml(fileName?: string): Promise<void> {
+    const record = savedSessions.find((item) => item.id === currentSessionId);
+    const activity = evidence.filter((row) => row.kind === "tool").map((row) => ({ title: row.title, detail: row.detail, status: row.status, durationMs: row.durationMs }));
+    await exportConversationHtml({ name: sessionName, model: model || record?.model || "", createdAt: record?.createdAt, updatedAt: record?.updatedAt, messages }, activity, fileName);
+  }
+  async function exportConversationJson(record: { name: string; model?: string; createdAt?: string; updatedAt?: string; messages: Message[] }, activity: Array<{ title: string; detail?: string; status?: string; durationMs?: number | null }> = [], fileName?: string): Promise<void> {
+    if (!record.messages.length) { setToast({ message: t("Nothing to export yet.") }); window.setTimeout(() => setToast(null), 3000); return; }
+    const json = sessionToJson({ name: record.name, model: record.model || "", createdAt: record.createdAt, updatedAt: record.updatedAt || new Date().toISOString(), messages: record.messages }, { activity });
+    const result = await window.hymnix.sessionExport.writeJson({ name: fileName?.trim() || record.name, json }).catch((reason: unknown) => ({ ok: false, path: "", error: String(reason) }));
+    setToast({ message: result.ok ? tf("Saved to {path}", { path: String(result.path || "") }) : t("Could not export this conversation.") });
+    window.setTimeout(() => setToast(null), 5000);
+  }
+  async function exportChatJson(fileName?: string): Promise<void> {
+    const record = savedSessions.find((item) => item.id === currentSessionId);
+    const activity = evidence.filter((row) => row.kind === "tool").map((row) => ({ title: row.title, detail: row.detail, status: row.status, durationMs: row.durationMs }));
+    await exportConversationJson({ name: sessionName, model: model || record?.model || "", createdAt: record?.createdAt, updatedAt: record?.updatedAt, messages }, activity, fileName);
+  }
+  async function exportSideChatHtml(chat: SideChat): Promise<void> {
+    if (!chat.messages.length) { setToast({ message: t("Nothing to export yet.") }); window.setTimeout(() => setToast(null), 3000); return; }
+    const html = sessionToHtml({ name: chat.title || t("Side chat"), model: "", createdAt: chat.createdAt, updatedAt: chat.updatedAt, messages: chat.messages }, {
+      labels: { user: t("You"), assistant: t("Hymnix Orbit"), folded: t("Folded context"), exported: t("Exported"), model: t("Model"), messages: t("Messages"), created: t("Started"), updated: t("Updated"), error: t("Error"), activity: t("Tool activity") },
+    });
+    const result = await window.hymnix.sessionExport.writeHtml({ name: chat.title || "side-chat", html }).catch((reason: unknown) => ({ ok: false, path: "", error: String(reason) }));
+    setToast({ message: result.ok ? tf("Saved to {path}", { path: String(result.path || "") }) : t("Could not export this conversation.") });
+    window.setTimeout(() => setToast(null), 5000);
   }
   function StarBanner() {
     return <button className="star-banner" onClick={() => void window.hymnix.system.openExternal("https://github.com/CarrisFlynn/hymnix-ai-server")} type="button">
@@ -3609,7 +4247,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
   function renderOllamaNotice() {
     if (remoteActive() || health?.ollama !== false) return null;
     return <div className="card offline-card">
-      <div><strong>{t("Model service is offline")}</strong><span>{t("Start Ollama to list and run local models.")}</span>
+      <div><strong>{t("Model service is offline")}</strong>
         {ollamaError && <span role="alert">{ollamaError}</span>}</div>
       <button type="button" className="btn primary" onClick={() => void startOllama()} disabled={ollamaBusy}>
         {t(ollamaBusy ? "Starting Ollama..." : "Start Ollama")}
@@ -3716,7 +4354,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
           </span>)}
           <button type="button" className="deliverable-clear" onClick={() => setDeliverables([])} aria-label={t("Hide deliverables")} data-tip={t("Hide deliverables")}>×</button>
         </div>}
-        {attachments.length > 0 && <div className="attachment-strip" aria-label={t("Attachments")}>{attachments.map((item) => <span className="attachment-chip" key={item.id}><span aria-hidden="true">{item.kind === "image" ? "▣" : "▤"}</span><span className="attachment-name">{item.name}</span><small>{Math.max(1, Math.round(item.size / 1024))} KB</small>{item.kind === "image" && <em className="attach-note">{t("name only")}</em>}<button type="button" aria-label={tf("Remove {name}", { name: item.name })} onClick={() => setAttachments((current) => current.filter((entry) => entry.id !== item.id))}>×</button></span>)}</div>}
+        {attachments.length > 0 && <div className="attachment-strip" aria-label={t("Attachments")}>{attachments.map((item) => <span className="attachment-chip" key={item.id}><span aria-hidden="true">{item.kind === "image" ? "▣" : "▤"}</span><span className="attachment-name">{item.name}</span><small>{Math.max(1, Math.round(item.size / 1024))} KB</small>{item.kind === "image" && (!item.dataUrl || !(source === "cloud" || remoteActive() || localModelSeesImages(model))) && <em className="attach-note">{t("name only")}</em>}<button type="button" aria-label={tf("Remove {name}", { name: item.name })} onClick={() => setAttachments((current) => current.filter((entry) => entry.id !== item.id))}>×</button></span>)}</div>}
         {slashMatches.length > 0 && <div className="slash-menu" role="listbox" aria-label={t("Slash commands")}>
           {slashMatches.map((item, index) => <button type="button" role="option" aria-selected={index === slashIndex} key={item.name} className={index === slashIndex ? "active" : ""}
             onMouseEnter={() => setSlashIndex(index)}
@@ -3733,6 +4371,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
               if (event.key === "Tab" || (event.key === "Enter" && !event.shiftKey)) {
                 event.preventDefault();
                 const item = slashMatches[Math.min(slashIndex, slashMatches.length - 1)];
+                if (event.key === "Enter" && draft.trim().length > item.name.length + 1) { void send(); return; }
                 if (item.insert) setDraft(item.insert); else { runSlash(item.name); setDraft(""); }
                 return;
               }
@@ -3740,12 +4379,12 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
             const shouldSend = enterSwaps ? event.key === "Enter" && event.shiftKey : event.key === "Enter" && !event.shiftKey;
             if (shouldSend && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); }
             if (event.key === "ArrowUp" && !draft.trim() && !event.nativeEvent.isComposing) { const lastUser = messages.map((item, index) => item.role === "user" ? index : -1).filter((index) => index >= 0).at(-1); if (lastUser != null) { event.preventDefault(); editMessage(lastUser); } }
-          }} placeholder={t(source === "local" && health?.ollama === false ? "Start the model service to chat." : "Ask Hymnix anything...")} />
+          }} placeholder={t(source === "local" && health?.ollama === false ? "Start the model service to chat." : surface === "orbit" ? "Describe a task. Orbit will read, change and verify the workspace." : "Type a message for a plain conversation.")} />
         <div className="composer-bar">
           <input ref={fileInputRef} type="file" multiple hidden onChange={(event) => { if (event.target.files?.length) void addFiles(event.target.files); event.target.value = ""; }} />
           <button type="button" className="cb-icon" onClick={() => fileInputRef.current?.click()} aria-label={t("Attach a file")} data-tip={t("Attach a file")}><Icon name="Plus" /></button>
           <button type="button" className="cb-icon" onClick={() => { setWebOpen(true); setWebError(""); }} aria-label={t("Read a web page")} data-tip={t("Read a web page")}><Icon name="Gateway" /></button>
-          <div className="policy-wrap">
+          {surface === "orbit" ? <div className="policy-wrap">
             <button type="button" className="cb-chip approval" onClick={() => setPolicyMenu((value) => !value)} aria-expanded={policyMenu} aria-haspopup="listbox" title={t("Tool policy")}>
               <Icon name="Approvals" />{t(TOOL_POLICIES.find((level) => level.id === toolPolicy)?.label || "Workspace writes")}
             </button>
@@ -3755,15 +4394,15 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
                 <span className="policy-copy"><strong>{t(level.label)}</strong><small>{t(level.detail)}</small></span>
               </button>)}
             </div>}
-          </div>
+          </div> : <span className="cb-chip surface-flag ai">{t("General chat")}</span>}
           <button type="button" className={"cb-chip model" + (modelUsable ? "" : " is-empty")} onClick={() => setModelPopover((value) => value === "closed" ? "root" : "closed")} aria-expanded={modelPopover !== "closed"} aria-haspopup="dialog">
             <span className="cb-model-name">{modelTitle}</span>
             <span className="cb-model-source">{sourceLabel}</span>
-            <span className="cb-level" data-level={effortLevel.key}>{effortLevel.label}</span>
+            {modelUsable && <span className="cb-level" data-level={effortLevel.key}>{t(effortLevel.label)}</span>}
             <Icon name="Chevron" />
           </button>
-          <span className="composer-hint">{t(enterSwaps ? "Shift+Enter to send · Enter for new line" : "Enter to send · Shift+Enter for new line")}</span>
-          <div className="cb-right">
+          {(() => { const meter = contextUsageNow(); const percent = Math.min(100, Math.max(0, meter.percent)); return <button type="button" className="cb-chip context-meter" onClick={() => setChatTab("context")} aria-label={t("Context usage")} title={t("Context usage")}><span className="cb-context-ring" style={{ background: "conic-gradient(var(--accent) 0 " + percent + "%, var(--sunken) " + percent + "% 100%)" }} aria-hidden="true" /><span>{meter.percent}%</span></button>; })()}
+                    <div className="cb-right">
             {liveRate != null && <span className="composer-rate" data-no-translate>{liveRate.toFixed(1)} tok/s</span>}
             {chatBusy ? <button type="button" className="composer-send stop" onClick={cancel} aria-label={t("Stop generating")} data-tip={t("Stop generating")} data-tip-key="Esc"><span aria-hidden="true">■</span></button> : <button type="submit" className="composer-send" disabled={(!draft.trim() && !attachments.length) || (!modelUsable && !(draft.startsWith("/") && !draft.includes("\n")))} aria-label={t("Send")} data-tip={modelUsable ? t("Send") : t("Start the model service to chat.")} data-tip-key={enterSwaps ? "Shift+Enter" : "Enter"}><span aria-hidden="true">↑</span></button>}
           </div>
@@ -3784,7 +4423,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
               <Icon name="Chevron" />
             </button>
             <div className="mp-row mp-row-slider">
-              <div className="mp-slider-head"><span className="mp-label">{t("Reasoning")}</span><strong className="mp-level" data-level={effortLevel.key} style={{ color: effortPct > 0 ? valueColorFor(effortPct) : undefined }}>{effortLevel.label}</strong></div>
+              <div className="mp-slider-head"><span className="mp-label">{t("Reasoning")}</span><strong className="mp-level" data-level={effortLevel.key} style={{ color: effortPct > 0 ? valueColorFor(effortPct) : undefined }}>{t(effortLevel.label)}</strong></div>
               <div className="effort-slider-wrap" data-level={effortPreviewLevel.key} data-dragging={effortPos !== null ? "true" : "false"}
                 onPointerDown={(event) => {
                   event.currentTarget.setPointerCapture(event.pointerId);
@@ -3802,7 +4441,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
                 }}
                 onPointerUp={() => setEffortPos(null)}
                 onPointerCancel={() => setEffortPos(null)}
-                role="slider" tabIndex={0} aria-valuemin={0} aria-valuemax={usableStops - 1} aria-valuenow={effortIndex} aria-valuetext={effortLevel.label} aria-label={t("Reasoning effort")}
+                role="slider" tabIndex={0} aria-valuemin={0} aria-valuemax={usableStops - 1} aria-valuenow={effortIndex} aria-valuetext={t(effortLevel.label)} aria-label={t("Reasoning effort")}
                 onKeyDown={(event) => {
                   const current = effortIndex;
                   let next = current;
@@ -3873,28 +4512,26 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
       </form>
     );
 
-    const emptyLead = checkingService ? <div className="chat-ready-card readiness-checking" role="status"><span className="orbit-loader" aria-hidden="true" /><div className="ready-copy"><span className="eyebrow">{t("GET STARTED")}</span><h2>{t("Checking the model service")}</h2><p>{t("Checking whether the local model service is ready...")}</p></div></div> : localOffline ? <div className="chat-ready-card">
-      <div className="ready-icon"><Icon name="Models" /></div><div className="ready-copy"><span className="eyebrow">{t("GET STARTED")}</span><h2>{t("Model service is offline")}</h2><p>{t("Start Ollama to list and run local models. Your conversations stay on this device.")}</p>{ollamaError && <p className="error" role="alert">{ollamaError}</p>}</div>
-      <div className="ready-actions"><button className="btn primary" onClick={() => void startOllama()} disabled={ollamaBusy}>{t(ollamaBusy ? "Starting Ollama..." : "Start Ollama")}</button><button className="btn" onClick={() => { setActive("Models"); setModelsSection("local"); }}>{t("View models")}</button></div>
-    </div> : noLocalModels ? <div className="chat-ready-card">
-      <div className="ready-icon"><Icon name="Models" /></div><div className="ready-copy"><span className="eyebrow">{t("GET STARTED")}</span><h2>{t("Choose a model to begin")}</h2><p>{t("Install a local model, or add a cloud provider and pick one of its models.")}</p></div>
-      <div className="ready-actions"><button className="btn primary" onClick={() => { setActive("Models"); setModelsSection("local"); setModelsTab("Discover"); }}>{t("Discover models")}</button><button className="btn" onClick={() => goConfigure("api")}>{t("Add a cloud provider")}</button></div>
-    </div> : modelNeedsLoad ? <div className="chat-ready-card">
-      <div className="ready-icon"><Icon name="Models" /></div><div className="ready-copy"><span className="eyebrow">{t("MODEL READY")}</span><h2>{tf(surface === "orbit" ? "Load {model} to start coding" : "Load {model} to start chatting", { model })}</h2><p>{t("The model is installed but not loaded. Load it before starting a conversation.")}</p></div>
-      <div className="ready-actions"><button className="btn primary" onClick={() => void modelAction("start", model)} disabled={!!modelBusy}>{t(model && modelBusy === model ? "Loading..." : "Load model")}</button><button className="btn" onClick={() => { setActive("Models"); setModelsSection("local"); }}>{t("Choose another model")}</button></div>
-    </div> : cloudUnconfigured ? <div className="chat-ready-card">
-      <div className="ready-icon"><span>✦</span></div><div className="ready-copy"><span className="eyebrow">{t("CLOUD API")}</span><h2>{t("Configure a cloud provider")}</h2><p>{t("Add an address and an API key, then pick one of its models.")}</p></div>
-      <div className="ready-actions"><button className="btn primary" onClick={() => goConfigure("api")}>{t("Add a cloud provider")}</button><button className="btn" onClick={() => setSource("local")}>{t("Use local model")}</button></div>
-    </div> : <div className="chat-landing-head">
-      <div className="empty-orbit" aria-hidden="true"><img src={brandIcon} alt="" /></div><span className="eyebrow">{t(surface === "orbit" ? "HYMNIX ORBIT" : "HYMNIX AI")}</span><h2>{t(surface === "orbit" ? "What are you working on?" : "What can I help with?")}</h2>
-      <p>{tf("Start with {workspace} or choose a prompt.", { workspace: t(workspace) })}</p>
+    const landingHead = <div className={"chat-landing-head " + (surface === "orbit" ? "orbit-landing" : "ai-landing")}>
+      {surface === "orbit" && <div className="empty-orbit" aria-hidden="true"><img src={brandIcon} alt="" /></div>}
+      <h2>{t(surface === "orbit" ? "What are you working on?" : "What can I help with?")}</h2>
     </div>;
-    const plainEmpty = !checkingService && !localOffline && !noLocalModels && !modelNeedsLoad && !cloudUnconfigured;
-    // The empty conversation is one focal card plus a quiet set of starts. A
-    // dashboard here (stats, recents, four tiles) buried the one thing a new
-    // session needs: a model that is ready and a box to type in.
-    // The two products must read differently: Orbit opens with coding work, the
-    // assistant opens with everyday work. The hero used to say ORBIT in both.
+    const readiness = checkingService ? <div className="chat-ready-card ready-line" role="status">
+      <span className="orbit-loader" aria-hidden="true" /><span className="ready-title">{t("Checking the model service")}</span>
+    </div> : localOffline ? <div className="chat-ready-card ready-line">
+      <span className="ready-title">{t("Model service is offline")}</span>
+      {ollamaError && <span className="ready-error" role="alert">{ollamaError}</span>}
+      <span className="ready-actions"><button className="btn primary" onClick={() => void startOllama()} disabled={ollamaBusy}>{t(ollamaBusy ? "Starting Ollama..." : "Start Ollama")}</button><button className="btn ghost" onClick={() => { setActive("Models"); setModelsSection("local"); }}>{t("View models")}</button></span>
+    </div> : noLocalModels ? <div className="chat-ready-card ready-line">
+      <span className="ready-title">{t("Choose a model to begin")}</span>
+      <span className="ready-actions"><button className="btn primary" onClick={() => { setActive("Models"); setModelsSection("local"); setModelsTab("Discover"); }}>{t("Discover models")}</button><button className="btn ghost" onClick={() => goConfigure("api")}>{t("Add a cloud provider")}</button></span>
+    </div> : modelNeedsLoad ? <div className="chat-ready-card ready-line">
+      <span className="ready-title">{tf(surface === "orbit" ? "Load {model} to start coding" : "Load {model} to start chatting", { model })}</span>
+      <span className="ready-actions"><button className="btn primary" onClick={() => void modelAction("start", model)} disabled={!!modelBusy}>{t(model && modelBusy === model ? "Loading..." : "Load model")}</button><button className="btn ghost" onClick={() => { setActive("Models"); setModelsSection("local"); }}>{t("View models")}</button></span>
+    </div> : cloudUnconfigured ? <div className="chat-ready-card ready-line">
+      <span className="ready-title">{t("Configure a cloud provider")}</span>
+      <span className="ready-actions"><button className="btn primary" onClick={() => goConfigure("api")}>{t("Add a cloud provider")}</button><button className="btn ghost" onClick={() => setSource("local")}>{t("Use local model")}</button></span>
+    </div> : null;
     const starters: Array<[string, string]> = surface === "orbit" ? [
       [t("Fix a failing test"), t("Find the failing test, fix the code, and run it until it passes.")],
       [t("Review uncommitted changes"), t("Read the current diff and report risks before committing.")],
@@ -3904,9 +4541,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
       [t("Draft a message"), t("Turn a rough idea into something you can send.")],
       [t("Explain a concept"), t("Get a plain explanation with an example.")],
     ];
-    const emptyChat = <div className={plainEmpty ? "chat-empty-state" : "chat-empty-state has-card"}>{emptyLead}
-{plainEmpty && <div className="starter-row">{starters.map(([label, detail]) => <button type="button" key={label} className="starter" onClick={() => setDraft(detail)}>{label}</button>)}</div>}
-{composer}</div>;
+    const emptyChat = <div className="chat-empty-state">{landingHead}{readiness}<div className={"starter-row" + (surface === "orbit" ? " orbit-starters" : "")}>{starters.map(([label, detail]) => <button type="button" key={label} className="starter" onClick={() => setDraft(detail)}>{label}</button>)}</div>{composer}</div>;
 
     async function sendToAgent(name: string, text: string): Promise<{ ok: boolean; text?: string; error?: string }> {
     const agent = agentsRef.current[name];
@@ -3919,6 +4554,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     const history = wireMessages(agent).concat([{ role: "user", content: text.slice(0, 8000) }]);
     const reply: { ok: boolean; text?: string; error?: string } = await window.hymnix.gateway.complete({
       baseUrl: base, apiKey: key, model: turnModel,
+      target: cloudTurn ? "cloud" : (remoteActive() ? "remote" : "local"),
       kind: cloudTurn ? providerKind : "openai",
       agentId: cloudTurn ? agentId.trim() : "",
       maxTokens: cloudTurn ? providerMaxTokens : 0,
@@ -4021,29 +4657,57 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
       </>}
     </section>;
   }
+  const contextUsage = contextUsageNow();
+  const contextEvolution = contextEvolutionNow();
+  const foldedCount = messages.filter((item) => item.folded).length;
+  const usageText = tf("Used ~{used} of ~{budget} tokens ({percent}%)", { used: String(contextUsage.used), budget: String(contextUsage.budget), percent: String(contextUsage.percent) });
   const contextPanel = <div className="tab-panel">
-      <div className="panel-card">
-        <h3>{t("System prompt")}</h3>
-        <textarea className="panel-textarea" value={systemPrompt} onChange={(event) => setSystemPrompt(event.target.value)} placeholder={t("Optional instructions for every reply in this conversation.")} rows={5} />
-        <p className="panel-note">{t("Sent with every message in this conversation.")}</p>
+    <div className="panel-card">
+      <h3>{t("Context usage")}</h3>
+      <div className="context-summary">{usageText}</div>
+      <div className="context-bar" role="img" aria-label={usageText}>
+        <i className="system" style={{ width: contextUsage.systemPct + "%" }} />
+        <i className="tools" style={{ width: contextUsage.toolsPct + "%" }} />
+        <i className="conversation" style={{ width: contextUsage.conversationPct + "%" }} />
       </div>
-      <div className="panel-card">
-        <h3>{t("Conversation")}</h3>
-        <div className="panel-row"><span>{t("Workspace")}</span><strong>{filesRoot || t("No workspace selected")}</strong></div>
-        <div className="panel-row"><span>{t("Conversation mode")}</span><strong>{composerMode === "code" ? t("Code") : t("Chat")}</strong></div>
-        <div className="panel-row"><span>{t("Model")}</span><strong>{modelTitle}</strong></div>
-        <div className="panel-row"><span>{t("Reasoning")}</span><strong>{effortLevel.label}</strong></div>
-        <div className="panel-row"><span>{t("Estimated tokens")}</span><strong>~{totalTokens}</strong></div>
-<div className="panel-row"><span>{t("Context budget")}</span><strong>~{contextBudget}</strong></div>
-        <div className="panel-actions"><button type="button" className="btn" onClick={() => void chooseWorkspace()}>{t("Choose folder")}</button><button type="button" className="btn ghost" onClick={exportChat}>{t("Export chat")}</button></div>
+      <div className="context-rows">
+        <div className="context-row"><span><i className="context-dot system" />{t("System prompt")}</span><strong>~{contextUsage.systemTokens}</strong></div>
+        <div className="context-row"><span><i className="context-dot tools" />{t("Tool schemas")}</span><strong>~{contextUsage.toolTokens}</strong></div>
+        <div className="context-row"><span><i className="context-dot conversation" />{t("Conversation")}</span><strong>~{contextUsage.conversationTokens}</strong></div>
       </div>
-      <div className="panel-card">
-        <h3>{t("Telemetry")}</h3>
-        <div className="telemetry-grid">
-          {[{ label: "GPU", value: stats?.gpu }, { label: "AI", value: stats?.ai }, { label: "VRAM", value: stats?.vramTotal ? stats.vramUsed == null ? null : stats.vramUsed / stats.vramTotal * 100 : null, text: stats?.vramUsed != null && stats?.vramTotal != null ? stats.vramUsed + "/" + stats.vramTotal + " GB" : undefined }, { label: "RAM", value: stats?.ramTotal ? stats.ramUsed / stats.ramTotal * 100 : null, text: stats ? (stats.ramUsed / 1024).toFixed(1) + "/" + (stats.ramTotal / 1024).toFixed(1) + " GB" : undefined }].map((item) => <div className="telemetry-item" key={item.label}><div><span>{item.label}</span><strong>{item.text || (item.value != null ? Math.round(item.value) + "%" : "—")}</strong></div><div className="telemetry-track"><i style={{ width: Math.max(0, Math.min(100, item.value || 0)) + "%" }} /></div></div>)}
-        </div>
+      <div className="context-foot">
+        <span>{tf("Remaining ~{count} tokens", { count: String(Math.max(0, contextUsage.budget - contextUsage.used)) })}</span>
+        {foldedCount > 0 && <span>{tf("Folded messages: {count}", { count: String(foldedCount) })}</span>}
       </div>
-    </div>;
+    </div>
+    <div className="panel-card">
+      <h3>{t("Context evolution")}</h3>
+      {contextEvolution.length ? <div className="context-evolution">{contextEvolution.map((row) => <div className="context-entry" key={row.key}>
+        <span className={"context-role " + row.role}>{row.folded ? t("Folded") : row.role === "user" ? t("You") : t("Assistant")}</span>
+        <span className="context-preview">{row.preview || "—"}</span>
+        <span className="context-count">+{row.tokens} → {row.cumulative}</span>
+      </div>)}</div> : <p className="panel-note">{t("No messages yet.")}</p>}
+    </div>
+    <div className="panel-card">
+      <h3>{t("System prompt")}</h3>
+      <textarea className="panel-textarea" value={systemPrompt} onChange={(event) => setSystemPrompt(event.target.value)} placeholder={t("Optional instructions for every reply in this conversation.")} rows={5} />
+    </div>
+    <div className="panel-card">
+      <h3>{t("Conversation")}</h3>
+      <div className="panel-row"><span>{t("Workspace")}</span><strong>{filesRoot || t("No workspace selected")}</strong></div>
+      <div className="panel-row"><span>{t("Conversation mode")}</span><strong>{composerMode === "code" ? t("Code") : t("Chat")}</strong></div>
+      <div className="panel-row"><span>{t("Model")}</span><strong>{modelTitle}</strong></div>
+      <div className="panel-row"><span>{t("Reasoning")}</span><strong>{t(effortLevel.label)}</strong></div>
+      <div className="panel-actions"><button type="button" className="btn" onClick={() => void chooseWorkspace()}>{t("Choose folder")}</button><button type="button" className="btn ghost" onClick={() => void exportChat()}>{t("Export chat")}</button></div>
+    </div>
+    <div className="panel-card">
+      <h3>{t("Telemetry")}</h3>
+      <div className="telemetry-grid">
+        {[{ label: "GPU", value: stats?.gpu }, { label: "AI", value: stats?.ai }, { label: "VRAM", value: stats?.vramTotal ? stats.vramUsed == null ? null : stats.vramUsed / stats.vramTotal * 100 : null, text: stats?.vramUsed != null && stats?.vramTotal != null ? stats.vramUsed + "/" + stats.vramTotal + " GB" : undefined }, { label: "RAM", value: stats?.ramTotal ? stats.ramUsed / stats.ramTotal * 100 : null, text: stats ? (stats.ramUsed / 1024).toFixed(1) + "/" + (stats.ramTotal / 1024).toFixed(1) + " GB" : undefined }].map((item) => <div className="telemetry-item" key={item.label}><div><span>{item.label}</span><strong>{item.text || (item.value != null ? Math.round(item.value) + "%" : "—")}</strong></div><div className="telemetry-track"><i style={{ width: Math.max(0, Math.min(100, item.value || 0)) + "%" }} /></div></div>)}
+      </div>
+    </div>
+  </div>;
+
 
     const planStatusText = (status: PlanStatus) => status === "done" ? "Done" : status === "running" ? "Running" : status === "failed" ? "Failed" : status === "skipped" ? "Skipped" : "Queued";
     const planStepDuration = (step: PlanStep) => step.startedAt ? Math.max(0, (step.finishedAt || nowTick) - step.startedAt) : null;
@@ -4054,8 +4718,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
         <div className="plan-head">
           <div>
             <h3>{t("Plan")}</h3>
-            <p className="panel-note">{t("Orbit publishes the steps with todo_write; you can close one yourself.")}</p>
-          </div>
+                      </div>
           <div className="plan-head-actions">
             <span className="plan-count" title={t("Completed steps")}>{planSummary.done}/{planSummary.total}</span>
             <button type="button" className="btn ghost" onClick={resetPlan} disabled={!planSummary.total}>{t("Clear plan")}</button>
@@ -4064,8 +4727,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
         {planSummary.total === 0
           ? <div className="plan-empty">
               <strong>{t("No plan yet.")}</strong>
-              <span>{t("Send a coding request in Orbit mode; the model lists its steps here before it starts.")}</span>
-            </div>
+                          </div>
           : <>
               <div className="plan-progress" role="progressbar" aria-valuenow={planPercent(plan)} aria-valuemin={0} aria-valuemax={100} aria-label={t("Plan progress")}><i style={{ width: planPercent(plan) + "%" }} /></div>
               <ol className="plan-steps">
@@ -4138,37 +4800,43 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
         </details>
       : null;
 
-    return <section className="chat-page">
+    return <section className="chat-page" data-surface={surface} onMouseUp={captureChatSelection} onMouseDown={(event) => { const target = event.target as Element | null; if (!target?.closest(".selection-side-button")) setSideSelection(null); }}>
+      <div className="chat-main">
       <div className="page-head chat-head">
-        <span className={"surface-chip " + surface} title={t(surface === "orbit" ? "Coding agent" : "General assistant")}>{t(surface === "orbit" ? "Orbit" : "AI")}</span>
-        {renamingSession
-          ? <form className="rename-session" onSubmit={(event) => { event.preventDefault(); commitRenameSession(); }}><input autoFocus value={renameDraft} onChange={(event) => setRenameDraft(event.target.value)} onKeyDown={(event) => { if (event.key === "Escape") setRenamingSession(false); }} aria-label={t("Conversation name")} /><button className="btn primary" type="submit">{t("Save name")}</button></form>
-          : <h1 className="chat-title" title={t("Double-click to rename")} onDoubleClick={beginRenameSession}>{sessionName}</h1>}
+        <div className="chat-title-row">
+          <div className="chat-title-cluster">
+            {renamingSession
+              ? <form className="rename-session" onSubmit={(event) => { event.preventDefault(); commitRenameSession(); }}><input autoFocus value={renameDraft} onChange={(event) => setRenameDraft(event.target.value)} onKeyDown={(event) => { if (event.key === "Escape") setRenamingSession(false); }} aria-label={t("Conversation name")} /><button className="btn primary" type="submit">{t("Save name")}</button></form>
+              : <h1 className="chat-title" title={t("Double-click to rename")} onDoubleClick={beginRenameSession}>{sessionName}</h1>}
+          </div>
+          <div className="chat-head-actions">
+            <button type="button" className="btn ghost side-chat-launch" aria-label={t("New side chat")} onClick={() => createSideChat()}><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4h10v6.5H7.2L4.5 12v-1.5H3z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" /></svg><span>{t("Side chat")}</span></button>
+            <button type="button" className="btn ghost icon-button" aria-label={t(sessionPanelOpen ? "Hide session panel" : "Show session panel")} aria-expanded={sessionPanelOpen} ref={sessionPanelToggleRef} data-session-panel-toggle="true" onClick={() => setSessionPanelOpen((value) => !value)}>
+              <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.3" /><path d="M10.5 3v10" stroke="currentColor" strokeWidth="1.3" /></svg>
+            </button>
+            <div className="conversation-menu-wrap" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setConversationMenuOpen(false); }}>
+              <button type="button" className="btn ghost icon-button" aria-label={t("Conversation actions")} aria-haspopup="menu" aria-expanded={conversationMenuOpen} onClick={() => setConversationMenuOpen((value) => !value)}>⋯</button>
+              {conversationMenuOpen && <div className="conversation-menu" role="menu">
+                <button type="button" role="menuitem" onClick={beginRenameSession}>{t("Rename conversation")}</button>
+                <button type="button" role="menuitem" onClick={() => { toggleCurrentPin(); setConversationMenuOpen(false); }}>{t(savedSessions.find((item) => item.id === currentSessionId)?.pinned ? "Unpin conversation" : "Pin conversation")}</button>
+                <button type="button" role="menuitem" onClick={() => { exportChat(); setConversationMenuOpen(false); }}>{t("Export chat")}</button>
+                <button type="button" role="menuitem" onClick={() => { void copyChat(); setConversationMenuOpen(false); }}>{t("Copy conversation as Markdown")}</button>
+                <hr />
+                <button type="button" role="menuitem" className="danger" onClick={() => { clearCurrentConversation(); setConversationMenuOpen(false); }}>{t("Clear conversation")}</button>
+              </div>}
+            </div>
+          </div>
+        </div>
         <nav className="chat-tabs" role="tablist" aria-label={t("Conversation views")}>
-          {(["chat", "context", "plan", "trace"] as const).map((tab) => <button key={tab} type="button" role="tab" aria-selected={chatTab === tab} className={chatTab === tab ? "active" : ""} onClick={() => setChatTab(tab)}>
+          {(["chat", "trace", "context", "plan"] as const).filter((tab) => surface === "orbit" || tab === "chat" || tab === "context").map((tab) => <button key={tab} type="button" role="tab" aria-selected={chatTab === tab} className={chatTab === tab ? "active" : ""} onClick={() => setChatTab(tab)}>
             {t(tab === "chat" ? "Chat" : tab === "context" ? "Context" : tab === "plan" ? "Plan" : "Trace")}
             {tab === "plan" && planSummary.total > 0 && <span className="tab-badge">{planSummary.done}/{planSummary.total}</span>}
             {tab === "plan" && loopState && <span className="tab-live" aria-hidden="true" />}
           </button>)}
         </nav>
-        <div className="chat-head-actions">
-          <button type="button" className="btn ghost icon-button" aria-label={t(sessionPanelOpen ? "Hide session panel" : "Show session panel")} aria-expanded={sessionPanelOpen} ref={sessionPanelToggleRef} data-session-panel-toggle="true" onClick={() => setSessionPanelOpen((value) => !value)}>
-            <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.3" /><path d="M10.5 3v10" stroke="currentColor" strokeWidth="1.3" /></svg>
-          </button>
-          <div className="conversation-menu-wrap" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setConversationMenuOpen(false); }}>
-            <button type="button" className="btn ghost icon-button" aria-label={t("Conversation actions")} aria-haspopup="menu" aria-expanded={conversationMenuOpen} onClick={() => setConversationMenuOpen((value) => !value)}>⋯</button>
-            {conversationMenuOpen && <div className="conversation-menu" role="menu">
-              <button type="button" role="menuitem" onClick={beginRenameSession}>{t("Rename conversation")}</button>
-              <button type="button" role="menuitem" onClick={() => { toggleCurrentPin(); setConversationMenuOpen(false); }}>{t(savedSessions.find((item) => item.id === currentSessionId)?.pinned ? "Unpin conversation" : "Pin conversation")}</button>
-              <button type="button" role="menuitem" onClick={() => { exportChat(); setConversationMenuOpen(false); }}>{t("Export chat")}</button>
-              <hr />
-              <button type="button" role="menuitem" className="danger" onClick={() => { clearCurrentConversation(); setConversationMenuOpen(false); }}>{t("Clear conversation")}</button>
-            </div>}
-          </div>
-        </div>
       </div>
       {chatTab === "chat" && <>
-        <ChatViewport messages={messages} footer={toolCard} followSignal={followSignal} empty={emptyChat} busy={chatBusy} onEditMessage={editMessage} onRegenerateMessage={regenerateMessage} onDeleteMessage={deleteMessageTurn} onBranchMessage={branchFrom} onRetryMessage={retryMessage} />
+        <ChatViewport messages={messages} footer={toolCard} followSignal={followSignal} empty={emptyChat} busy={chatBusy} onEditMessage={editMessage} onRegenerateMessage={regenerateMessage} onDeleteMessage={deleteMessageTurn} onBranchMessage={branchFrom} onRewindMessage={(index) => void openRewind(index)} onRetryMessage={retryMessage} />
         {loopState && <div className="loop-banner" role="status">
           <span className="tab-live" aria-hidden="true" />
           <span>{loopState.waitingFor
@@ -4181,12 +4849,43 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
       {chatTab === "context" && <div className="chat-tab-body">{contextPanel}</div>}
       {chatTab === "plan" && <div className="chat-tab-body">{planPanel}</div>}
       {chatTab === "trace" && <div className="chat-tab-body">{tracePanel}</div>}
-      {sessionPanelOpen && <aside className="session-panel" ref={sessionPanelRef} role="dialog" aria-label={t("Session panel")}>
+      </div>
+      {sessionPanelOpen && <aside className="session-panel" ref={sessionPanelRef} role="dialog" aria-label={t(activeSideChat ? activeSideChat.title : "Session panel")}>
         <header className="session-panel-head">
-          <strong>{t("Session panel")}</strong>
-          <button type="button" className="btn ghost icon-button" aria-label={t("Close")} onClick={() => setSessionPanelOpen(false)}>×</button>
+          {activeSideChat ? <>
+            <button type="button" className="btn ghost icon-button side-panel-back" aria-label={t("Back to session panel")} onClick={() => setActiveSideChatId(null)}>←</button>
+            <strong className="side-chat-title">{activeSideChat.title}</strong>
+          </> : <strong className="side-chat-title">{t("Session panel")}</strong>}
+          <button type="button" className="btn ghost icon-button side-panel-export" aria-label={t("Export as HTML")} title={t("Export as HTML")} onClick={() => { if (activeSideChat) void exportSideChatHtml(activeSideChat); }}>◈</button>
+        <button type="button" className="btn ghost icon-button side-panel-close" aria-label={t("Close")} onClick={() => setSessionPanelOpen(false)}>×</button>
         </header>
-        <div className="session-panel-body" ref={sessionPanelBodyRef} onScroll={(event) => {
+        {activeSideChat ? <div className="session-panel-body side-chat-body">
+          <div className="side-chat-messages" ref={sideMessagesRef}>
+            {activeSideChat.messages.length ? activeSideChat.messages.map((message, index) => <Fragment key={message.id || index}>
+              {(activeSideChat.forkCount || 0) > 0 && index === activeSideChat.forkCount && <div className="side-fork-divider"><span>{t("Side chat starts here")}</span></div>}
+              <article className={"side-bubble " + message.role}>
+                <div className="bubble-body">{message.content ? <Markdown text={message.content} /> : (message.error ? null : <p>{t("Thinking...")}</p>)}</div>
+                {message.error && <div className="side-bubble-error">{message.error}</div>}
+                {message.role === "user" && message.id && <button type="button" className="side-bubble-rewind" disabled={sideBusy} onClick={() => void rewindSideChatFiles(activeSideChat.id, message.id)}>{t("Rewind files")}</button>}
+              </article>
+            </Fragment>) : <p className="panel-note">{t("No messages yet.")}</p>}
+            {activeSideChat.messages.length > 0 && (activeSideChat.forkCount || 0) >= activeSideChat.messages.length && <div className="side-fork-divider"><span>{t("Side chat starts here")}</span></div>}
+          </div>
+          {activeSideChat.deliverables && activeSideChat.deliverables.length > 0 && <div className="deliverable-strip side-deliverables" aria-label={t("Deliverables")}>
+            <span className="deliverable-label">{t("Deliverables")}</span>
+            {activeSideChat.deliverables.map((item) => <span className="deliverable-chip" key={item.path}>
+              <button type="button" className="deliverable-open" onClick={() => { void window.hymnix.preview.open(item.path); }} title={item.path}>
+                <Icon name="Files" /><span>{leafName(item.path)}</span>
+              </button>
+              <button type="button" className="deliverable-reveal" onClick={() => { void window.hymnix.system.reveal(item.path); }} aria-label={t("Show in folder")} data-tip={t("Show in folder")}>⋯</button>
+            </span>)}
+            <button type="button" className="deliverable-clear" onClick={() => setSideChats((current) => current.map((row) => row.id === activeSideChat.id ? { ...row, deliverables: [] } : row))} aria-label={t("Hide deliverables")} data-tip={t("Hide deliverables")}>×</button>
+          </div>}
+          <div className="side-composer">
+            <textarea ref={sideComposerRef} value={sideDraft} onChange={(event) => setSideDraft(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); if (!sideBusy) void sendSideChat(); } }} placeholder={t("Message this side chat...")} aria-label={t("Message this side chat...")} rows={1} />
+            {sideBusy ? <button type="button" className="composer-send side-send side-stop" aria-label={t("Stop")} onClick={() => cancelActiveSideChat()}>■</button> : <button type="button" className="composer-send side-send" aria-label={t("Send")} disabled={!sideDraft.trim()} onClick={() => void sendSideChat()}>↑</button>}
+          </div>
+        </div> : <div className="session-panel-body" ref={sessionPanelBodyRef} onScroll={(event) => {
           const value = Math.round(event.currentTarget.scrollTop);
           // The panel is reopened often; where it was scrolled is part of its state.
           window.clearTimeout(panelScrollTimer.current);
@@ -4194,6 +4893,10 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
             try { localStorage.setItem("hymnix.panel.scroll.v1", String(value)); } catch { /* private mode */ }
           }, 200);
         }}>
+          <section className="session-section sidechat-section">
+            <div className="sidechat-head"><h4>{t("Side chats")}</h4><button type="button" className="btn" onClick={() => createSideChat()}>{t("New side chat")}</button></div>
+            {parentSideChats.length > 0 && <ul className="sidechat-list">{parentSideChats.map((row) => <li key={row.id} className="sidechat-row"><button type="button" className="sidechat-open" onClick={() => { setActiveSideChatId(row.id); window.setTimeout(() => sideComposerRef.current?.focus(), 0); }}>{row.title}</button><button type="button" className="sidechat-delete" aria-label={t("Delete side chat")} onClick={() => removeSideChat(row.id)}>×</button></li>)}</ul>}
+          </section>
           {panelOrder.map((key) => <div key={key} className={"session-section-wrap" + (draggingSection === key ? " dragging" : "")}
             onDragOver={(event) => event.preventDefault()}
             onDrop={() => { moveSection(draggingRef.current || draggingSection, key); draggingRef.current = null; setDraggingSection(null); }}>
@@ -4208,22 +4911,22 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
             {key === "subagents" && renderSubagentsSection()}
             {key === "jobs" && renderJobsSection()}
           </div>)}
-        </div>
+        </div>}
       </aside>}
+      {sideSelection && <button type="button" className="selection-side-button" style={{ left: sideSelection.x, top: sideSelection.y }} onMouseDown={(event) => event.preventDefault()} onClick={() => { const quote = sideSelection.text; setSideSelection(null); window.getSelection()?.removeAllRanges(); createSideChat(quote); }}>{t("Side chat")}</button>}
     </section>;
   }
 
   function renderProviders() {
     return <div className="models-section">
       <div className="section-head">
-        <div><h3>{t("Cloud providers")}</h3><p className="subtitle">{t("Add a provider once, then pick any of its models from the composer.")}</p></div>
+        <div><h3>{t("Cloud providers")}</h3></div>
         {!providerForm && <button type="button" className="btn primary" onClick={() => openProviderForm()}>{t("Add provider")}</button>}
       </div>
       {providerError && <div className="error" role="alert">{providerError}</div>}
       {providers.length === 0 && !providerForm && <div className="card empty-state">
         <strong>{t("No cloud provider yet.")}</strong>
-        <span>{t("Add OpenAI, DeepSeek, Claude or any OpenAI-compatible endpoint.")}</span>
-        <button type="button" className="btn primary" onClick={() => openProviderForm()}>{t("Add provider")}</button>
+                <button type="button" className="btn primary" onClick={() => openProviderForm()}>{t("Add provider")}</button>
       </div>}
       {providers.length > 0 && <div className="provider-list">{providers.map((provider) => <article className={"provider-card" + (provider.id === activeProviderId ? " active" : "")} key={provider.id}>
         <div className="provider-main">
@@ -4250,11 +4953,48 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
   function renderProviderForm() {
     const form = providerForm;
     if (!form) return null;
-    const update = (patch: Partial<typeof form>) => setProviderForm((current) => current ? { ...current, ...patch } : current);
+    const update = (patch: Partial<typeof form>) => setProviderForm((current) => {
+      if (!current) return current;
+      const endpointChanged = "base_url" in patch || "api_key" in patch || "kind" in patch || "agent_id" in patch;
+      return { ...current, ...patch, ...(endpointChanged ? { probeMessage: "", probeKind: "" as const, probeBusy: "" as const } : {}) };
+    });
     const addDraft = () => {
       const name = form.modelDraft.trim();
       if (!name) return;
       update({ models: form.models.includes(name) ? form.models : [...form.models, name], modelDraft: "" });
+    };
+    const probeConfig = (current: typeof form, model?: string) => ({
+      kind: current.kind as "openai" | "anthropic" | "openclaw", baseUrl: current.base_url.trim(), apiKey: current.api_key.trim(),
+      model: model || current.models[0] || current.modelDraft.trim(), agentId: current.agent_id.trim(), maxTokens: current.max_tokens
+    });
+    const testProvider = async () => {
+      if (!form.base_url.trim() || form.probeBusy) return;
+      update({ probeBusy: "probe", probeMessage: "", probeKind: "" });
+      try {
+        const result: any = await window.hymnix.provider.probe(probeConfig(form));
+        if (result?.ok) {
+          const fetched: string[] = Array.isArray(result.models) ? result.models : [];
+          update({ probeBusy: "", probeKind: "ok", probeMessage: tf("Connected in {ms} ms", { ms: String(result.latencyMs ?? 0) }), models: fetched.length ? [...new Set([...form.models, ...fetched])] : form.models });
+        } else {
+          update({ probeBusy: "", probeKind: "error", probeMessage: result?.message || t("Could not connect") });
+        }
+      } catch (reason) {
+        update({ probeBusy: "", probeKind: "error", probeMessage: reason instanceof Error ? reason.message : String(reason) });
+      }
+    };
+    const fetchProviderModels = async () => {
+      if (!form.base_url.trim() || form.probeBusy) return;
+      update({ probeBusy: "models", probeMessage: "", probeKind: "" });
+      try {
+        const result: any = await window.hymnix.provider.models(probeConfig(form));
+        if (result?.ok && Array.isArray(result.models)) {
+          update({ probeBusy: "", probeKind: "ok", probeMessage: tf("Found {count} models", { count: String(result.models.length) }), models: [...new Set([...form.models, ...result.models])] });
+        } else {
+          update({ probeBusy: "", probeKind: "error", probeMessage: result?.message || t("Could not connect") });
+        }
+      } catch (reason) {
+        update({ probeBusy: "", probeKind: "error", probeMessage: reason instanceof Error ? reason.message : String(reason) });
+      }
     };
     return <div className="card provider-form">
       <div className="provider-form-head">
@@ -4266,19 +5006,24 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
         <button type="button" className={form.tab === "custom" ? "active" : ""} onClick={() => update({ tab: "custom" })}>{t("Custom API")}</button>
       </div>
       {form.tab === "catalog" && <div className="provider-catalog">{PROVIDER_CATALOG.map((preset) => <button type="button" key={preset.id} className={"catalog-pill" + (form.catalogId === preset.id ? " active" : "")} onClick={() => applyCatalog(preset.id)}>
-        <strong>{t(preset.label)}</strong><small className="mono">{preset.base || t("Custom endpoint")}</small>
+        <strong>{t(preset.label)}</strong><small className="mono">{preset.base ? preset.base.replace(/^https?:\/\//, "").replace(/\/.*$/, "") : t("Custom endpoint")}</small>
       </button>)}</div>}
       <div className="setting-row"><label>{t("Name")}</label><div className="controls"><input value={form.label} onChange={(event) => update({ label: event.target.value })} placeholder="DeepSeek" /></div></div>
       <div className="setting-row"><label>{t("Base URL")}</label><div className="controls"><input className="mono" value={form.base_url} onChange={(event) => update({ base_url: event.target.value })} placeholder="https://api.deepseek.com/v1" /></div></div>
-      <div className="setting-row"><label>{t("API key")}<span className="hint">{t("Stored on this computer by the gateway.")}</span></label><div className="controls"><input type="password" value={form.api_key} onChange={(event) => update({ api_key: event.target.value })} placeholder={form.id ? t("Leave empty to keep the saved key") : "sk-..."} /></div></div>
+      <div className="setting-row"><label>{t("API key")}</label><div className="controls"><input type="password" value={form.api_key} onChange={(event) => update({ api_key: event.target.value })} placeholder={form.id ? t("Leave empty to keep the saved key") : "sk-..."} /></div></div>
+      <div className="setting-row provider-connect-row"><label>{t("Connection")}</label><div className="controls">
+        <button type="button" className="btn" onClick={() => void testProvider()} disabled={!!form.probeBusy || !form.base_url.trim()}>{t(form.probeBusy === "probe" ? "Testing..." : "Test connection")}</button>
+        <button type="button" className="btn" onClick={() => void fetchProviderModels()} disabled={!!form.probeBusy || !form.base_url.trim()}>{t(form.probeBusy === "models" ? "Fetching models..." : "Fetch models")}</button>
+      </div></div>
+      {form.probeMessage && <p className={"provider-probe-result " + form.probeKind} role="status">{form.probeKind === "ok" ? "✓ " : "× "}{form.probeMessage}</p>}
       <div className="setting-row"><label>{t("Protocol")}</label><div className="controls segmented">{([["openai", "OpenAI compatible"], ["anthropic", "Anthropic"], ["openclaw", "OpenClaw"]] as const).map(([kind, label]) => <button type="button" key={kind} className={form.kind === kind ? "active" : ""} onClick={() => update({ kind })}>{t(label)}</button>)}</div></div>
-      <div className="setting-row"><label>{t("Models")}<span className="hint">{t("Fetched from the provider, or add a name by hand.")}</span></label><div className="controls"><input value={form.modelDraft} onChange={(event) => update({ modelDraft: event.target.value })} placeholder="deepseek-chat" onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); addDraft(); } }} /><button type="button" className="btn" onClick={addDraft}>{t("Add")}</button>{form.id && <button type="button" className="btn" onClick={() => void providerAction({ action: "fetch_models", id: form.id })} disabled={providersBusy}>{t("Fetch from provider")}</button>}</div></div>
+      <div className="setting-row"><label>{t("Models")}</label><div className="controls"><input value={form.modelDraft} onChange={(event) => update({ modelDraft: event.target.value })} placeholder="deepseek-chat" onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); addDraft(); } }} /><button type="button" className="btn" onClick={addDraft}>{t("Add")}</button></div></div>
       {form.models.length > 0 && <div className="chip-row">{form.models.map((name) => <span className="chip" key={name}>{name}<button type="button" aria-label={t("Remove")} onClick={() => update({ models: form.models.filter((entry) => entry !== name) })}>×</button></span>)}</div>}
       <details className="provider-advanced">
         <summary>{t("Advanced")}</summary>
-        <div className="setting-row"><label>{t("Agent id")}<span className="hint">{t("OpenClaw only")}</span></label><div className="controls"><input value={form.agent_id} onChange={(event) => update({ agent_id: event.target.value })} placeholder="main" /></div></div>
+        <div className="setting-row"><label>{t("Agent id")}</label><div className="controls"><input value={form.agent_id} onChange={(event) => update({ agent_id: event.target.value })} placeholder="main" /></div></div>
         <div className="setting-row"><label>{t("Max output tokens")}</label><div className="controls"><input type="number" min={0} step={256} value={form.max_tokens || ""} placeholder="0" onChange={(event) => update({ max_tokens: Math.max(0, Math.floor(Number(event.target.value) || 0)) })} /></div></div>
-        <div className="setting-row"><label>{t("Supports Max reasoning")}<span className="hint">{t("Enable to unlock the Max stop.")}</span></label><div className="controls"><button type="button" className={"switch" + (form.max_effort ? " on" : "")} aria-pressed={form.max_effort} aria-label={t("Supports Max reasoning")} onClick={() => update({ max_effort: !form.max_effort })}><span /></button></div></div>
+        <div className="setting-row"><label>{t("Supports Max reasoning")}</label><div className="controls"><button type="button" className={"switch" + (form.max_effort ? " on" : "")} aria-pressed={form.max_effort} aria-label={t("Supports Max reasoning")} onClick={() => update({ max_effort: !form.max_effort })}><span /></button></div></div>
       </details>
       <div className="provider-form-actions">
         <button type="button" className="btn" onClick={() => setProviderForm(null)}>{t("Cancel")}</button>
@@ -4291,20 +5036,21 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     return <div className="models-section">
       <div className="remote-intro">
         <h3>{t("Remote hosts")}</h3>
-        <p className="subtitle">{t("Connect to a friend's computer through a tunnel and a key, and run your models on their hardware. Conversations are still stored on this device.")}</p>
-      </div>
+              </div>
+      {netError && <div className="card gateway-alert" role="alert"><span>{netError}</span><button type="button" className="btn" onClick={() => setNetError("")}>{t("Dismiss")}</button></div>}
       <div className="card">
         <div className="setting-row"><label>{t("Tunnel address")}</label><div className="controls"><input value={serverBase} onChange={(event) => setServerBase(event.target.value)} placeholder="https://xxxx.trycloudflare.com" /></div></div>
-        <div className="setting-row"><label>{t("Share name")}<span className="hint">{t("host name")}</span></label><div className="controls"><input value={guestName} onChange={(event) => setGuestName(event.target.value)} placeholder="Hymnix Orbit" /></div></div>
-        <div className="setting-row"><label>{t("Connection password")}<span className="hint">{t("given by the host")}</span></label><div className="controls"><input type="password" value={guestPassword} onChange={(event) => setGuestPassword(event.target.value)} /><button type="button" className="btn" onClick={() => void testConnection()} disabled={netBusy || shareTest.state === "testing"}>{t(shareTest.state === "testing" ? "Testing..." : "Test connection")}</button><button type="button" className="btn primary" onClick={() => void guestConnect().then((ok) => { if (ok) setShareTest({ state: "ok", message: t("Connected. Chats now run on the friend's hardware.") }); })} disabled={netBusy}>{netBusy ? t("Working...") : mode === "remote" ? t("Reconnect") : t("Connect")}</button></div></div>
+        <div className="setting-row"><label>{t("Share name")}</label><div className="controls"><input value={guestName} onChange={(event) => setGuestName(event.target.value)} placeholder="Hymnix Orbit" /></div></div>
+        <div className="setting-row"><label>{t("Connection password")}</label><div className="controls"><input type="password" value={guestPassword} onChange={(event) => setGuestPassword(event.target.value)} /><button type="button" className="btn" onClick={() => void testConnection()} disabled={netBusy || shareTest.state === "testing"}>{t(shareTest.state === "testing" ? "Testing..." : "Test connection")}</button><button type="button" className="btn primary" onClick={() => void guestConnect().then((ok) => { if (ok) setShareTest({ state: "ok", message: t("Connected. Chats now run on the friend's hardware.") }); })} disabled={netBusy}>{netBusy ? t("Working...") : mode === "remote" ? t("Reconnect") : t("Connect")}</button></div></div>
         {shareTest.state === "fail" && <ErrorPanel title={t("Could not connect")} cause={shareTest.category || shareTest.message} fix={t("Try again")} onFix={() => void testConnection()} details={shareTest.message} />}
         {shareTest.state === "ok" && <p className="panel-note success-text" role="status">✓ {shareTest.message}</p>}
-        {mode === "remote" && <div className="setting-row"><label>{t("Connected")}</label><div className="controls"><span className="status-pill success"><span className="status-dot" />{serverBase}</span><button type="button" className="btn danger" onClick={disconnectGuest}>{t("Disconnect and use this computer")}</button></div></div>}
-        <div className="favourite-row"><button type="button" className="btn tonal" onClick={rememberHost} disabled={!serverBase.trim()}>{t("Save to favourites")}</button>{savedHosts.length > 0 && <span className="hint">{savedHosts.length} {t("saved hosts")}</span>}</div>
+        {mode === "remote" && <div className="setting-row"><label>{t("Connected")}</label><div className="controls"><span className={"status-pill " + (state === "ready" ? "success" : "warning")}><span className="status-dot" />{serverBase}{health?.gateway && health.gateway !== "direct" ? ` · v${health.gateway}` : ""}</span><button type="button" className="btn danger" onClick={disconnectGuest}>{t("Disconnect and use this computer")}</button></div></div>}
+        {mode === "remote" && state !== "ready" && <p className="panel-note" role="status">{t("Remote host is not responding. Check that the host is online and sharing is still running.")}</p>}
+        <div className="favourite-row"><button type="button" className="btn tonal" onClick={rememberHost} disabled={!serverBase.trim()}>{t("Save to favourites")}</button></div>
         {savedHosts.length > 0 && <div className="host-list">{savedHosts.map((host) => <div className="host-row" key={host.url}><button type="button" className="panel-link" onClick={() => { setServerBase(host.url); setGuestName(host.name); }}><strong>{host.name}</strong><small>{host.url}</small></button><button type="button" className="btn ghost" onClick={() => forgetHost(host.url)}>{t("Remove")}</button></div>)}</div>}
       </div>
       <div className="card share-cta">
-        <div><h3>{t("Share this computer instead")}</h3><p className="subtitle">{t("Let a friend run their chats on your hardware.")}</p></div>
+        <div><h3>{t("Share this computer instead")}</h3></div>
         <button type="button" className="btn" onClick={() => setActive("Gateway")}>{t("Open sharing")}</button>
       </div>
     </div>;
@@ -4314,7 +5060,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     const tabs: Array<"Installed" | "Discover" | "Downloads"> = ["Installed", "Discover", "Downloads"];
     return <section className="page models-page">
       <div className="page-head">
-        <div className="page-head-copy"><h2>{t("Models")}</h2><p>{t("Choose where replies run: this computer, a cloud provider, or a friend's machine.")}</p></div>
+        <div className="page-head-copy"><h2>{t("Models")}</h2></div>
         <div className="page-actions">{modelsSection === "local" && <button type="button" className="btn" onClick={() => void loadModels()}>{t("Refresh models")}</button>}</div>
       </div>
       <nav className="section-tabs" role="tablist" aria-label={t("Model sources")}>
@@ -4322,16 +5068,16 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
           ["local", t("Local models"), t("Runs on this computer.")],
           ["api", t("Cloud API"), t("Saved provider profiles.")],
           ["remote", t("Remote hosts"), t("Runs on a friend's machine over a tunnel.")]
-        ] as const).map(([key, label, hint]) => <button key={key} type="button" role="tab" aria-selected={modelsSection === key} className={modelsSection === key ? "active" : ""} onClick={() => setModelsSection(key)}>
-          <strong>{label}</strong><small>{hint}</small>
+        ] as const).map(([key, label]) => <button key={key} type="button" role="tab" aria-selected={modelsSection === key} className={modelsSection === key ? "active" : ""} onClick={() => setModelsSection(key)}>
+          <strong>{label}</strong>
         </button>)}
       </nav>
       {modelsSection === "local" && <div className="models-section">
         {renderOllamaNotice()}
         <div className="tab-strip model-tabs" role="tablist" aria-label={t("Model sections")}>{tabs.map((tab) => <button role="tab" aria-selected={modelsTab === tab} className={modelsTab === tab ? "tab active" : "tab"} key={tab} onClick={() => setModelsTab(tab)}>{t(tab)}{tab === "Downloads" && downloadOccupied ? <span className="count-badge">1</span> : null}</button>)}</div>
         {modelsTab === "Installed" && <div className="card model-table-card">
-          <div className="section-heading"><div><h3 className="card-title">{t("Installed models")}</h3><p className="subtitle">{tf("{count} models on this device", { count: models.length })}</p></div></div>
-          {models.length === 0 && state === "starting" ? <SkeletonList rows={4} /> : models.length === 0 ? <div className="empty-state"><strong>{t("No model installed yet.")}</strong><span>{t("Choose a model that fits your hardware from Discover.")}</span><button type="button" className="btn primary" onClick={() => setModelsTab("Discover")}>{t("Discover models")}</button></div> : <div className="model-table"><div className="model-table-head"><span>{t("Name")}</span><span>{t("Status")}</span><span>{t("Actions")}</span></div>{models.map((item) => <div className="model-table-row" key={item.name}>
+          <div className="section-heading"><div><h3 className="card-title">{t("Installed models")}</h3></div></div>
+          {models.length === 0 && state === "starting" ? <SkeletonList rows={4} /> : models.length === 0 ? <div className="empty-state"><strong>{t("No model installed yet.")}</strong><button type="button" className="btn primary" onClick={() => setModelsTab("Discover")}>{t("Discover models")}</button></div> : <div className="model-table"><div className="model-table-head"><span>{t("Name")}</span><span>{t("Status")}</span><span>{t("Actions")}</span></div>{models.map((item) => <div className="model-table-row" key={item.name}>
             <span className="catalog-main"><strong>{item.name}</strong><small>{item.name.split(":")[1] || t("Installed model")}</small></span>
             <span className={item.loaded ? "status-pill success" : "status-pill neutral"}><span className="status-dot" />{item.loaded ? t("Loaded") : t("Installed")}</span>
             <span className="controls"><button type="button" className={item.loaded ? "btn" : "btn primary"} onClick={() => { setModel(item.name); void modelAction(item.loaded ? "stop" : "start", item.name); }} disabled={modelBusy === item.name}>{(item.name && modelBusy === item.name) ? t("Loading...") : item.loaded ? t("Unload") : t("Load")}</button><button type="button" className="btn danger" onClick={() => setModelDeleteTarget(item.name)} disabled={modelBusy === item.name}>{t("Delete")}</button></span>
@@ -4354,7 +5100,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
               {(download.phase === "complete" || download.phase === "failed" || download.phase === "cancelled") && <button type="button" className="btn" onClick={() => setDownload(null)}>{t("Close")}</button>}
             </span>
           </div>;
-        })() : <div className="empty-state"><strong>{t("No active downloads")}</strong><span>{t("Downloads you start will appear here.")}</span><button type="button" className="btn primary" onClick={() => setModelsTab("Discover")}>{t("Discover models")}</button></div>}</div>}
+        })() : <div className="empty-state"><strong>{t("No active downloads")}</strong><button type="button" className="btn primary" onClick={() => setModelsTab("Discover")}>{t("Discover models")}</button></div>}</div>}
       </div>}
       {modelsSection === "api" && renderProviders()}
       {modelsSection === "remote" && renderRemote()}
@@ -4368,25 +5114,25 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     const levelOf = (item: Entry): Entry["tag"] => item.tag === "err" ? "err" : item.tag === "warn" ? "warn" : item.tag === "sys" && /warn|警告|deprecat/i.test(item.text) ? "warn" : item.tag;
     const visibleTermEntries = termEntries.filter((item) => (terminalFilter === "All" || levelOf(item) === (terminalFilter === "Info" ? "out" : terminalFilter === "Warn" ? "warn" : terminalFilter === "Error" ? "err" : "sys")) && (!terminalSearch.trim() || item.text.toLowerCase().includes(terminalSearch.trim().toLowerCase())));
     return <section className="term-shell">
-      <div className="term-head"><span className="term-title">HYMNIX ORBIT <i>//</i> TERMINAL</span><span className="term-clock">{localStamp()}<i className="term-bars"><b /><b /><b /><b /></i></span></div>
+      <div className="term-head"><span className="term-title">HYMNIX ORBIT <i>//</i> {t("TERMINAL")}</span><span className="term-clock">{localStamp()}<i className="term-bars"><b /><b /><b /><b /></i></span></div>
       <div className="term-status">
-        <span className="term-key">STATUS</span>
-        <span className="term-pill">LINK <b>{t(state)}</b></span>
-        <span className="term-pill">CWD <b>{filesRoot || "-"}</b></span>
-        <span className="term-pill">PROC <b>{termBusy ? "running" : "idle"}</b></span>
-        <span className="term-pill">MODEL <b>{model || "-"}</b></span>
-        <span className="term-pill">TUN <b>{tunnelState}</b></span>
+        <span className="term-key">{t("Status")}</span>
+        <span className="term-pill">{t("Link")} <b>{t(state)}</b></span>
+        <span className="term-pill">{t("Working directory")} <b>{filesRoot || "-"}</b></span>
+        <span className="term-pill">{t("Process")} <b>{termBusy ? t("Running") : t("Idle")}</b></span>
+        <span className="term-pill">{t("Model")} <b>{model || "-"}</b></span>
+        <span className="term-pill">{t("Tunnel")} <b>{t({ off: "Not started", starting: "Starting", up: "Ready", lost: "Disconnected", failed: "Failed" }[tunnelState] || "Not started")}</b></span>
         <span className="term-pill">GPU <b>{stats?.gpu != null ? stats.gpu + "%" : "-"}</b></span>
         <span className="term-pill">VRAM <b>{stats?.vramUsed != null ? stats.vramUsed + "/" + stats.vramTotal + "G" : "-"}</b></span>
         <span className="term-pill">RAM <b>{stats ? (stats.ramUsed / 1024).toFixed(1) + "/" + (stats.ramTotal / 1024).toFixed(1) : "-"}G</b></span>
       </div>
       <div className="term-model">
-        <span className="term-key">MODEL</span>
+        <span className="term-key">{t("Model")}</span>
         <select value={model} onChange={(event) => setModel(event.target.value)}>{models.length === 0 && <option value="-">{t("No model list loaded")}</option>}{models.map((item) => <option key={item.name} value={item.name}>{item.name}</option>)}</select>
-        <button className="term-btn" onClick={() => setActive("Models")}>APPLY</button>
-        <span className="term-dim">BILL</span>
-        <span className="term-dim">QUOTA {models.length}</span>
-        <button className="term-btn" onClick={() => void loadModels()}>SAVE</button>
+        <button className="term-btn" onClick={() => setActive("Models")}>{t("Apply")}</button>
+        <span className="term-dim">{t("Billing")}</span>
+        <span className="term-dim">{t("Quota")} {models.length}</span>
+        <button className="term-btn" onClick={() => void loadModels()}>{t("Save")}</button>
       </div>
       {bridgeConnection && <details className="term-bridge-connection">
         <summary>{t("Local reply bridge connection")}</summary>
@@ -4394,11 +5140,11 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
         <label>{t("Bridge token")} <input aria-label={t("Bridge token")} readOnly value={bridgeConnection.token} /></label>
       </details>}
       <div className="term-mode-switch" role="tablist" aria-label={t("Terminal mode")}>
-        <button type="button" role="tab" aria-selected={termMode === "command"} className={termMode === "command" ? "active" : ""} onClick={() => setTermMode("command")}>COMMAND</button>
-        <button type="button" role="tab" aria-selected={termMode === "shell"} className={termMode === "shell" ? "active" : ""} onClick={() => setTermMode("shell")}>TERMINAL</button>
+        <button type="button" role="tab" aria-selected={termMode === "command"} className={termMode === "command" ? "active" : ""} onClick={() => setTermMode("command")}>{t("Command")}</button>
+        <button type="button" role="tab" aria-selected={termMode === "shell"} className={termMode === "shell" ? "active" : ""} onClick={() => setTermMode("shell")}>{t("TERMINAL")}</button>
       </div>
-      {termMode === "shell" && <TerminalPane lang={lang} cwd={filesRoot} onSessionChange={setPtySession} />}
-      <div className="term-logbar"><span className="term-log-title">SYS.LOG <small>{visibleTermEntries.length} {t("entries")}</small></span><div className="term-logfilters">{["All", "Info", "Warn", "Error"].map((filter) => <button className={terminalFilter === filter ? "active" : ""} key={filter} onClick={() => setTerminalFilter(filter)}>{t(filter)}</button>)}</div><input ref={terminalSearchRef} className="term-search" type="search" value={terminalSearch} onChange={(event) => setTerminalSearch(event.target.value)} placeholder={tf("Search logs · {shortcut}", { shortcut: "Ctrl+F" })} aria-label={t("Search logs")} /><span className="term-logactions"><button className="term-link" onClick={() => void navigator.clipboard?.writeText(visibleTermEntries.map((item) => item.time + "  " + item.tag.toUpperCase() + "  " + item.text).join("\n"))}>{t("Copy")}</button><button className="term-link" onClick={() => { setTermEntries([]); setBridgeReplies([]); }}>{t("Clear")}</button></span></div>
+      {termMode === "shell" && <TerminalPane lang={lang} cwd={filesRoot} preferredProfile={terminalProfileRequest || undefined} onSessionChange={setPtySession} />}
+      <div className="term-logbar"><span className="term-log-title">{t("System log")} <small>{visibleTermEntries.length} {t("entries")}</small></span><div className="term-logfilters">{["All", "Info", "Warn", "Error"].map((filter) => <button className={terminalFilter === filter ? "active" : ""} key={filter} onClick={() => setTerminalFilter(filter)}>{t(filter)}</button>)}</div><input ref={terminalSearchRef} className="term-search" type="search" value={terminalSearch} onChange={(event) => setTerminalSearch(event.target.value)} placeholder={tf("Search logs · {shortcut}", { shortcut: "Ctrl+F" })} aria-label={t("Search logs")} /><span className="term-logactions"><button className="term-link" onClick={() => void copyText(visibleTermEntries.map((item) => item.time + "  " + item.tag.toUpperCase() + "  " + item.text).join("\n"))}>{t("Copy")}</button><button className="term-link" onClick={() => { setTermEntries([]); setBridgeReplies([]); }}>{t("Clear")}</button></span></div>
       <div className={"term-body" + (termMode === "shell" ? " pane-hidden" : "")}>
         {visibleTermEntries.length === 0 ? <div className="term-line"><span className="term-time">--:--:--.---</span><span className="term-tag sys">SYS</span><span className="term-text dim">{termEntries.length ? t("No entries match these filters") : t("No output yet")}</span></div>
           : visibleTermEntries.map((item, index) => { const level = levelOf(item); return <div className="term-line" key={index}><span className="term-time">{item.time}</span><span className={"term-tag " + level}>{level.toUpperCase()}</span><span className="term-text">{item.text}</span></div>; })}
@@ -4418,9 +5164,9 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
             if (event.key === "ArrowDown" && termHistory.current.length) { event.preventDefault(); const next = Math.min(termHistory.current.length, termCursor.current + 1); termCursor.current = next; setTermCmd(termHistory.current[next] || ""); }
             if (event.key === "Tab") { event.preventDefault(); const builtins = ["help", "status", "models", "clear", "bridge on", "bridge status", "bridge inbox", "bridge off"]; const typed = termCmd.trim(); const match = typed ? builtins.find((name) => name.startsWith(typed)) : undefined; if (match) setTermCmd(match); }
           }} />
-        <button className="term-exec" type="submit" disabled={termBusy}>EXEC</button>
+        <button className="term-exec" type="submit" disabled={termBusy}>{t("Execute")}</button>
       </form>
-      <div className="term-foot"><span>UPTIME {health?.uptime_s ? health.uptime_s + "s" : "-"}   LOG N {termEntries.length}</span></div>
+      <div className="term-foot"><span>{t("Uptime")} {health?.uptime_s ? health.uptime_s + "s" : "-"}   {t("Log entries")} {termEntries.length}</span></div>
       <div className="term-hint">{t("Commands")}: status · models · model [name] · start/stop [name] · pull [name] · tunnel on|off · hardware · config · set [key] [value] · logtail · export · bridge on|status|inbox|off · {hints}</div>
     </section>;
   }
@@ -4463,8 +5209,8 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
       : sessions;
     return <section className="view-page">
       <div className="page-head"><div><label>{t("CONVERSATIONS")}</label><h2>{t("History")}</h2><p>{t("Saved conversations on this machine.")}</p></div><button className="btn danger" onClick={() => setClearAllConfirm(true)} disabled={!sessions.length}>{t("Clear all")}</button></div>
-      <div className="history-toolbar"><input type="search" value={historyQuery} onChange={(event) => setHistoryQuery(event.target.value)} placeholder={t("Search conversations...")} aria-label={t("Search conversations")} /><button type="button" className="btn" onClick={() => void importSessionFile()}>{t("Import session")}</button><span className="hint">{filtered.length} {t("conversations")} · ~{formatTokenCount(usageTotals(filtered.map((item) => savedSessions.find((session) => session.id === item.id) || { messages: [] })).tokens)} {t("tokens")}{pricePerMillion > 0 ? " · ~" + formatCost(costOf(usageTotals(filtered.map((item) => savedSessions.find((session) => session.id === item.id) || { messages: [] })).tokens, pricePerMillion)) : ""}</span></div>
-      {filtered.length === 0 ? <div className="card empty-state"><div className="empty-orbit" aria-hidden="true">✦</div><strong>{sessions.length ? t("No conversations match your search") : t("Your conversations will appear here")}</strong><span>{sessions.length ? t("Try another search term.") : t("Messages are saved automatically on this device.")}</span><button className="btn primary" onClick={createSession}>{t("Start chatting")}</button></div> : <div className="list conversation-list">{filtered.map((item) => {
+      <div className="history-toolbar"><input type="search" value={historyQuery} onChange={(event) => setHistoryQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); setHistoryQuery(""); } }} placeholder={t("Search conversations...")} aria-label={t("Search conversations")} /><button type="button" className="btn" onClick={() => void importSessionFile()}>{t("Import session")}</button><span className="hint">{filtered.length} {t("conversations")} · ~{formatTokenCount(usageTotals(filtered.map((item) => savedSessions.find((session) => session.id === item.id) || { messages: [] })).tokens)} {t("tokens")}{pricePerMillion > 0 ? " · ~" + formatCost(costOf(usageTotals(filtered.map((item) => savedSessions.find((session) => session.id === item.id) || { messages: [] })).tokens, pricePerMillion)) : ""}</span></div>
+      {filtered.length === 0 ? <div className="card empty-state"><div className="empty-orbit" aria-hidden="true"><img src={brandIcon} alt="" /></div><strong>{sessions.length ? t("No conversations match your search") : t("Your conversations will appear here")}</strong><span>{sessions.length ? t("Try another search term.") : t("Messages are saved automatically on this device.")}</span><button className="btn primary" onClick={createSession}>{t("Start chatting")}</button></div> : <div className="list conversation-list">{filtered.map((item) => {
         const record = savedSessions.find((session) => session.id === item.id);
         const snippet = record?.messages.find((message) => message.role === "user")?.content || t("No message preview");
         return <div className="list-row conversation-row" key={item.id}
@@ -4472,7 +5218,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
           <span className="conversation-mark">✦</span>
           <button className="conversation-open" onClick={() => openSession(item.id)}><strong>{item.name}</strong><small>{hitById.get(item.id)?.snippet || snippet}</small><span className="conversation-meta"><span className="model-chip">{item.model || t("No model")}</span><span className="chip" title={t("Estimated tokens")}>~{formatTokenCount(record ? sessionUsage(record.messages).tokens : 0)}</span>
 {pricePerMillion > 0 && record ? <span className="chip" title={t("Estimated cost")}>{formatCost(costOf(sessionUsage(record.messages).tokens, pricePerMillion))}</span> : null}<span>{item.at ? new Date(item.at).toLocaleString(lang === "zh" ? "zh-CN" : "en-US") : ""}</span></span></button>
-          <span className="conversation-actions"><button className="icon-action" title={t("Export as Markdown")} aria-label={t("Export as Markdown")} onClick={() => { const row = savedSessions.find((session) => session.id === item.id); if (row) void exportConversation({ name: row.name, model: row.model, createdAt: row.createdAt, updatedAt: row.updatedAt, messages: row.messages }); }}>⤓</button><button className="icon-action" title={t("Save as session file")} aria-label={t("Save as session file")} onClick={() => void exportSessionFile(item.id)}>⇪</button><button className="icon-action" title={item.pinned ? t("Unpin") : t("Pin")} aria-label={item.pinned ? t("Unpin conversation") : t("Pin conversation")} onClick={() => togglePinSession(item.id)}>{item.pinned ? "★" : "☆"}</button><button className="icon-action row-delete" title={t("Delete conversation")} aria-label={t("Delete conversation")} onClick={(event) => { event.stopPropagation(); deleteSession(item.id); }}><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4h10M6.5 4V2.8h3V4M5 4l.6 9.2h4.8L11 4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button></span>
+          <span className="conversation-actions"><button className="icon-action" title={t("Export as Markdown")} aria-label={t("Export as Markdown")} onClick={() => { const row = savedSessions.find((session) => session.id === item.id); if (row) void exportConversation({ name: row.name, model: row.model, createdAt: row.createdAt, updatedAt: row.updatedAt, messages: row.messages }); }}>⤓</button><button className="icon-action" title={t("Export as HTML")} aria-label={t("Export as HTML")} onClick={() => { const row = savedSessions.find((session) => session.id === item.id); if (row) void exportConversationHtml({ name: row.name, model: row.model, createdAt: row.createdAt, updatedAt: row.updatedAt, messages: row.messages }); }}>◈</button><button className="icon-action" title={t("Save as session file")} aria-label={t("Save as session file")} onClick={() => void exportSessionFile(item.id)}>⇪</button><button className="icon-action" title={item.pinned ? t("Unpin") : t("Pin")} aria-label={item.pinned ? t("Unpin conversation") : t("Pin conversation")} onClick={() => togglePinSession(item.id)}>{item.pinned ? "★" : "☆"}</button><button className="icon-action row-delete" title={t("Delete conversation")} aria-label={t("Delete conversation")} onClick={(event) => { event.stopPropagation(); deleteSession(item.id); }}><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4h10M6.5 4V2.8h3V4M5 4l.6 9.2h4.8L11 4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button></span>
         </div>;
       })}</div>}
       {historyMenu && (() => {
@@ -4483,6 +5229,8 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
                   <div className="conversation-menu history-menu" role="menu" style={{ left: Math.min(historyMenu.x, window.innerWidth - 220), top: Math.min(historyMenu.y, window.innerHeight - 150) }} onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); setHistoryMenu(null); } }}>
             <button type="button" role="menuitem" onClick={() => { openSession(historyMenu.id); setHistoryMenu(null); }}>{t("Open")}</button>
             <button type="button" role="menuitem" onClick={() => { void exportConversation(target); setHistoryMenu(null); }}>{t("Export as Markdown")}</button>
+            <button type="button" role="menuitem" onClick={() => { void copyConversation({ name: target.name, model: target.model, createdAt: target.createdAt, updatedAt: target.updatedAt, messages: target.messages }); setHistoryMenu(null); }}>{t("Copy conversation as Markdown")}</button>
+            <button type="button" role="menuitem" onClick={() => { void exportConversationHtml(target); setHistoryMenu(null); }}>{t("Export as HTML")}</button>
             <hr />
             <button type="button" role="menuitem" className="danger" onClick={() => { deleteSession(historyMenu.id); setHistoryMenu(null); }}>{t("Delete conversation")}</button>
           </div>
@@ -4492,7 +5240,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
   }
 
   function renderGateway() {
-    const online = health?.clients_online ?? hostClients.filter((client) => client.online !== false).length;
+    const online = hostClients.length ? hostClients.filter((client) => client.online !== false).length : (health?.clients_online ?? 0);
     const passwordScore = passwordStrength(hostPassword).score;
     const steps = [
       { key: "name", label: t("Name this computer"), done: !!hostName.trim() },
@@ -4500,22 +5248,22 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
       { key: "share", label: t("Start sharing"), done: tunnelState === "up" },
     ];
     return <section className="view-page">
-      <div className="page-head"><div><label>{t("SHARING & CONNECTIONS")}</label><h2>{t("Sharing")}</h2><p>{t("Share this computer's model service with friends. Connecting to a friend or adding a cloud provider lives on the Models page.")}</p></div><button className="btn ghost" onClick={() => { void loadNetwork(); void loadCloud(); void loadHealth(); void loadHostClients(); }}>{t("Refresh")}</button></div>
-      <div className="sharing-summary card"><span className={"status-pill " + (tunnelState === "up" ? "success" : "neutral")}><span className="status-dot" />{t(tunnelState === "up" ? "Sharing" : "Not sharing")}</span><span>{t("Clients online")}: <strong>{online}</strong></span><span className="public-link">{tunnelUrl || t("No public link yet")}</span>{tunnelUrl && <button className="btn tonal" onClick={() => void navigator.clipboard?.writeText(tunnelUrl)}>{t("Copy link")}</button>}{tunnelUrl && <button className="btn" onClick={() => setQrOpen(true)}>{t("Show QR code")}</button>}</div>
-      <div className="section-head"><div><h3>{t("Share this computer")}</h3><p className="subtitle">{t("People connect with the address and password below; their chats run on your hardware.")}</p></div></div>
+      <div className="page-head"><div><label>{t("SHARING & CONNECTIONS")}</label><h2>{t("Sharing")}</h2></div><button className="btn ghost" onClick={() => { void loadNetwork(); void loadCloud(); void loadHealth(); void loadHostClients(); }}>{t("Refresh")}</button></div>
+      {netError && <div className="card gateway-alert" role="alert"><span>{netError}</span><button type="button" className="btn" onClick={() => setNetError("")}>{t("Dismiss")}</button></div>}
+      {!remoteActive() && (health?.gateway_ready === false || health?.gateway_state === "failed") && <div className="card gateway-alert"><span><strong>{t("Gateway status")}:</strong> {health?.gateway_error || health?.gateway_last_error || t("Gateway failed to start")}</span><button type="button" className="btn" onClick={() => void window.hymnix.restartGateway().then(() => loadHealth(true)).catch(() => loadHealth(true))}>{t("Restart gateway")}</button></div>}
+<div className="sharing-summary card"><span className={"status-pill " + (tunnelState === "up" ? "success" : "neutral")}><span className="status-dot" />{t(tunnelState === "up" ? "Sharing" : "Not sharing")}</span><span>{t("Clients online")}: <strong>{online}</strong></span><span className="public-link">{tunnelUrl || t("No public link yet")}</span><span className="status-pill neutral">{t("Gateway version")}: {health?.gateway && health.gateway !== "direct" ? health.gateway : __APP_VERSION__}</span>{tunnelUrl && <button className="btn tonal" onClick={() => void copyText(tunnelUrl)}>{t("Copy link")}</button>}{tunnelUrl && <button className="btn" onClick={() => setQrOpen(true)}>{t("Show QR code")}</button>}</div>
+      <div className="section-head"><div><h3>{t("Share this computer")}</h3></div></div>
 
         <div className="card">
           <h3 className="card-title">{t("Host a server")}</h3>
           <ol className="share-steps">{steps.map((step, index) => <li key={step.key} className={step.done ? "done" : ""}><span className="share-step-number">{step.done ? "✓" : index + 1}</span>{step.label}</li>)}</ol>
           <div className="setting-row"><label>{t("Share name")}</label><div className="controls"><input value={hostName} onChange={(event) => setHostName(event.target.value)} placeholder="Hymnix Orbit" /><button className="btn" onClick={() => void saveIdentity()}>{t("Save")}</button></div></div>
-          <div className="setting-row"><label>{t("Share password")}<span className="hint">{t("required before the tunnel can start")}</span></label><div className="controls"><input type="password" value={hostPassword} onChange={(event) => setHostPassword(event.target.value)} placeholder={t("Set a password")} /><button className="btn" onClick={() => { const next = Array.from(crypto.getRandomValues(new Uint8Array(10))).map((value) => "abcdefghjkmnpqrstuvwxyz23456789"[value % 32]).join(""); setHostPassword(next); void window.hymnix.network.saveIdentity({ host_password: next }); }}>{t("Generate")}</button><button className="btn" onClick={() => void navigator.clipboard?.writeText(hostPassword)} disabled={!hostPassword}>{t("Copy")}</button></div></div>
+          <div className="setting-row"><label>{t("Share password")}</label><div className="controls"><input type="password" value={hostPassword} onChange={(event) => setHostPassword(event.target.value)} placeholder={t("Set a password")} /><button className="btn" onClick={() => { const next = Array.from(crypto.getRandomValues(new Uint8Array(10))).map((value) => "abcdefghjkmnpqrstuvwxyz23456789"[value % 32]).join(""); setHostPassword(next); void window.hymnix.network.saveIdentity({ host_password: next }); }}>{t("Generate")}</button><button className="btn" onClick={() => void copyText(hostPassword)} disabled={!hostPassword}>{t("Copy")}</button></div></div>
           <PasswordMeter password={hostPassword} />
           {!!hostPassword.trim() && passwordScore < 2 && <p className="panel-note warning-text">{t("Use at least 10 characters so friends cannot guess the password.")}</p>}
           <div className="setting-row"><label>{t("Tunnel state")}</label><div className="controls"><span className="inline-status"><span className="dot" data-state={tunnelState === "up" ? "ready" : tunnelState === "starting" ? "connecting" : tunnelState === "failed" || tunnelState === "lost" ? "error" : "idle"} aria-hidden="true" /><strong>{t({ off: "Not started", starting: "Starting", up: "Ready", lost: "Disconnected", failed: "Failed" }[tunnelState] || "Not started")}</strong></span><button className="btn primary" onClick={() => { if (tunnelState === "up" || tunnelState === "starting") { if (online > 0) setStopShareConfirm(true); else void toggleTunnel("stop"); } else void toggleTunnel("start"); }} disabled={netBusy || (tunnelState !== "up" && tunnelState !== "starting" && !(hostName.trim() && hostPassword.trim().length >= 10 && passwordScore >= 2))} title={tunnelState === "up" || tunnelState === "starting" ? undefined : !hostName.trim() ? t("Give this computer a name first.") : !hostPassword.trim() ? t("Sharing without a password is blocked.") : passwordScore < 2 ? t("Use at least 10 characters so friends cannot guess the password.") : undefined}>{tunnelState === "up" || tunnelState === "starting" ? t("Stop sharing") : t("Start sharing")}</button><button className="btn" onClick={() => void toggleTunnel("restart")} disabled={netBusy || !(hostName.trim() && hostPassword.trim().length >= 10 && passwordScore >= 2)}>{t("Restart")}</button></div></div>
-          <div className="setting-row"><label>{t("Public address")}</label><div className="controls"><input className="mono" readOnly value={tunnelUrl || t("Not started")} /><button className="btn" onClick={() => void navigator.clipboard?.writeText(tunnelUrl)} disabled={!tunnelUrl}>{t("Copy")}</button><button className="btn" onClick={() => setQrOpen(true)} disabled={!tunnelUrl}>{t("QR code")}</button></div></div>
-          {!hostPassword.trim() && <p className="panel-note warning-text">{t("Sharing without a password is blocked.")}</p>}
-          <p className="subtitle">{t("Friends connect with this address, name and password. Their chats run on your hardware.")}</p>
-        </div>
+          <div className="setting-row"><label>{t("Public address")}</label><div className="controls"><input className="mono" readOnly value={tunnelUrl || t("Not started")} /><button className="btn" onClick={() => void copyText(tunnelUrl)} disabled={!tunnelUrl}>{t("Copy")}</button><button className="btn" onClick={() => setQrOpen(true)} disabled={!tunnelUrl}>{t("QR code")}</button></div></div>
+                            </div>
         <div className="card">
           <h3 className="card-title">{t("Connected people")}</h3>
           {hostClients.length ? <div className="client-list">{hostClients.map((client: any, index: number) => <div className="client-row" key={client.ip || index}>
@@ -4537,8 +5285,8 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
   function renderChangelog() {
     return <section className="view-page">
       <div className="page-head">
-        <div><label>{t("RELEASE NOTES")}</label><h2>{t("Changelog")}</h2><p>{t("What changed in each version, and what it means for you.")}</p></div>
-        <div className="page-actions"><span className="hint">{tf("{count} releases", { count: String(changelog.length) })}</span></div>
+        <div><label>{t("RELEASE NOTES")}</label><h2>{t("Changelog")}</h2></div>
+        <div className="page-actions" />
       </div>
       {changelog.length === 0
         ? <div className="empty-state"><strong>{t("Nothing to show yet")}</strong><span>{t("The release notes ship with the app.")}</span></div>
@@ -4564,21 +5312,21 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     const enabledCount = plugins.filter((item) => item.enabled).length;
     const loadedCount = plugins.filter((item) => item.loaded).length;
     return <section className="view-page plugin-page">
-      <div className="page-head"><div><label>{t("EXTENSIONS")}</label><h2>{t("Plugin center")}</h2><p>{t("Manage local plugins, requested permissions and runtime status.")}</p></div>
+      <div className="page-head"><div><label>{t("EXTENSIONS")}</label><h2>{t("Plugin center")}</h2></div>
         <div className="header-actions"><button type="button" className="btn ghost" onClick={() => void loadPlugins()} disabled={pluginsBusy || !!pluginActionBusy}>{t(pluginsBusy ? "Loading plugins..." : "Refresh plugins")}</button><button type="button" className="btn primary" onClick={() => void installPlugin()} disabled={pluginsBusy || !!pluginActionBusy}>{t("Install local plugin")}</button></div>
       </div>
-      <div className="plugin-summary card"><span>{tf("Installed {count} · Enabled {enabled} · Loaded {loaded}", { count: String(plugins.length), enabled: String(enabledCount), loaded: String(loadedCount) })}</span><small>{t("Permissions are granted individually; revoking one stops the plugin.")}</small></div>
+      <div className="plugin-summary card"><span>{tf("Installed {count} · Enabled {enabled} · Loaded {loaded}", { count: String(plugins.length), enabled: String(enabledCount), loaded: String(loadedCount) })}</span></div>
       {pluginsError && <div className="error" role="alert">{pluginsError}</div>}
       {pluginsBusy && plugins.length === 0 && !pluginsError && <div className="card empty-state" role="status"><strong>{t("Loading plugins...")}</strong></div>}
-      {!pluginsBusy && !pluginsError && plugins.length === 0 && <div className="card empty-state"><strong>{t("No plugins installed")}</strong><span>{t("Install local plugin")}</span></div>}
+      {!pluginsBusy && !pluginsError && plugins.length === 0 && <div className="card empty-state"><strong>{t("No plugins installed")}</strong></div>}
       <div className="plugin-grid">{plugins.map((item) => {
         const permissions = Array.isArray(item.permissions) ? item.permissions : [];
         const granted = Array.isArray(item.granted) ? item.granted : [];
         const allGranted = permissions.every((permission) => granted.includes(permission));
         const busy = pluginActionBusy !== "";
         return <article className="card plugin-card" key={item.id}>
-          <header className="plugin-card-head"><div><h3>{item.name}</h3><p className="plugin-meta">{item.id} · {t("Version")} {item.version || "—"} · {t("Author")} {item.author || "—"}</p></div><span className={item.loaded ? "status-pill success" : item.enabled ? "status-pill neutral" : "status-pill neutral"}>{t(item.loaded ? "Loaded" : item.enabled ? "Enabled" : "Disabled")}</span></header>
-          <p className="plugin-description">{item.description || t("No description")}</p>
+          <header className="plugin-card-head"><div><h3>{t(item.name)}</h3><p className="plugin-meta">{item.id} · {t("Version")} {item.version || "—"} · {t("Author")} {item.author || "—"}</p></div><span className={item.loaded ? "status-pill success" : item.enabled ? "status-pill neutral" : "status-pill neutral"}>{t(item.loaded ? "Loaded" : item.enabled ? "Enabled" : "Disabled")}</span></header>
+          <p className="plugin-description">{t(item.description || "No description")}</p>
           <div className="plugin-meta-row"><span>{t("Capabilities")}: {item.capabilities.length ? item.capabilities.map((value) => t(value)).join(" · ") : "—"}</span><span>{item.source ? t(item.source === "trusted" ? "Trusted source" : "Unverified local source") : ""}</span></div>
           {item.error && <div className="plugin-error" role="alert">{t("Plugin manifest rejected")}: {t(item.error)}</div>}
           <div className="plugin-permissions"><strong>{t("Requested permissions")}</strong>{permissions.length ? permissions.map((permission) => {
@@ -4596,33 +5344,33 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     const clients = Array.isArray(statusData?.clients) ? statusData.clients : [];
     const recent = Array.isArray(statusData?.recent) ? statusData.recent : [];
     return <section className="view-page">
-      <div className="page-head"><div><label>{t("GATEWAY MONITOR")}</label><h2>{t("Monitor")}</h2><p>{t("Review gateway health, usage and active operations.")}</p></div><div className="header-actions"><label className="inline-toggle"><input type="checkbox" checked={monitorAutoRefresh} onChange={(event) => setMonitorAutoRefresh(event.target.checked)} />{t("Auto refresh · 5s")}</label><button className="btn ghost" onClick={() => { void loadHealth(); if (adminKey.trim()) void loadStatus(); void pollTunnel(); }}>{t("Refresh")}</button></div></div>
+      <div className="page-head"><div><label>{t("GATEWAY MONITOR")}</label><h2>{t("Monitor")}</h2></div><div className="header-actions"><label className="inline-toggle"><input type="checkbox" checked={monitorAutoRefresh} onChange={(event) => setMonitorAutoRefresh(event.target.checked)} />{t("Auto refresh · 5s")}</label><button className="btn ghost" onClick={() => { void loadHealth(); if (adminKey.trim()) void loadStatus(); void pollTunnel(); }}>{t("Refresh")}</button></div></div>
       <div className="metric-grid">
-        <div className="metric-card"><span>{t("Status")}</span><strong><i className={"status-dot " + (state === "ready" ? "success" : "warning")} />{statusLabel}</strong><small>{health?.gateway || t("Gateway")}</small></div>
-        <div className="metric-card"><span>{t("Models")}</span><strong>{health?.models ?? models.length}</strong><small>{health?.ollama ? t("Model service online") : t("Model service offline")}</small></div>
-        <div className="metric-card"><span>{t("Clients online")}</span><strong>{health?.clients_online ?? statusData?.online ?? 0}</strong><small>{t("Connected devices")}</small></div>
-        <div className="metric-card"><span>{t("Uptime")}</span><strong>{formatDuration(health?.uptime_s)}</strong><small>{t("Since gateway start")}</small></div>
+        <div className="metric-card"><span>{t("Status")}</span><strong><i className={"status-dot " + (state === "ready" ? "success" : "warning")} />{statusLabel}</strong></div>
+        <div className="metric-card"><span>{t("Models")}</span><strong>{health?.models ?? models.length}</strong></div>
+        <div className="metric-card"><span>{t("Clients online")}</span><strong>{hostClients.length ? hostClients.filter((client) => client.online !== false).length : (health?.clients_online ?? statusData?.online ?? 0)}</strong></div>
+        <div className="metric-card"><span>{t("Uptime")}</span><strong>{formatDuration(health?.uptime_s)}</strong></div>
       </div>
       <div className="card monitor-details"><h3 className="card-title">{t("Service details")}</h3>
         <div className="detail-grid"><span>{t("Version")}</span><strong className="mono">{statusData?.gateway?.version || "—"}</strong><span>{t("Connection")}</span><strong>{health?.gateway || "—"}</strong><span>{t("Gateway address")}</span><strong className="mono">{gatewayBase.replace("http://", "")}</strong><span>{t("Model service")}</span><strong>{health?.ollama ? t("Online") : t("Offline")}</strong><span>{t("Tunnel")}</span><strong>{t({ off: "Not started", starting: "Starting", up: "Ready", lost: "Disconnected", failed: "Failed" }[tunnelState] || "Not started")}</strong><span>{t("Public address")}</span><strong className="mono">{tunnelUrl || "—"}</strong></div>
       </div>
-      <div className="card"><div className="setting-row admin-key-row"><label>{t("Admin key")}<span className="hint">{t("Needed only to view gateway details.")}</span></label><div className="controls"><input type="password" value={adminKey} onChange={(event) => setAdminKey(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void loadStatus(); }} placeholder={t("Admin key")} /><button className="btn primary" onClick={() => void loadStatus()}>{t("Load details")}</button><button className="btn" onClick={() => void rememberAdminKey(true)} disabled={!adminKey.trim()}>{t("Remember on this device")}</button><button className="btn ghost" onClick={() => void rememberAdminKey(false)}>{t("Forget")}</button></div></div>{statusError && <p className="error">{statusError}</p>}</div>
-      <div className="card"><h3 className="card-title">{t("Connected clients")}</h3>{clients.length ? <div className="client-list">{clients.map((client: any, index: number) => <div className="client-row" key={index}><span className="avatar">{index + 1}</span><span><strong>{t("Client")} {index + 1}</strong><small>{t("Last active")} · {formatDuration(client.last_seen ? Math.max(0, Math.floor((Date.now() - new Date(client.last_seen).getTime()) / 1000)) : undefined)}</small></span><span className="status-pill neutral">{client.online === false ? t("Offline") : t("Online")}</span></div>)}</div> : <div className="empty-inline">{adminKey ? t("No client details available.") : t("Load gateway details with an admin key to view clients.")}</div>}</div>
-      <div className="card"><h3 className="card-title">{t("Recent activity")}</h3>{recent.length ? <div className="activity-list">{recent.slice(0, 8).map((entry: any, index: number) => <div className="activity-row" key={index}><span className="activity-dot" /><span><strong>{entry.model || entry.path || t("Gateway request")}</strong><small>{entry.t || entry.ts || ""} · {entry.status || ""}</small></span><span>{entry.elapsed_ms ? `${entry.elapsed_ms} ms` : ""}</span></div>)}</div> : <div className="empty-inline">{t("Recent activity will appear when gateway details are loaded.")}</div>}</div>
+      <div className="card"><div className="setting-row admin-key-row"><label>{t("Admin key")}</label><div className="controls"><input type="password" value={adminKey} onChange={(event) => setAdminKey(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void loadStatus(); }} placeholder={t("Admin key")} /><button className="btn primary" onClick={() => void loadStatus()}>{t("Load details")}</button><button className="btn" onClick={() => void rememberAdminKey(true)} disabled={!adminKey.trim()}>{t("Remember on this device")}</button><button className="btn ghost" onClick={() => void rememberAdminKey(false)}>{t("Forget")}</button></div></div>{statusError && <p className="error">{statusError}</p>}</div>
+      <div className="card"><h3 className="card-title">{t("Connected clients")}</h3>{clients.length ? <div className="client-list">{clients.map((client: any, index: number) => <div className="client-row" key={index}><span className="avatar">{index + 1}</span><span><strong>{t("Client")} {index + 1}</strong><small>{t("Last active")} · {formatDuration(client.last_seen ? Math.max(0, Math.floor((Date.now() - new Date(client.last_seen).getTime()) / 1000)) : undefined)}</small></span><span className="status-pill neutral">{client.online === false ? t("Offline") : t("Online")}</span></div>)}</div> : null}</div>
+      <div className="card"><h3 className="card-title">{t("Recent activity")}</h3>{recent.length ? <div className="activity-list">{recent.slice(0, 8).map((entry: any, index: number) => <div className="activity-row" key={index}><span className="activity-dot" /><span><strong>{entry.model || entry.path || t("Gateway request")}</strong><small>{entry.t || entry.ts || ""} · {entry.status || ""}</small></span><span>{entry.elapsed_ms ? `${entry.elapsed_ms} ms` : ""}</span></div>)}</div> : null}</div>
     </section>;
   }
 
   function renderSupport() {
     return <section className="view-page">
-      <div className="page-head"><div><label>{t("SUPPORT")}</label><h2>{t("Sponsor")}</h2><p>{t("Sponsor the project or send feedback.")}</p></div></div>
+      <div className="page-head"><div><label>{t("SUPPORT")}</label><h2>{t("Sponsor")}</h2></div></div>
       <div className="card">
-        <div className="setting-row"><label>{t("Sponsor")}<span className="hint">爱发电</span></label><div className="controls"><button className="btn primary" onClick={() => void window.hymnix.system.openExternal("https://ifdian.net/a/hymnixstudio")}>{t("Open sponsor page")}</button></div></div>
-        <div className="setting-row"><label>{t("Source code")}<span className="hint">GitHub</span></label><div className="controls"><button className="btn" onClick={() => void window.hymnix.system.openExternal("https://github.com/CarrisFlynn/hymnix-ai-server")}>github.com/CarrisFlynn/hymnix-ai-server</button></div></div>
-        <div className="setting-row"><label>{t("License")}</label><div className="controls"><span className="hint">{t("Open source. See LICENSE in the repository.")}</span></div></div>
-        <div className="setting-row"><label>{t("Aurora project email")}<span className="hint">Aurora</span></label><div className="controls"><button className="btn" onClick={() => void navigator.clipboard?.writeText("aurora.hymn@outlook.com")}>aurora.hymn@outlook.com</button><span className="hint">{t("Click to copy")}</span></div></div>
-        <div className="setting-row"><label>{t("Hymnix Studio email")}</label><div className="controls"><button className="btn" onClick={() => void navigator.clipboard?.writeText("hymnixstudio@outlook.com")}>hymnixstudio@outlook.com</button><span className="hint">{t("Click to copy")}</span></div></div>
-        <div className="setting-row"><label>{t("Carris personal email")}</label><div className="controls"><button className="btn" onClick={() => void navigator.clipboard?.writeText("shayhyhmnix@gmail.com")}>shayhyhmnix@gmail.com</button><span className="hint">{t("Click to copy")}</span></div></div>
-        <div className="setting-row"><label>{t("Carris on X")}<span className="hint">@ShayHymnix</span></label><div className="controls"><button className="btn" onClick={() => void window.hymnix.system.openExternal("https://x.com/ShayHymnix")}>x.com/ShayHymnix</button></div></div>
+        <div className="setting-row"><label>{t("Sponsor")}</label><div className="controls"><button className="btn primary" onClick={() => void window.hymnix.system.openExternal("https://ifdian.net/a/hymnixstudio")}>{t("Open sponsor page")}</button></div></div>
+        <div className="setting-row"><label>{t("Source code")}</label><div className="controls"><button className="btn" onClick={() => void window.hymnix.system.openExternal("https://github.com/CarrisFlynn/hymnix-ai-server")}>github.com/CarrisFlynn/hymnix-ai-server</button></div></div>
+        <div className="setting-row"><label>{t("License")}</label><div className="controls"><span>{t("Open source. See LICENSE in the repository.")}</span></div></div>
+        <div className="setting-row"><label>{t("Aurora project email")}</label><div className="controls"><button className="btn" onClick={() => void copyText("aurora.hymn@outlook.com")}>aurora.hymn@outlook.com</button></div></div>
+        <div className="setting-row"><label>{t("Hymnix Studio email")}</label><div className="controls"><button className="btn" onClick={() => void copyText("hymnixstudio@outlook.com")}>hymnixstudio@outlook.com</button></div></div>
+        <div className="setting-row"><label>{t("Carris personal email")}</label><div className="controls"><button className="btn" onClick={() => void copyText("shayhyhmnix@gmail.com")}>shayhyhmnix@gmail.com</button></div></div>
+        <div className="setting-row"><label>{t("Carris on X")}</label><div className="controls"><button className="btn" onClick={() => void window.hymnix.system.openExternal("https://x.com/ShayHymnix")}>x.com/ShayHymnix</button></div></div>
       </div>
     </section>;
   }
@@ -4636,6 +5384,205 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     try { const saved = await window.hymnix.settings.set({ [key]: value }); setUiSettings({ ...DEFAULT_UI_SETTINGS, ...saved }); }
     catch (reason) { setStartupNote(reason instanceof Error ? reason.message : String(reason)); }
   }
+  function enabledSearchEngines(): string[] {
+    const current = Array.isArray(uiSettings.searchEngines) ? uiSettings.searchEngines : DEFAULT_SEARCH_ENGINES;
+    return SEARCH_ENGINE_ORDER.filter((id) => current.includes(id));
+  }
+  async function toggleSearchEngine(id: string): Promise<void> {
+    const current = enabledSearchEngines();
+    const next = current.includes(id) ? current.filter((item) => item !== id) : [...current, id];
+    if (!next.length) { setToast({ message: t("Keep at least one search engine enabled") }); window.setTimeout(() => setToast(null), 2600); return; }
+    setSearchTests({});
+    await setSetting("searchEngines", next);
+  }
+  async function moveSearchEngine(id: string, direction: -1 | 1): Promise<void> {
+    const current = enabledSearchEngines();
+    const index = current.indexOf(id); const target = index + direction;
+    if (index < 0 || target < 0 || target >= current.length) return;
+    const next = current.slice(); [next[index], next[target]] = [next[target], next[index]];
+    await setSetting("searchEngines", next);
+  }
+  async function testEnabledSearchEngines(): Promise<void> {
+    const engines = enabledSearchEngines();
+    if (!engines.length || searchTesting) return;
+    setSearchTesting(true); setSearchTests({});
+    try {
+      const report = await window.hymnix.web.test({ engines, query: "OpenAI" }).catch(() => null);
+      const results = report?.results || [];
+      const map: Record<string, { ok: boolean; ms: number; hits: number; error?: string }> = {};
+      for (const row of results) map[row.engine] = { ok: row.ok, ms: row.ms, hits: row.hits, ...(row.error ? { error: row.error } : {}) };
+      setSearchTests(map);
+      if (!results.length) setToast({ message: t("Search test failed") });
+    } catch { setToast({ message: t("Search test failed") }); }
+    finally { setSearchTesting(false); }
+  }
+async function exportConversationOffice(kind: "docx" | "pptx" | "xlsx", rawPath: string): Promise<void> {
+  if (!messages.length) { setToast({ message: t("Nothing to export yet.") }); window.setTimeout(() => setToast(null), 3200); return; }
+  const roleLabel = (role: string): string => role === "user" ? t("You") : t("Assistant");
+  const clean = (text: string): string => text.replace(/\r\n/g, "\n").trim();
+  const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
+  const overwrite = /(?:^|\s)--(?:overwrite|force)\b/i.test(rawPath);
+  const typed = rawPath.replace(/(?:^|\s)--(?:overwrite|force)\b/gi, " ").trim().replace(/^["']|["']$/g, "");
+  let target = typed || ("orbit-export-" + kind + "-" + stamp + "." + kind);
+  const absolute = /^[A-Za-z]:[\\/]/.test(target) || /^[\\/]/.test(target);
+  if (!absolute) {
+    const root = await window.hymnix.workspace.current().catch(() => null);
+    const base = String(root?.effective || root?.path || "").replace(/[\\/]+$/, "");
+    if (base) target = base + "/" + target;
+  }
+  const title = sessionName || t("Conversation");
+  try {
+    const result = kind === "docx"
+      ? await window.hymnix.office.createDocx({ path: target, title, overwrite, paragraphs: messages.slice(0, 1000).map((message) => roleLabel(message.role) + ":\n" + clean(message.content).slice(0, 1800)) })
+      : kind === "pptx"
+        ? await window.hymnix.office.createPptx({ path: target, title, overwrite, slides: [{ title, bullets: [] }, ...messages.slice(0, 59).map((message) => { const lines = clean(message.content).split("\n").map((line) => line.trim()).filter(Boolean).slice(0, 20).map((line) => line.slice(0, 500)); return { title: (roleLabel(message.role) + " · " + (lines[0] || t("Message"))).slice(0, 80), bullets: lines.length ? lines : [t("Message")] }; })] })
+        : await window.hymnix.office.createXlsx({ path: target, title, overwrite, sheets: [{ name: "Messages", rows: [[t("Role"), t("Message")], ...messages.slice(0, 199).map((message) => [roleLabel(message.role), clean(message.content).slice(0, 500)])] }] });
+    if (!result.ok) { setToast({ message: result.message || t("Request failed") }); window.setTimeout(() => setToast(null), 4200); return; }
+    setToast({ message: tf("Exported to {path}", { path: result.path }) }); window.setTimeout(() => setToast(null), 4200);
+    void openOfficePreview(result.path);
+  } catch (reason) {
+    setToast({ message: reason instanceof Error ? reason.message : String(reason) }); window.setTimeout(() => setToast(null), 4200);
+  }
+}
+function closeOfficePreview(): void { setOfficePreviewOpen(false); setOfficePreviewBusy(false); setOfficePreviewData(null); setOfficePreviewError(""); setOfficePreviewPath(""); }
+async function openOfficePreview(rawPath: string): Promise<void> {
+  const path = rawPath.trim().replace(/^["']|["']$/g, "");
+  if (!path) { setToast({ message: t("Usage: /office <path>") }); window.setTimeout(() => setToast(null), 3200); return; }
+  setOfficePreviewOpen(true); setOfficePreviewBusy(true); setOfficePreviewPath(path); setOfficePreviewData(null); setOfficePreviewError("");
+  try {
+    const result = await window.hymnix.office.preview(path);
+    setOfficePreviewData(result);
+    if (!result.ok) setOfficePreviewError(result.message || t("Preview failed"));
+  } catch (reason) { setOfficePreviewError(reason instanceof Error ? reason.message : String(reason)); }
+  finally { setOfficePreviewBusy(false); }
+}
+async function handleImageReferenceFiles(files: File[]): Promise<void> {
+  if (!files.length) return;
+  const next = [...imageGenReferences];
+  for (const file of files) {
+    if (next.length >= 4) { setImageGenNotice(t("At most 4 reference images.")); break; }
+    if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) { setImageGenNotice(t("Reference image must be PNG, JPEG or WebP.")); continue; }
+    if (file.size > 8 * 1024 * 1024) { setImageGenNotice(t("Reference image is larger than 8 MB.")); continue; }
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result || "")); reader.onerror = () => reject(new Error("read_failed")); reader.readAsDataURL(file); });
+      next.push({ name: file.name, dataUrl });
+      setImageGenNotice("");
+    } catch { setImageGenNotice(t("Reference image could not be read.")); }
+  }
+  setImageGenReferences(next);
+}
+async function generateImageNow(): Promise<void> {
+  const prompt = imageGenPrompt.trim();
+  if (!prompt || imageGenBusy) return;
+  setImageGenBusy(true); setImageGenNotice(""); setImageGenImages([]);
+  try {
+    const result = await window.hymnix.mediaGen.image({ prompt, size: imageGenSize.trim() || undefined, count: Math.min(4, Math.max(1, Math.round(Number(imageGenCount) || 1))), ...(imageGenReferences.length ? { referenceImages: imageGenReferences.map((item) => ({ name: item.name, dataUrl: item.dataUrl })) } : {}) });
+    if (result.ok) setImageGenImages((result.images || []).map((item) => ({ ...(item.url ? { url: item.url } : {}), ...(item.dataUrl ? { dataUrl: item.dataUrl } : {}), ...(item.path ? { path: item.path } : {}) })));
+    else setImageGenNotice(result.error?.message || t("Generation failed"));
+  } catch (reason) { setImageGenNotice(reason instanceof Error ? reason.message : String(reason)); }
+  finally { setImageGenBusy(false); }
+}
+async function handleVideoFrameFile(kind: "first" | "last", file: File): Promise<void> {
+  if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) { setVideoGenNotice(t("Frame image must be PNG, JPEG or WebP.")); return; }
+  if (file.size > 8 * 1024 * 1024) { setVideoGenNotice(t("Frame image is larger than 8 MB.")); return; }
+  try {
+    const dataUrl = await new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result || "")); reader.onerror = () => reject(new Error("read_failed")); reader.readAsDataURL(file); });
+    if (kind === "first") setVideoGenFirstFrame({ name: file.name, dataUrl }); else setVideoGenLastFrame({ name: file.name, dataUrl });
+    setVideoGenNotice("");
+  } catch { setVideoGenNotice(t("Frame image could not be read.")); }
+}
+async function generateVideoNow(): Promise<void> {
+  const prompt = videoGenPrompt.trim();
+  if (!prompt || videoGenBusy) return;
+  setVideoGenBusy(true); setVideoGenNotice(""); setVideoGenUrl("");
+  try {
+    const result = await window.hymnix.mediaGen.video({ prompt, durationSeconds: Math.min(30, Math.max(1, Math.round(Number(videoGenDuration) || 5))), aspectRatio: videoGenAspect.trim() || undefined, ...(videoGenFirstFrame ? { firstFrame: { name: videoGenFirstFrame.name, dataUrl: videoGenFirstFrame.dataUrl } } : {}), ...(videoGenLastFrame ? { lastFrame: { name: videoGenLastFrame.name, dataUrl: videoGenLastFrame.dataUrl } } : {}) });
+    if (result.ok) setVideoGenUrl(result.videoUrl || "");
+    else setVideoGenNotice(result.error?.message || t("Generation failed"));
+  } catch (reason) { setVideoGenNotice(reason instanceof Error ? reason.message : String(reason)); }
+  finally { setVideoGenBusy(false); }
+}
+async function refreshSub2api(): Promise<void> {
+  try { const state = await window.hymnix.sub2api.state(); setSub2apiState(state); setSub2apiBase(state.baseUrl || "https://sub.svpai.net"); }
+  catch (reason) { setSub2apiNotice(reason instanceof Error ? reason.message : String(reason)); }
+}
+async function saveSub2apiBase(url: string): Promise<void> {
+  setSub2apiBusy(true);
+  try {
+    const state = await window.hymnix.sub2api.setBaseUrl(url.trim());
+    setSub2apiState(state); setSub2apiBase(state.baseUrl || "https://sub.svpai.net");
+    setSub2apiModels([]); setSub2apiBalance(""); setSub2apiNotice("");
+  } catch (reason) { setSub2apiNotice(reason instanceof Error ? reason.message : String(reason)); }
+  finally { setSub2apiBusy(false); }
+}
+async function loginSub2api(): Promise<void> {
+  if (!sub2apiEmail.trim() || !sub2apiPassword) { setSub2apiNotice(t("Enter your email and password first.")); return; }
+  setSub2apiBusy(true); setSub2apiNotice("");
+  try {
+    const result = await window.hymnix.sub2api.login(sub2apiEmail.trim(), sub2apiPassword);
+    setSub2apiState(result.state);
+    if (result.models.length) setSub2apiModels(result.models);
+    if (!result.ok) setSub2apiNotice(result.error?.message || t("Sign in failed"));
+    else { setSub2apiPassword(""); setSub2apiNotice(tf("Signed in as {email}", { email: result.state.email || sub2apiEmail.trim() })); }
+  } catch (reason) { setSub2apiNotice(reason instanceof Error ? reason.message : String(reason)); }
+  finally { setSub2apiBusy(false); }
+}
+async function syncSub2apiModels(): Promise<void> {
+  setSub2apiBusy(true); setSub2apiNotice("");
+  try {
+    const result = await window.hymnix.sub2api.syncModels();
+    if (result.ok) { setSub2apiModels(result.data.models); setSub2apiNotice(tf("Models synced: {count}", { count: String(result.data.count) })); }
+    else setSub2apiNotice(result.error?.message || t("Request failed"));
+    setSub2apiState(await window.hymnix.sub2api.state());
+  } catch (reason) { setSub2apiNotice(reason instanceof Error ? reason.message : String(reason)); }
+  finally { setSub2apiBusy(false); }
+}
+async function rotateSub2apiKey(): Promise<void> {
+  setSub2apiBusy(true); setSub2apiNotice("");
+  try {
+    const result = await window.hymnix.sub2api.ensureKey(true);
+    setSub2apiState(result.state);
+    if (result.ok) setSub2apiNotice(tf("Key rotated: {key}", { key: result.state.keyMasked || "—" }));
+    else setSub2apiNotice(result.error?.message || t("Request failed"));
+  } catch (reason) { setSub2apiNotice(reason instanceof Error ? reason.message : String(reason)); }
+  finally { setSub2apiBusy(false); }
+}
+async function applySub2api(): Promise<void> {
+  setSub2apiBusy(true); setSub2apiNotice("");
+  try {
+    const result = await window.hymnix.sub2api.apply();
+    setSub2apiState(result.state);
+    if (!result.ok) setSub2apiNotice(result.error?.message || t("Request failed"));
+    else { await loadCloud(); await loadProviders(); setSub2apiNotice(tf("Sub2API applied: {model}", { model: result.model || "" })); }
+  } catch (reason) { setSub2apiNotice(reason instanceof Error ? reason.message : String(reason)); }
+  finally { setSub2apiBusy(false); }
+}
+async function logoutSub2api(): Promise<void> {
+  setSub2apiBusy(true);
+  try { const state = await window.hymnix.sub2api.logout(); setSub2apiState(state); setSub2apiModels([]); setSub2apiBalance(""); setSub2apiPassword(""); setSub2apiNotice(t("Signed out.")); }
+  catch (reason) { setSub2apiNotice(reason instanceof Error ? reason.message : String(reason)); }
+  finally { setSub2apiBusy(false); }
+}
+async function redeemSub2api(): Promise<void> {
+  const code = sub2apiCode.trim();
+  if (!code) return;
+  setSub2apiBusy(true); setSub2apiNotice("");
+  try {
+    const result = await window.hymnix.sub2api.redeem(code);
+    if (result.ok) { setSub2apiCode(""); setSub2apiBalance(typeof result.data.balance === "number" ? String(result.data.balance) : ""); setSub2apiNotice(t("Redeemed.")); }
+    else setSub2apiNotice(result.error?.message || t("Redeem failed"));
+  } catch (reason) { setSub2apiNotice(reason instanceof Error ? reason.message : String(reason)); }
+  finally { setSub2apiBusy(false); }
+}
+async function refreshSub2apiBalance(): Promise<void> {
+  setSub2apiBusy(true);
+  try {
+    const result = await window.hymnix.sub2api.balance();
+    if (result.ok) { setSub2apiBalance(String(result.data.balance)); setSub2apiNotice(tf("Balance: {balance}", { balance: "¥" + result.data.balance.toFixed(2) })); }
+    else setSub2apiNotice(result.error?.message || t("Request failed"));
+  } catch (reason) { setSub2apiNotice(reason instanceof Error ? reason.message : String(reason)); }
+  finally { setSub2apiBusy(false); }
+}
   async function resetSection(section: string): Promise<void> {
     if (section === "General") {
       changeLang("en"); setWorkspace("Default workspace");
@@ -4649,6 +5596,11 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
       try { setUiSettings({ ...DEFAULT_UI_SETTINGS, ...await window.hymnix.settings.set(patch) }); } catch { /* keep defaults in memory */ }
     } else if (section === "Models and storage") {
       await setSetting("cacheDir", ""); await setSetting("previewMode", "inapp");
+    } else if (section === "Search") {
+      await setSetting("searchEngines", DEFAULT_SEARCH_ENGINES.slice());
+      await setSetting("searchSearxUrl", "");
+      await setSetting("searchApiKeys", {});
+      setSearchTests({});
     } else if (section === "Sharing and security") {
       try { localStorage.removeItem("hymnix.hosts"); } catch { /* private mode */ }
       setSavedHosts([]); setHostPassword(""); setGuestPassword(""); setShareTest({ state: "idle", message: "" });
@@ -4735,11 +5687,13 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
   }
   function openProviderForm(id?: string): void {
     const existing = id ? providers.find((item) => item.id === id) : undefined;
+    const preset = existing ? undefined : (PROVIDER_CATALOG.find((item) => item.id === "deepseek") || PROVIDER_CATALOG[0]);
     setProviderForm({
-      id: existing?.id || "", label: existing?.label || "", kind: existing?.kind || "openai",
-      base_url: existing?.base_url || "", api_key: "", models: existing?.models ? [...existing.models] : [],
+      id: existing?.id || "", label: existing?.label || preset?.label || "", kind: existing?.kind || preset?.kind || "openai",
+      base_url: existing?.base_url || preset?.base || "", api_key: "", models: existing?.models ? [...existing.models] : preset ? [...preset.models] : [],
       max_effort: existing?.max_effort || false, agent_id: existing?.agent_id || "", max_tokens: existing?.max_tokens || 0,
-      tab: existing ? "custom" : "catalog", catalogId: existing ? "custom" : "deepseek", modelDraft: ""
+      tab: existing ? "custom" : "catalog", catalogId: existing ? "custom" : "deepseek", modelDraft: "",
+      probeBusy: "", probeMessage: "", probeKind: ""
     });
   }
   function applyCatalog(id: string): void {
@@ -4749,7 +5703,8 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
       label: preset ? preset.label : current.label,
       kind: preset ? preset.kind : current.kind,
       base_url: preset ? preset.base : current.base_url,
-      models: preset && preset.models.length ? [...preset.models] : current.models
+      models: preset && preset.models.length ? [...preset.models] : current.models,
+      probeBusy: "", probeMessage: "", probeKind: ""
     } : current);
   }
   async function submitProviderForm(): Promise<void> {
@@ -4919,9 +5874,13 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     try { applyUpdateState(await window.hymnix.updates.install()); }
     catch (reason) { setUpdateState({ status: "error", title: t("Could not check for updates"), detail: reason instanceof Error ? reason.message : String(reason), url: "" }); }
   }
-  async function guestConnect(): Promise<boolean> {
+async function guestConnect(): Promise<boolean> {
     setNetBusy(true); setNetError("");
-    try { const result: any = await window.hymnix.network.connect(serverBase.trim(), guestName.trim(), guestPassword); setApiKey(String(result?.token || "")); setMode("remote"); return true; }
+    try {
+      const result: any = await window.hymnix.network.connect(serverBase.trim(), guestName.trim(), guestPassword);
+      if (!isGatewayCompatible(result?.gateway, __APP_VERSION__)) { setNetError(tf("Remote gateway version {version} is not compatible with this Orbit {local}.", { version: String(result?.gateway || ""), local: __APP_VERSION__ })); return false; }
+      setApiKey(String(result?.token || "")); setMode("remote"); return true;
+    }
     catch (reason) { setNetError(reason instanceof Error ? reason.message : String(reason)); return false; }
     finally { setNetBusy(false); }
   }
@@ -4931,6 +5890,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     try {
       const result: any = await window.hymnix.network.connect(serverBase.trim(), guestName.trim(), guestPassword);
       if (result?.ok === false) throw new Error(result?.error || "connect failed");
+      if (!isGatewayCompatible(result?.gateway, __APP_VERSION__)) throw new Error(tf("Remote gateway version {version} is not compatible with this Orbit {local}.", { version: String(result?.gateway || ""), local: __APP_VERSION__ }));
       setShareTest({ state: "ok", message: tf("Connected to {name}", { name: String(result?.name || guestName || t("the host")) }) });
     } catch (reason) {
       const message = reason instanceof Error ? reason.message : String(reason);
@@ -4987,14 +5947,17 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
   function renderSettings() {
     const hooksSummary = hookInfo.error ? t("The hooks file cannot be read") : hookInfo.hooks.length ? tf("{count} hooks configured", { count: String(hookInfo.hooks.length) }) : t("No hooks configured");
     const memorySummary = memoryNotes.length ? tf("{count} notes kept about this workspace", { count: String(memoryNotes.length) }) : t("Nothing remembered yet");
-    const sections = ["General", "Appearance", "Startup and runtime", "Models and storage", "Sharing and security", "Shortcuts", "About"];
+    const sections = ["General", "Appearance", "Startup and runtime", "Models and storage", "Image and video", "Search", "Sub2API", "Advanced", "Sharing and security", "Shortcuts", "About"];
+    // Ranked once per render: the nav buttons and the auto-jump share the same fuzzy order.
+    const sectionEntries = sections.map((section) => ({ section, label: t(section), detail: section }));
+    const visibleSections = rankSearch(settingsFilter, sectionEntries).map(({ item }) => item.section);
     const sw = (key: keyof typeof DEFAULT_UI_SETTINGS, label: string, hint: string, disabled = false, restart = false) => <div className={disabled ? "setting-row disabled" : "setting-row"} aria-disabled={disabled}>
-      <label>{t(label)}{restart && <span className="chip warning">{t("Restart needed")}</span>}<span className="hint">{t(hint)}</span></label>
+      <label>{t(label)}{restart && <span className="chip warning">{t("Restart needed")}</span>}</label>
       <div className="controls"><button type="button" className={"switch" + (uiSettings[key] ? " on" : "")} aria-pressed={!!uiSettings[key]} aria-label={t(label)} disabled={disabled} onClick={() => void setSetting(key, !uiSettings[key])}><span /></button></div>
     </div>;
     // Only sections that actually hold settings offer a reset; About and Shortcuts have
     // nothing to restore, so they get a plain heading.
-    const resettable = new Set(["General", "Appearance", "Startup and runtime", "Models and storage", "Sharing and security"]);
+    const resettable = new Set(["General", "Appearance", "Startup and runtime", "Models and storage", "Search", "Sharing and security"]);
     const head = (title: string, section: string) => <div className="card-head"><h3 className="card-title">{t(title)}</h3>{resettable.has(section) ? <button type="button" className="btn ghost reset-button" onClick={() => void resetSection(section)}>{t("Reset to default")}</button> : null}</div>;
     // Clicking a card switches to that preset straight away. There is no separate
     // light/dark/auto switch and no hover preview: the card itself is the choice,
@@ -5011,41 +5974,108 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
       </button>;
     });
     return <section className="view-page">
-      <div className="page-head"><div><label>{t("APPLICATION")}</label><h2>{t("Settings")}</h2><p>{t("Workspace and connection preferences.")}</p></div></div>
-      <div className="settings-layout"><nav className="settings-nav" aria-label={t("Settings sections")}>{sections.map((section) => <button className={settingsSection === section ? "active" : ""} key={section} onClick={() => setSettingsSection(section)}>{t(section)}</button>)}</nav><div className="settings-content">
+      <div className="page-head"><div><label>{t("APPLICATION")}</label><h2>{t("Settings")}</h2></div></div>
+      <div className="settings-layout"><nav className="settings-nav" aria-label={t("Settings sections")}><div className="settings-search"><input ref={settingsSearchRef} value={settingsFilter} onChange={(event) => { const value = event.target.value; setSettingsFilter(value); const query = value.trim().toLowerCase(); if (!query) return; const first = rankSearch(value, sectionEntries)[0]?.item.section; if (first && !t(settingsSection).toLowerCase().includes(query)) setSettingsSection(first); }} onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); setSettingsFilter(""); } }} placeholder={t("Search settings")} aria-label={t("Search settings")} /></div>{visibleSections.map((section) => <button className={settingsSection === section ? "active" : ""} key={section} onClick={() => setSettingsSection(section)}>{t(section)}</button>)}{visibleSections.length === 0 && <p className="panel-note">{t("No matching settings")}</p>}</nav><div className="settings-content" ref={settingsContentRef}>
         {restartKeys.length > 0 && <div className="restart-bar" role="status"><span>{tf("{count} changes need a restart", { count: String(restartKeys.length) })}</span><button type="button" className="btn primary" onClick={() => void window.hymnix.window.control("restart")}>{t("Restart now")}</button><button type="button" className="btn ghost" onClick={() => setRestartKeys([])}>{t("Later")}</button></div>}
         {settingsSection === "General" && <div className="card">{head("General", "General")}
-          <div className="setting-row"><label>{t("Cost per 1M tokens")}<span className="hint">{t("Used only to estimate the cost of a conversation. Leave empty to hide costs.")}</span></label><div className="controls"><input type="number" min={0} step={0.01} value={pricePerMillion || ""} onChange={(event) => setPricePerMillion(Number(event.target.value) || 0)} placeholder={t("Not set")} aria-label={t("Cost per 1M tokens")} /></div></div>
-          <div className="setting-row"><label>{t("Language")}<span className="hint">English / 中文</span></label><div className="controls segmented"><button className={lang === "en" ? "active" : ""} onClick={() => changeLang("en")}>English</button><button className={lang === "zh" ? "active" : ""} onClick={() => changeLang("zh")}>中文</button></div></div>
-          <div className="setting-row"><label>{t("Hooks")}<span className="hint">{hooksSummary}</span></label><div className="controls">
+          <div className="setting-row"><label>{t("Language")}</label><div className="controls segmented"><button className={lang === "en" ? "active" : ""} onClick={() => changeLang("en")}>English</button><button className={lang === "zh" ? "active" : ""} onClick={() => changeLang("zh")}>中文</button></div></div>
+          <div className="setting-row"><label>{t("Workspace")}</label><div className="controls"><input value={workspace === "Default workspace" ? t("Default workspace") : workspace} onChange={(event) => setWorkspace(event.target.value)} aria-label={t("Workspace name")} /></div></div>
+        </div>}
+        {settingsSection === "Image and video" && <>
+          <div className="card">{head("Image generation", "Image generation")}
+            <div className="setting-row"><label>{t("Base URL")}</label><div className="controls"><input value={uiSettings.imageGenBaseUrl || ""} onChange={(event) => setUiSettings((current) => ({ ...current, imageGenBaseUrl: event.target.value }))} onBlur={(event) => void setSetting("imageGenBaseUrl", event.target.value.trim())} placeholder="https://api.openai.com/v1" aria-label={t("Base URL")} /></div></div>
+            <div className="setting-row"><label>{t("API key")}</label><div className="controls"><input type="password" value={uiSettings.imageGenApiKey || ""} onChange={(event) => setUiSettings((current) => ({ ...current, imageGenApiKey: event.target.value }))} onBlur={(event) => void setSetting("imageGenApiKey", event.target.value.trim())} aria-label={t("API key")} autoComplete="off" /></div></div>
+            <div className="setting-row"><label>{t("Model")}</label><div className="controls"><input value={uiSettings.imageGenModel || ""} onChange={(event) => setUiSettings((current) => ({ ...current, imageGenModel: event.target.value }))} onBlur={(event) => void setSetting("imageGenModel", event.target.value.trim())} placeholder="gpt-image-1" aria-label={t("Model")} /></div></div>
+            <div className="setting-row"><label>{t("Image protocol")}</label><div className="controls"><select value={uiSettings.imageGenProtocol || ""} onChange={(event) => { const value = event.target.value; setUiSettings((current) => ({ ...current, imageGenProtocol: value })); void setSetting("imageGenProtocol", value); }} aria-label={t("Image protocol")}><option value="">{t("Auto")}</option><option value="openai">{t("OpenAI compatible")}</option><option value="minimax">{t("MiniMax native")}</option><option value="dashscope-sync">{t("DashScope sync")}</option><option value="dashscope-async">{t("DashScope Qwen async")}</option></select></div></div>
+            <div className="setting-row"><label>{t("Size")}</label><div className="controls"><input value={imageGenSize} onChange={(event) => setImageGenSize(event.target.value)} placeholder="1024x1024" aria-label={t("Size")} /><input type="number" min={1} max={4} value={imageGenCount} onChange={(event) => setImageGenCount(Number(event.target.value) || 1)} aria-label={t("Count")} /></div></div>
+            <div className="setting-row"><label>{t("Reference image")}</label><div className="controls">
+              <input ref={imageGenRefInputRef} type="file" multiple accept="image/png,image/jpeg,image/webp" hidden aria-label={t("Reference image")} onChange={(event) => { const files = Array.from(event.target.files || []); event.target.value = ""; void handleImageReferenceFiles(files); }} />
+              <button type="button" className="btn" onClick={() => imageGenRefInputRef.current?.click()}>{t("Choose reference image")}</button>
+              {imageGenReferences.map((item, index) => <span className="gen-ref-item" key={index}><img className="gen-ref-thumb" src={item.dataUrl} alt="" /><span className="chip">{item.name}</span><button type="button" className="btn ghost" onClick={() => setImageGenReferences((current) => current.filter((_, itemIndex) => itemIndex !== index))}>{t("Clear")}</button></span>)}
+            </div></div>
+            <div className="setting-row"><label>{t("Prompt")}</label><div className="controls"><input value={imageGenPrompt} onChange={(event) => setImageGenPrompt(event.target.value)} placeholder={t("Image prompt")} aria-label={t("Image prompt")} onKeyDown={(event) => { if (event.key === "Enter") void generateImageNow(); }} /><button type="button" className="btn primary" onClick={() => void generateImageNow()} disabled={imageGenBusy || !imageGenPrompt.trim()}>{imageGenBusy ? t("Generating...") : t("Generate image")}</button></div></div>
+            {imageGenNotice && <p className="panel-note" role="status">{imageGenNotice}</p>}
+            {imageGenImages.length > 0 && <div className="gen-gallery">{imageGenImages.map((item, index) => { const src = item.dataUrl || item.url; if (!src) return null; return item.path ? <button type="button" className="gen-image-open" key={index} title={item.path} aria-label={t("Open image")} onClick={() => { void window.hymnix.preview.open(item.path!); }}><img src={src} alt="" /></button> : <img key={index} src={src} alt="" />; })}</div>}
+          </div>
+          <div className="card">{head("Video generation", "Video generation")}
+            <div className="setting-row"><label>{t("Base URL")}</label><div className="controls"><input value={uiSettings.videoGenBaseUrl || ""} onChange={(event) => setUiSettings((current) => ({ ...current, videoGenBaseUrl: event.target.value }))} onBlur={(event) => void setSetting("videoGenBaseUrl", event.target.value.trim())} placeholder="https://api.example.com/v1" aria-label={t("Base URL")} /></div></div>
+            <div className="setting-row"><label>{t("API key")}</label><div className="controls"><input type="password" value={uiSettings.videoGenApiKey || ""} onChange={(event) => setUiSettings((current) => ({ ...current, videoGenApiKey: event.target.value }))} onBlur={(event) => void setSetting("videoGenApiKey", event.target.value.trim())} aria-label={t("API key")} autoComplete="off" /></div></div>
+            <div className="setting-row"><label>{t("Model")}</label><div className="controls"><input value={uiSettings.videoGenModel || ""} onChange={(event) => setUiSettings((current) => ({ ...current, videoGenModel: event.target.value }))} onBlur={(event) => void setSetting("videoGenModel", event.target.value.trim())} aria-label={t("Model")} /></div></div>
+            <div className="setting-row"><label>{t("Video protocol")}</label><div className="controls"><select value={uiSettings.videoGenProtocol || ""} onChange={(event) => { const value = event.target.value; setUiSettings((current) => ({ ...current, videoGenProtocol: value })); void setSetting("videoGenProtocol", value); }} aria-label={t("Video protocol")}><option value="">{t("Auto")}</option><option value="generic">{t("Generic async")}</option><option value="minimax">{t("MiniMax native")}</option><option value="dashscope">{t("DashScope native")}</option></select></div></div>
+            <div className="setting-row"><label>{t("Duration (seconds)")}</label><div className="controls"><input type="number" min={1} max={30} value={videoGenDuration} onChange={(event) => setVideoGenDuration(Number(event.target.value) || 5)} aria-label={t("Duration (seconds)")} /><input value={videoGenAspect} onChange={(event) => setVideoGenAspect(event.target.value)} placeholder="16:9" aria-label={t("Aspect ratio")} /></div></div>
+            <div className="setting-row"><label>{t("First frame")}</label><div className="controls">
+              <input ref={videoFirstInputRef} type="file" accept="image/png,image/jpeg,image/webp" hidden aria-label={t("First frame")} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) void handleVideoFrameFile("first", file); }} />
+              <button type="button" className="btn" onClick={() => videoFirstInputRef.current?.click()}>{t("Choose first frame")}</button>
+              {videoGenFirstFrame && <><img className="gen-ref-thumb" src={videoGenFirstFrame.dataUrl} alt="" /><span className="chip">{videoGenFirstFrame.name}</span><button type="button" className="btn ghost" onClick={() => setVideoGenFirstFrame(null)}>{t("Clear")}</button></>}
+            </div></div>
+            <div className="setting-row"><label>{t("Last frame")}</label><div className="controls">
+              <input ref={videoLastInputRef} type="file" accept="image/png,image/jpeg,image/webp" hidden aria-label={t("Last frame")} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) void handleVideoFrameFile("last", file); }} />
+              <button type="button" className="btn" onClick={() => videoLastInputRef.current?.click()}>{t("Choose last frame")}</button>
+              {videoGenLastFrame && <><img className="gen-ref-thumb" src={videoGenLastFrame.dataUrl} alt="" /><span className="chip">{videoGenLastFrame.name}</span><button type="button" className="btn ghost" onClick={() => setVideoGenLastFrame(null)}>{t("Clear")}</button></>}
+            </div></div>
+            <div className="setting-row"><label>{t("Prompt")}</label><div className="controls"><input value={videoGenPrompt} onChange={(event) => setVideoGenPrompt(event.target.value)} placeholder={t("Video prompt")} aria-label={t("Video prompt")} onKeyDown={(event) => { if (event.key === "Enter") void generateVideoNow(); }} /><button type="button" className="btn primary" onClick={() => void generateVideoNow()} disabled={videoGenBusy || !videoGenPrompt.trim()}>{videoGenBusy ? t("Generating...") : t("Generate video")}</button></div></div>
+            {videoGenNotice && <p className="panel-note" role="status">{videoGenNotice}</p>}
+            {videoGenUrl && <div className="gen-video"><video src={videoGenUrl} controls /></div>}
+          </div>
+        </>}
+        {settingsSection === "Sub2API" && <div className="card">{head("Sub2API", "Sub2API")}
+          <div className="setting-row"><label>{t("Gateway URL")}</label><div className="controls"><input value={sub2apiBase} onChange={(event) => setSub2apiBase(event.target.value)} onBlur={(event) => { if (event.target.value.trim() !== (sub2apiState?.baseUrl || "")) void saveSub2apiBase(event.target.value); }} placeholder="https://sub.svpai.net" aria-label={t("Gateway URL")} /></div></div>
+          <div className="setting-row"><label>{t("Email")}</label><div className="controls"><input value={sub2apiEmail} onChange={(event) => setSub2apiEmail(event.target.value)} placeholder={t("Email")} aria-label={t("Email")} autoComplete="off" /></div></div>
+          <div className="setting-row"><label>{t("Password")}</label><div className="controls"><input type="password" value={sub2apiPassword} onChange={(event) => setSub2apiPassword(event.target.value)} placeholder={t("Password")} aria-label={t("Password")} autoComplete="off" onKeyDown={(event) => { if (event.key === "Enter") void loginSub2api(); }} /><button type="button" className="btn primary" onClick={() => void loginSub2api()} disabled={sub2apiBusy}>{t("Sign in")}</button></div></div>
+          <div className="setting-row"><label>{t("Status")}</label><div className="controls sub2api-status">
+            <span className={"status-pill " + (sub2apiState?.loggedIn ? "success" : "neutral")}><span className="status-dot" />{sub2apiState?.loggedIn ? (sub2apiState.email || t("Signed in")) : t("Not signed in")}</span>
+            {sub2apiState?.hasApiKey && <span className="chip">{t("API key")}: {sub2apiState.keyMasked}</span>}
+            {sub2apiState && <span className="chip">{t("Models")}: {sub2apiState.modelsCount}</span>}
+            {sub2apiBalance && <span className="chip">{t("Balance")}: ¥{sub2apiBalance}</span>}
+          </div></div>
+          <div className="setting-row"><label>{t("Models")}</label><div className="controls sub2api-actions">
+            <button type="button" className="btn" onClick={() => void syncSub2apiModels()} disabled={sub2apiBusy || !sub2apiState?.loggedIn}>{t("Sync models")}</button>
+            <button type="button" className="btn" onClick={() => void rotateSub2apiKey()} disabled={sub2apiBusy || !sub2apiState?.loggedIn}>{t("Rotate key")}</button>
+            <button type="button" className="btn primary" onClick={() => void applySub2api()} disabled={sub2apiBusy || !sub2apiState?.loggedIn || !sub2apiState?.hasApiKey}>{t("Apply to chat")}</button>
+            <button type="button" className="btn ghost" onClick={() => void refreshSub2apiBalance()} disabled={sub2apiBusy || !sub2apiState?.loggedIn}>{t("Refresh balance")}</button>
+            <button type="button" className="btn ghost" onClick={() => void logoutSub2api()} disabled={sub2apiBusy || !sub2apiState?.loggedIn}>{t("Logout")}</button>
+          </div></div>
+          {sub2apiModels.length > 0 && <div className="sub2api-models">{sub2apiModels.slice(0, 12).map((item) => <span className="chip" key={item.id}>{item.id}{item.builtin ? " · " + t("Builtin") : ""}</span>)}{sub2apiModels.length > 12 && <span className="chip">+{sub2apiModels.length - 12}</span>}</div>}
+          <div className="setting-row"><label>{t("Redeem code")}</label><div className="controls"><input value={sub2apiCode} onChange={(event) => setSub2apiCode(event.target.value)} placeholder={t("Redeem code")} aria-label={t("Redeem code")} /><button type="button" className="btn" onClick={() => void redeemSub2api()} disabled={sub2apiBusy || !sub2apiState?.loggedIn || !sub2apiCode.trim()}>{t("Redeem")}</button></div></div>
+          {sub2apiNotice && <p className="panel-note" role="status">{sub2apiNotice}</p>}
+        </div>}
+        {settingsSection === "Advanced" && <div className="card">{head("Advanced", "Advanced")}
+          <div className="setting-row"><label>{t("Cost per 1M tokens")}</label><div className="controls"><input type="number" min={0} step={0.01} value={pricePerMillion || ""} onChange={(event) => setPricePerMillion(Number(event.target.value) || 0)} placeholder={t("Not set")} aria-label={t("Cost per 1M tokens")} /></div></div>
+          <div className="setting-row"><label>{t("Hooks")}</label><div className="controls">
             <button type="button" className={"switch" + (uiSettings.hooksEnabled ? " on" : "")} aria-pressed={Boolean(uiSettings.hooksEnabled)} aria-label={t("Hooks")} onClick={() => void setSetting("hooksEnabled", !uiSettings.hooksEnabled)}><span /></button>
             <button type="button" className="btn" onClick={() => void window.hymnix.hooks.open()}>{t("Edit hooks")}</button>
           </div></div>
-          <div className="setting-row"><label>{t("Memory")}<span className="hint">{memorySummary}</span></label><div className="controls">
+          <div className="setting-row"><label>{t("Memory")}</label><div className="controls">
             <button type="button" className="btn" onClick={() => void window.hymnix.memory.clear().then(() => void loadMemorySummary())}>{t("Clear memory")}</button>
           </div></div>
-          <div className="setting-row"><label>{t("Workspace")}</label><div className="controls"><input value={workspace} onChange={(event) => setWorkspace(event.target.value)} aria-label={t("Workspace name")} /></div></div>
         </div>}
+
         {settingsSection === "Appearance" && <><div className="card">{head("Appearance", "Appearance")}
-          <div className="setting-row"><label>{t("Appearance mode")}<span className="hint">{t("Auto follows the Windows light and dark setting.")}</span></label><div className="controls segmented" role="group" aria-label={t("Appearance mode")}><button className={appearanceMode === "light" ? "active" : ""} aria-pressed={appearanceMode === "light"} onClick={() => changeAppearanceMode("light")}>{t("Light")}</button><button className={appearanceMode === "dark" ? "active" : ""} aria-pressed={appearanceMode === "dark"} onClick={() => changeAppearanceMode("dark")}>{t("Dark")}</button><button className={appearanceMode === "auto" ? "active" : ""} aria-pressed={appearanceMode === "auto"} onClick={() => changeAppearanceMode("auto")}>{t("Auto")}</button></div></div>
+          <div className="setting-row"><label>{t("Appearance mode")}</label><div className="controls segmented" role="group" aria-label={t("Appearance mode")}><button className={appearanceMode === "light" ? "active" : ""} aria-pressed={appearanceMode === "light"} onClick={() => changeAppearanceMode("light")}>{t("Light")}</button><button className={appearanceMode === "dark" ? "active" : ""} aria-pressed={appearanceMode === "dark"} onClick={() => changeAppearanceMode("dark")}>{t("Dark")}</button><button className={appearanceMode === "auto" ? "active" : ""} aria-pressed={appearanceMode === "auto"} onClick={() => changeAppearanceMode("auto")}>{t("Auto")}</button></div></div>
           <div className="theme-gallery-section"><div className="gallery-heading"><strong>{t("Light themes")}</strong><small>4</small></div><div className="theme-gallery">{themeCards("light")}</div></div><div className="theme-gallery-section"><div className="gallery-heading"><strong>{t("Dark themes")}</strong><small>5</small></div><div className="theme-gallery">{themeCards("dark")}</div></div>
-          <div className="setting-row"><label>{t("Density")}<span className="hint">{t("Choose the spacing of rows and controls.")}</span></label><div className="controls segmented"><button className={density === "comfortable" ? "active" : ""} onClick={() => setDensityPreference("comfortable")}>{t("Comfortable")}</button><button className={density === "compact" ? "active" : ""} onClick={() => setDensityPreference("compact")}>{t("Compact")}</button></div></div>
-          <div className="setting-row"><label>{t("Text size")}<span className="hint">{t("Scales every label, message and menu.")}</span></label><div className="controls scale-control"><input type="range" min="90" max="150" step="5" value={textScale} onChange={(event) => setTextScalePreference(Number(event.target.value))} aria-label={t("Text size")} /><output>{textScale}%</output></div></div>
-          <div className="setting-row"><label>{t("Conversation text size")}<span className="hint">{t("Applies to replies and the composer.")}</span></label><div className="controls scale-control"><input type="range" min="10" max="22" step="1" value={uiSettings.contentFontSize} onChange={(event) => void setSetting("contentFontSize", Number(event.target.value))} aria-label={t("Conversation text size")} /><output>{uiSettings.contentFontSize}px</output></div></div>
-          <div className="setting-row"><label>{t("Code text size")}<span className="hint">{t("Applies to code blocks and inline code.")}</span></label><div className="controls scale-control"><input type="range" min="10" max="16" step="1" value={uiSettings.codeFontSize} onChange={(event) => void setSetting("codeFontSize", Number(event.target.value))} aria-label={t("Code text size")} /><output>{uiSettings.codeFontSize}px</output></div></div>
-          <div className="setting-row"><label>{t("Terminal text size")}<span className="hint">{t("Applies to the terminal and job output.")}</span></label><div className="controls scale-control"><input type="range" min="10" max="20" step="1" value={uiSettings.terminalFontSize} onChange={(event) => void setSetting("terminalFontSize", Number(event.target.value))} aria-label={t("Terminal text size")} /><output>{uiSettings.terminalFontSize}px</output></div></div>
-          <div className="setting-row"><label>{t("Reduce motion")}<span className="hint">{t("Use fades instead of movement.")}</span></label><div className="controls"><button className={"switch" + (reduceMotion ? " on" : "")} aria-label={t("Reduce motion")} aria-pressed={reduceMotion} onClick={() => setMotionPreference(!reduceMotion)}><span /></button></div></div>
-          {(theme.startsWith("neon") || theme.startsWith("cyan")) && <div className="setting-row"><label>{t("Soften accent")}<span className="hint">{t("Lower the accent intensity for long sessions.")}</span></label><div className="controls"><button className={"switch" + (softenAccent ? " on" : "")} aria-label={t("Soften accent")} aria-pressed={softenAccent} onClick={() => setSoftenAccent((value) => !value)}><span /></button></div></div>}
-        </div><p className={"settings-saved" + (savedFlash ? " flash" : "")} role="status">{savedFlash ? "✓ " + t("Saved") : "✓ " + t("Changes are saved automatically")}</p></>}
+          <div className="setting-row"><label>{t("Density")}</label><div className="controls segmented"><button className={density === "comfortable" ? "active" : ""} onClick={() => setDensityPreference("comfortable")}>{t("Comfortable")}</button><button className={density === "compact" ? "active" : ""} onClick={() => setDensityPreference("compact")}>{t("Compact")}</button></div></div>
+          <div className="setting-row"><label>{t("Text size")}</label><div className="controls scale-control"><input type="range" min="90" max="150" step="5" value={textScale} onChange={(event) => setTextScalePreference(Number(event.target.value))} aria-label={t("Text size")} /><output>{textScale}%</output></div></div>
+          <div className="setting-row"><label>{t("Conversation text size")}</label><div className="controls scale-control"><input type="range" min="10" max="22" step="1" value={uiSettings.contentFontSize} onChange={(event) => void setSetting("contentFontSize", Number(event.target.value))} aria-label={t("Conversation text size")} /><output>{uiSettings.contentFontSize}px</output></div></div>
+          <div className="setting-row"><label>{t("Code text size")}</label><div className="controls scale-control"><input type="range" min="10" max="16" step="1" value={uiSettings.codeFontSize} onChange={(event) => void setSetting("codeFontSize", Number(event.target.value))} aria-label={t("Code text size")} /><output>{uiSettings.codeFontSize}px</output></div></div>
+          <div className="setting-row"><label>{t("Terminal text size")}</label><div className="controls scale-control"><input type="range" min="10" max="20" step="1" value={uiSettings.terminalFontSize} onChange={(event) => void setSetting("terminalFontSize", Number(event.target.value))} aria-label={t("Terminal text size")} /><output>{uiSettings.terminalFontSize}px</output></div></div>
+          <div className="setting-row"><label>{t("Reduce motion")}</label><div className="controls"><button className={"switch" + (reduceMotion ? " on" : "")} aria-label={t("Reduce motion")} aria-pressed={reduceMotion} onClick={() => setMotionPreference(!reduceMotion)}><span /></button></div></div>
+          {(theme.startsWith("neon") || theme.startsWith("cyan")) && <div className="setting-row"><label>{t("Soften accent")}</label><div className="controls"><button className={"switch" + (softenAccent ? " on" : "")} aria-label={t("Soften accent")} aria-pressed={softenAccent} onClick={() => setSoftenAccent((value) => !value)}><span /></button></div></div>}
+        </div></>}
         {settingsSection === "Startup and runtime" && <div className="card">{head("Startup and runtime", "Startup and runtime")}{sw("betaChannel", "Join client beta", "Pre-release builds, may be unstable")}{sw("runAtStartup", "Run at system startup", "Start minimized in the tray")}{sw("startFullscreen", "Start in fullscreen", "Open the window fullscreen")}</div>}
         {settingsSection === "Models and storage" && <div className="card">{head("Models and storage", "Models and storage")}
-          <div className="setting-row path-row"><label>{t("Cache storage location")}<span className="hint">{uiSettings.cacheDir ? t("Custom folder") : t("System default")}</span></label><div className="controls"><input readOnly value={uiSettings.cacheDir || paths?.cache || paths?.cacheDefault || ""} title={uiSettings.cacheDir || paths?.cache || ""} /><button className="btn" onClick={() => void chooseCacheDir()}>{t("Choose folder")}</button>{uiSettings.cacheDir && <button className="btn ghost" onClick={() => void setSetting("cacheDir", "")}>{t("Reset")}</button>}</div></div>
-          <div className="setting-row"><label>{t("File preview")}<span className="hint">{t("Where a clicked file opens.")}</span></label><div className="controls segmented"><button className={uiSettings.previewMode === "inapp" ? "active" : ""} onClick={() => void setSetting("previewMode", "inapp")}>{t("In-app window")}</button><button className={uiSettings.previewMode === "browser" ? "active" : ""} onClick={() => void setSetting("previewMode", "browser")}>{t("Default browser")}</button></div></div>
-          <div className="setting-row path-row"><label>{t("Data folder")}<span className="hint">{t("Sessions, settings and logs.")}</span></label><div className="controls"><input readOnly value={paths?.appData || ""} title={paths?.appData || ""} /><button className="btn" onClick={() => { if (paths?.appData) void window.hymnix.system.reveal(paths.appData); }} disabled={!paths?.appData}>{t("Open folder")}</button></div></div>
+          <div className="setting-row path-row"><label>{t("Cache storage location")}</label><div className="controls"><input readOnly value={uiSettings.cacheDir || paths?.cache || paths?.cacheDefault || ""} title={uiSettings.cacheDir || paths?.cache || ""} /><button className="btn" onClick={() => void chooseCacheDir()}>{t("Choose folder")}</button>{uiSettings.cacheDir && <button className="btn ghost" onClick={() => void setSetting("cacheDir", "")}>{t("Reset")}</button>}</div></div>
+          <div className="setting-row"><label>{t("File preview")}</label><div className="controls segmented"><button className={uiSettings.previewMode === "inapp" ? "active" : ""} onClick={() => void setSetting("previewMode", "inapp")}>{t("In-app window")}</button><button className={uiSettings.previewMode === "browser" ? "active" : ""} onClick={() => void setSetting("previewMode", "browser")}>{t("Default browser")}</button></div></div>
+          <div className="setting-row path-row"><label>{t("Data folder")}</label><div className="controls"><input readOnly value={paths?.appData || ""} title={paths?.appData || ""} /><button className="btn" onClick={() => { if (paths?.appData) void window.hymnix.system.reveal(paths.appData); }} disabled={!paths?.appData}>{t("Open folder")}</button></div></div>
         </div>}
-        {settingsSection === "Sharing and security" && <div className="card settings-link-card">{head("Sharing and security", "Sharing and security")}<p className="subtitle">{t("Configure host sharing, connections and cloud provider credentials.")}</p><button className="btn primary" onClick={() => setActive("Gateway")}>{t("Open sharing settings")}</button></div>}
+        {settingsSection === "Search" && <div className="card">{head("Search", "Search")}
+<div className="setting-row"><label>{t("Search engines")}</label><div className="controls"><button type="button" className="btn" onClick={() => void testEnabledSearchEngines()} disabled={searchTesting || !enabledSearchEngines().length}>{searchTesting ? t("Testing...") : t("Test enabled engines")}</button></div></div>
+<div className="search-engine-list">{[...enabledSearchEngines(), ...SEARCH_ENGINE_ORDER.filter((id) => !enabledSearchEngines().includes(id))].map((id) => { const enabled = enabledSearchEngines().includes(id); const position = enabledSearchEngines().indexOf(id); const testRow = searchTests[id]; return <div className={"search-engine-row" + (enabled ? "" : " disabled")} data-engine={id} key={id}><label className="search-engine-toggle"><input type="checkbox" checked={enabled} onChange={() => void toggleSearchEngine(id)} /><span>{SEARCH_ENGINE_LABELS[id]}</span></label><div className="search-engine-meta">{enabled && testRow ? <span className={"search-engine-status" + (testRow.ok ? " ok" : "")}>{testRow.ok ? "✓ " + testRow.hits + " · " + testRow.ms + " ms" : (testRow.error || t("Search test failed"))}</span> : null}{enabled ? <button type="button" className="btn ghost icon-button" aria-label={t("Move up")} disabled={position === 0} onClick={() => void moveSearchEngine(id, -1)}>↑</button> : null}{enabled ? <button type="button" className="btn ghost icon-button" aria-label={t("Move down")} disabled={position === enabledSearchEngines().length - 1} onClick={() => void moveSearchEngine(id, 1)}>↓</button> : null}</div></div>; })}</div>
+{[["exa", "Exa API key"], ["tavily", "Tavily API key"], ["firecrawl", "Firecrawl API key"], ["parallel", "Parallel API key"]].map(([id, label]) => <div className="setting-row" key={id}><label>{t(label)}</label><div className="controls"><input type="password" value={(uiSettings.searchApiKeys || {})[id] || ""} onChange={(event) => setUiSettings((current) => ({ ...current, searchApiKeys: { ...(current.searchApiKeys || {}), [id]: event.target.value } }))} onBlur={(event) => void setSetting("searchApiKeys", { ...(uiSettings.searchApiKeys || {}), [id]: event.target.value.trim() })} placeholder={t(label)} aria-label={t(label)} autoComplete="off" /></div></div>)}
+<div className="setting-row"><label>{t("SearXNG URL")}</label><div className="controls"><input value={uiSettings.searchSearxUrl || ""} onChange={(event) => setUiSettings((current) => ({ ...current, searchSearxUrl: event.target.value }))} onBlur={(event) => void setSetting("searchSearxUrl", event.target.value.trim())} placeholder="https://searx.example.com" aria-label={t("SearXNG URL")} /></div></div>
+</div>}
+{settingsSection === "Sharing and security" && <div className="card settings-link-card">{head("Sharing and security", "Sharing and security")}<button className="btn primary" onClick={() => setActive("Gateway")}>{t("Open sharing settings")}</button></div>}
         {settingsSection === "Shortcuts" && <div className="card">{head("Shortcuts", "Shortcuts")}
-          <div className="setting-row"><label>{t("Send with Shift+Enter")}<span className="hint">{t("Swap the Enter and Shift+Enter behaviour.")}</span></label><div className="controls"><button type="button" className={"switch" + (enterSwaps ? " on" : "")} aria-pressed={enterSwaps} aria-label={t("Send with Shift+Enter")} onClick={() => setEnterSwaps((value) => !value)}><span /></button></div></div>
+          <div className="setting-row"><label>{t("Send with Shift+Enter")}</label><div className="controls"><button type="button" className={"switch" + (enterSwaps ? " on" : "")} aria-pressed={enterSwaps} aria-label={t("Send with Shift+Enter")} onClick={() => setEnterSwaps((value) => !value)}><span /></button></div></div>
           {shortcutError && <p className="error" role="alert">{shortcutError}</p>}
           {shortcutGroups(shortcuts).map((group) => <div className="shortcut-edit-group" key={group.name}>
             <h4 className="shortcut-edit-heading">{t(group.name)}</h4>
@@ -5062,8 +6092,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
           </div>)}
           <div className="shortcut-edit-foot">
             <button type="button" className="btn ghost" onClick={() => { setShortcutOverrides({}); setShortcutError(""); setRecordingId(null); }}>{t("Reset all shortcuts")}</button>
-            <span className="panel-note">{t("A combination can only belong to one command; the editor refuses a duplicate.")}</span>
-          </div>
+                      </div>
         </div>}
         {settingsSection === "About" && <div className="card">{head("About", "About")}<div className="about-brand"><img src={brandIcon} alt="" /><span><strong>Hymnix Orbit</strong><small>{__APP_VERSION__} · Hymnix Studio</small></span></div><div className="setting-row"><label>{t("Updates")}<span className="hint">{updateState.title || tf("Installed version {version}", { version: __APP_VERSION__ })}</span>{updateState.detail ? <span className="hint">{updateState.detail}</span> : null}</label><div className="controls">
               <button className="btn" onClick={() => void checkUpdates()} disabled={updateState.status === "checking" || updateState.status === "downloading" || updateState.status === "installing"}>{t(updateState.status === "checking" ? "Checking..." : "Check for updates")}</button>
@@ -5212,22 +6241,21 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
     const live = selectedJob;
     const output = (live?.output || "").slice(-20000);
     return <section className="view-page jobs-page">
-      <div className="page-head"><div><label>{t("DEVELOPER")}</label><h2>{t("Background jobs")}</h2><p>{t("Commands, model downloads and gateway restarts, with live output and one place to stop them.")}</p></div>
+      <div className="page-head"><div><label>{t("DEVELOPER")}</label><h2>{t("Background jobs")}</h2></div>
         <div className="page-actions"><button type="button" className="btn ghost" onClick={() => void clearJobs()}>{t("Clear finished")}</button></div>
       </div>
       <form className="card job-launcher" onSubmit={(event) => { event.preventDefault(); void startJob(); }}>
         <input value={jobCommand} onChange={(event) => setJobCommand(event.target.value)} placeholder={t("Run a command in the workspace…")} aria-label={t("Command")} spellCheck={false} />
         <button type="submit" className="btn primary" disabled={jobBusy || !jobCommand.trim()}>{t("Run")}</button>
-        <span className="job-launcher-hint">{t("Runs through the workspace shell; cancel kills the whole process tree.")}</span>
-      </form>
+              </form>
       <div className="segmented job-filter" role="group" aria-label={t("Show jobs")}>
         {(["all", "running", "finished"] as const).map((value) => <button key={value} type="button" className={jobFilter === value ? "active" : ""} aria-pressed={jobFilter === value} onClick={() => setJobFilter(value)}>{t(value === "all" ? "All" : value === "running" ? "Running" : "Finished")}{value === "running" && runningJobs ? " · " + runningJobs : ""}</button>)}
       </div>
-      <div className="jobs-layout">
+      {visibleJobs.length === 0 ? <div className="card jobs-empty"><p className="panel-note">{t("No jobs running.")}</p></div> : <div className="jobs-layout">
         <div className="card job-list">
           <div className="job-list-head"><h3 className="card-title">{t("Jobs")}</h3><span className="chip">{visibleJobs.length}</span></div>
           {visibleJobs.length === 0
-            ? <p className="panel-note">{t("No jobs yet. Run a command above, or pull a model, and it shows up here.")}</p>
+            ? <p className="panel-note">{t("No jobs running.")}</p>
             : <ul className="job-rows">{visibleJobs.map((job) => <li key={job.id} className={"job-row" + (job.id === live?.id ? " selected" : "")} data-status={job.status}>
                 <button type="button" className="job-row-main" onClick={() => setJobSelected(job.id)} aria-pressed={job.id === live?.id}>
                   <span className="job-dot" data-status={job.status} aria-hidden="true" />
@@ -5251,7 +6279,7 @@ function remoteActive(): boolean { return mode === "remote" && !!serverBase.trim
             <pre className="job-output" aria-live="off" data-no-translate>{output || t("Waiting for output…")}</pre>
           </> : <div className="job-detail-empty"><strong>{t("Nothing selected.")}</strong><span>{t("Pick a job on the left to read its output.")}</span></div>}
         </div>
-      </div>
+      </div>}
     </section>;
   }
   // ---- agents and code pages ------------------------------------------------
@@ -5311,7 +6339,7 @@ function renderAutomation() {
     const dirty = Boolean(form && (form.id === "" ? (form.title.trim() || form.prompt.trim()) : form.dirty));
     return <section className="view-page">
       <div className="page-head">
-        <div><label>{t("AUTOMATION")}</label><h2>{t("Automation tasks")}</h2><p>{t("Scheduled prompts: a task opens a new conversation and sends its prompt on the schedule you pick.")}</p></div>
+        <div><label>{t("AUTOMATION")}</label><h2>{t("Automation tasks")}</h2></div>
         <div className="page-actions">
           <span className="automation-create-group">
             <button type="button" className="btn primary" onClick={askAgentForTask}><PlusGlyph />{t("New")}</button>
@@ -5337,8 +6365,7 @@ function renderAutomation() {
         ? <div className="card empty-state">
             <div className="empty-orbit" aria-hidden="true"><AutomationGlyph /></div>
             <strong>{t("No tasks yet. Tasks created in your sessions appear here.")}</strong>
-            <span>{t("A task is a prompt plus a rule. Ask the agent to create one, or write it yourself.")}</span>
-            <button type="button" className="btn" onClick={() => openAutomationForm()}>{t("New automation task")}</button>
+                        <button type="button" className="btn" onClick={() => openAutomationForm()}>{t("New automation task")}</button>
           </div>
         : rows.length === 0
           ? <div className="card empty-state"><strong>{emptyTitle}</strong>{automationQuery ? <span>{t("Try All, or clear the search.")}</span> : null}</div>
@@ -5364,8 +6391,7 @@ function renderAutomation() {
         return <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setReceiptsFor(null); }}>
           <section className="confirm-dialog automation-dialog" role="dialog" aria-modal="true" aria-labelledby="receipts-title">
             <h3 id="receipts-title">{tf("Deliveries for {title}", { title: task.title })}</h3>
-            <p className="panel-note">{tf("{count} receipts kept, newest first.", { count: String(task.runs.length) })}</p>
-            <div className="automation-receipts">
+                        <div className="automation-receipts">
               {runs.length === 0 ? <p className="empty-inline">{t("No delivery yet.")}</p> : runs.map((run, index) => <div className="automation-receipt" key={index}>
                 <span className={"status-pill " + (run.status === "sent" ? "success" : run.status === "blocked" ? "neutral" : "danger")}>{t(automationRunLabel(run.status))}</span>
                 <span className="automation-receipt-time">{automationStamp(run.at)}</span>
@@ -5445,9 +6471,111 @@ function renderAutomation() {
 
     sendRef.current = send;
 
+  function renderContextOverview() {
+    const nowMs = Date.now();
+    const today = new Date(nowMs);
+    const dateKey = (date: Date) => date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0") + "-" + String(date.getDate()).padStart(2, "0");
+    const dayAt = (offset: number) => new Date(today.getFullYear(), today.getMonth(), today.getDate() + offset);
+    const dayFormat = new Intl.DateTimeFormat(lang === "zh" ? "zh-CN" : "en-US", { weekday: "short" });
+    const days = Array.from({ length: 7 }, (_, index) => {
+      const date = dayAt(index - 6);
+      return { key: dateKey(date), label: dayFormat.format(date), tokens: 0, sessions: 0 };
+    });
+    const dayMap = new Map(days.map((day) => [day.key, day]));
+    const heatDays = Array.from({ length: 28 }, (_, index) => {
+      const date = dayAt(index - 27);
+      return { key: dateKey(date), tokens: 0 };
+    });
+    const heatMap = new Map(heatDays.map((day) => [day.key, day]));
+    const records = [...savedSessions].map((session) => {
+      const stamp = Date.parse(session.updatedAt || session.createdAt || "") || 0;
+      const usage = sessionUsage(session.messages);
+      const key = stamp ? dateKey(new Date(stamp)) : "";
+      const day = dayMap.get(key);
+      if (day) { day.tokens += usage.tokens; day.sessions += 1; }
+      const heat = heatMap.get(key);
+      if (heat) heat.tokens += usage.tokens;
+      return { session, stamp, usage };
+    }).sort((left, right) => right.stamp - left.stamp);
+    const tokens7 = days.reduce((sum, day) => sum + day.tokens, 0);
+    const sessions7 = days.reduce((sum, day) => sum + day.sessions, 0);
+    const allUsage = usageTotals(savedSessions);
+    const cost7 = pricePerMillion > 0 ? costOf(tokens7, pricePerMillion) : null;
+    const maxDay = Math.max(1, ...days.map((day) => day.tokens));
+    const maxHeat = Math.max(1, ...heatDays.map((day) => day.tokens));
+    const promptShare = allUsage.tokens > 0 ? Math.round((allUsage.prompts / allUsage.tokens) * 100) : 0;
+    const cutoff = contextFilter === "7d" ? 7 * 86_400_000 : contextFilter === "30d" ? 30 * 86_400_000 : Infinity;
+    const needle = contextQuery.trim().toLowerCase();
+    const filtered = records.filter(({ session, stamp }) => {
+      if (cutoff !== Infinity) {
+        if (!stamp || nowMs - stamp > cutoff) return false;
+      }
+      if (!needle) return true;
+      return (session.name || "").toLowerCase().includes(needle) || (session.model || "").toLowerCase().includes(needle);
+    });
+    const tokenText = (value: number) => "~" + formatTokenCount(value) + " " + t("tokens");
+    return <section className="view-page context-page">
+      <div className="page-head"><div><h2>{t("Context")}</h2></div></div>
+      <div className="metric-grid">
+        <div className="metric-card"><span>{t("7-day tokens")}</span><strong>~{formatTokenCount(tokens7)}</strong></div>
+        <div className="metric-card"><span>{t("7-day conversations")}</span><strong>{sessions7}</strong></div>
+        <div className="metric-card"><span>{t("7-day cost")}</span><strong>{cost7 == null ? "—" : formatCost(cost7)}</strong></div>
+        <div className="metric-card"><span>{t("All conversations")}</span><strong>{savedSessions.length}</strong></div>
+      </div>
+      <div className="context-overview-grid">
+        <div className="card context-chart-card">
+          <h3 className="card-title">{t("Last 7 days")}</h3>
+          <div className="context-chart" role="img" aria-label={t("Last 7 days")}>
+            {days.map((day) => <div className="context-chart-col" key={day.key} title={day.key + " · " + tokenText(day.tokens)}>
+              <span className="context-chart-value">{day.tokens ? "~" + formatTokenCount(day.tokens) : "—"}</span>
+              <div className="context-chart-track"><i style={{ height: Math.max(day.tokens ? 6 : 0, Math.round((day.tokens / maxDay) * 100)) + "%" }} /></div>
+              <span className="context-chart-day">{day.label}</span>
+            </div>)}
+          </div>
+        </div>
+        <div className="card context-mix-card">
+          <h3 className="card-title">{t("Conversation mix")}</h3>
+          <div className="context-mix-body">
+            <div className="context-donut" role="img" aria-label={t("Conversation mix")} style={{ background: "conic-gradient(var(--accent-fill) 0 " + promptShare + "%, color-mix(in srgb, var(--text) 28%, transparent) " + promptShare + "% 100%)" }}>
+              <span>~{formatTokenCount(allUsage.tokens)}</span>
+            </div>
+            <div className="context-mix-legend">
+              <div className="context-mix-row"><span><i className="context-dot system" />{t("Prompt tokens")}</span><strong>~{formatTokenCount(allUsage.prompts)}</strong></div>
+              <div className="context-mix-row"><span><i className="context-dot conversation" />{t("Reply tokens")}</span><strong>~{formatTokenCount(allUsage.replies)}</strong></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div className="card context-heatmap-card">
+        <h3 className="card-title">{t("Activity")}</h3>
+        <div className="context-heatmap" role="img" aria-label={t("Activity in the last 28 days")}>
+          {heatDays.map((day) => {
+            const level = day.tokens === 0 ? 0 : Math.min(4, Math.max(1, Math.ceil((day.tokens / maxHeat) * 4)));
+            return <i key={day.key} data-level={level} title={day.key + " · " + tokenText(day.tokens)} />;
+          })}
+        </div>
+      </div>
+      <div className="context-sessions-head">
+        <h3 className="card-title">{t("Conversations")}</h3>
+        <div className="context-filters">
+          <input type="search" value={contextQuery} onChange={(event) => setContextQuery(event.target.value)} placeholder={t("Search conversations...")} aria-label={t("Search conversations")} />
+          <div className="segmented" role="group" aria-label={t("Conversations")}>
+            {(["all", "7d", "30d"] as const).map((value) => <button key={value} type="button" className={contextFilter === value ? "active" : ""} aria-pressed={contextFilter === value} onClick={() => setContextFilter(value)}>{t(value === "all" ? "All" : value === "7d" ? "7 days" : "30 days")}</button>)}
+          </div>
+        </div>
+      </div>
+      {filtered.length ? <div className="context-sessions">{filtered.slice(0, 60).map(({ session, stamp, usage }) => <button type="button" className="context-session card" key={session.id} onClick={() => { openSession(session.id); setChatTab("context"); }}>
+        <strong>{session.name || t("New chat")}</strong>
+        <small>{stamp ? new Date(stamp).toLocaleString(lang === "zh" ? "zh-CN" : "en-US") : "—"}{session.model ? " · " + session.model : ""}</small>
+        <span className="context-session-stats"><span>~{formatTokenCount(usage.tokens)} {t("tokens")}</span>{pricePerMillion > 0 ? <span>{formatCost(costOf(usage.tokens, pricePerMillion))}</span> : null}</span>
+      </button>)}</div> : <p className="panel-note">{t("No matching conversations.")}</p>}
+    </section>;
+  }
+
   function renderView() {
     if (active === "Chat") return renderChat();
     if (active === "Models") return renderModels();
+    if (active === "Context") return renderContextOverview();
     if (active === "Plugins") return renderPlugins();
     if (active === "Terminal") return renderTerminal();
     if (active === "Jobs") return renderJobs();
@@ -5476,27 +6604,98 @@ function renderAutomation() {
   const modelTitle = (source === "cloud" ? cloudModel : model) || t("No model");
   const workspaceName = filesRoot ? filesRoot.split(/[\\/]/).filter(Boolean).pop() || t("Workspace") : t(workspace);
   const titleLabel = chatView ? sessionName : t(active === "Gateway" ? "Sharing" : active);
+  // Ctrl+K also jumps between conversations: the same ranked search the History page
+  // uses (every term, titles first, the matched sentence) limited to a short list.
+  const paletteConversationHits = paletteOpen && paletteQuery.trim()
+    ? rankSessions(savedSessions.map((item) => ({ id: item.id, name: item.name, updatedAt: item.updatedAt, messages: item.messages })), paletteQuery, 6)
+    : [];
+  // One ordered list for both pointer and keyboard: conversation hits first, then the
+  // pages and fixed actions that match what was typed. Arrow keys move the highlight;
+  // Enter or a click opens the highlighted entry.
+  const paletteNeedle = paletteQuery.trim().toLowerCase();
+  const paletteActions: Array<{ key: string; label: string; detail: string; danger?: boolean; run: () => void }> = [
+    { key: "action-new", label: t("New chat"), detail: "Ctrl+N", run: () => createSession() },
+    { key: "action-approvals", label: t("Approval inbox"), detail: approvals.length ? String(approvals.length) : "", run: () => { setApprovalsOpen(true); setApprovalsTab("pending"); void refreshApprovals(); } },
+    { key: "action-shortcuts", label: t("Keyboard shortcuts"), detail: "Ctrl+/", run: () => setShortcutsOpen(true) },
+    { key: "action-plan", label: t("Plan"), detail: planStatsNow.total ? planStatsNow.done + "/" + planStatsNow.total : "", run: () => { setActive("Chat"); setChatTab("plan"); } },
+    { key: "action-gateway-refresh", label: t("Refresh gateway"), detail: t("Gateway"), run: () => { void loadHealth(); } },
+    { key: "action-gateway-restart", label: t("Restart gateway"), detail: t("Gateway"), run: () => { void window.hymnix.restartGateway().then(() => loadHealth(true)).catch(() => loadHealth(true)); } },
+    { key: "action-delete", label: t("Delete conversation"), detail: t("Removes the conversation"), danger: true, run: () => deleteSession(currentSessionId) },
+    { key: "action-export-md", label: t("Export as Markdown"), detail: t("Exported"), run: () => { void exportChat(); } },
+    { key: "action-export-html", label: t("Export as HTML"), detail: t("Exported"), run: () => { void exportChatHtml(); } },
+    { key: "action-export-json", label: t("Export as JSON"), detail: t("Exported"), run: () => { void exportChatJson(); } },
+    { key: "action-copy-md", label: t("Copy conversation as Markdown"), detail: t("Copied"), run: () => { void copyChat(); } },
+    { key: "action-copy-last", label: t("Copy last reply"), detail: t("Copied"), run: () => { void copyLastReply(); } },
+  ];
+  const paletteEntries: Array<{ key: string; label: string; detail: string; conversation?: boolean; danger?: boolean; run: () => void }> = [
+    ...paletteConversationHits.map((hit) => ({ key: "hit-" + hit.id, label: savedSessions.find((item) => item.id === hit.id)?.name || hit.id, detail: hit.snippet, conversation: true, run: () => openSession(hit.id) })),
+    ...rankSearch(paletteNeedle, ["Chat", "Models", "Context", "Terminal", "Automation", "Jobs", "Gateway", "Plugins", "Monitor", "Changelog", "Support", "Settings"]
+      .map((page) => ({ page, label: page === "Gateway" ? t("Sharing") : t(page), detail: page })))
+      .map(({ item: { page, label } }) => ({ key: "page-" + page, label, detail: t("Page"), run: () => setActive(page) })),
+    ...rankSearch(paletteNeedle, ["General", "Appearance", "Startup and runtime", "Models and storage", "Image and video", "Search", "Sub2API", "Advanced", "Sharing and security", "Shortcuts", "About"]
+      .map((section) => ({ section, label: t("Settings") + " · " + t(section), detail: section })))
+      .map(({ item: { section, label } }) => ({ key: "settings-" + section, label, detail: t("Settings"), run: () => { setActive("Settings"); setSettingsSection(section); } })),
+    ...rankSearch(paletteNeedle, paletteActions).map(({ item }) => item),
+  ];
+  const paletteSelection = paletteEntries.length ? Math.min(Math.max(0, paletteCursor), paletteEntries.length - 1) : -1;
+  function runPaletteEntry(index: number): void {
+    const entry = paletteEntries[index];
+    if (!entry) return;
+    setPaletteOpen(false);
+    entry.run();
+  }
   const sessionRows = sessions
     .slice()
     .sort((left, right) => Number(!!right.pinned) - Number(!!left.pinned) || new Date(right.orderAt || right.at).getTime() - new Date(left.orderAt || left.at).getTime())
     .filter((item) => !historyQuery.trim() || item.name.toLowerCase().includes(historyQuery.trim().toLowerCase()));
 
-  return <div className={"app" + (terminalView ? " terminal-mode" : "") + (chatView ? " chat-mode" : "") + (sidebarCollapsed ? " rail-collapsed" : "")} data-lang={lang}>
+  const titleMenus: Array<{ id: string; label: string; entries: Array<{ label: string; run: () => void }> }> = [
+    { id: "app", label: "App", entries: [
+      { label: "New chat", run: () => createSession() },
+      { label: "Models", run: () => setActive("Models") },
+      { label: "Terminal", run: () => setActive("Terminal") },
+      { label: "Settings", run: () => setActive("Settings") },
+    ] },
+    { id: "edit", label: "Edit", entries: [
+      { label: "Copy last reply", run: () => { void copyLastReply(); } },
+      { label: "Clear conversation", run: () => clearCurrentConversation() },
+    ] },
+    { id: "view", label: "View", entries: [
+      { label: sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar", run: () => setSidebarCollapsed((value) => !value) },
+      { label: "Command palette", run: () => setPaletteOpen(true) },
+      { label: "Keyboard shortcuts", run: () => setShortcutsOpen(true) },
+    ] },
+    { id: "help", label: "Help", entries: [
+      { label: "Keyboard shortcuts", run: () => setShortcutsOpen(true) },
+      { label: "Changelog", run: () => setActive("Changelog") },
+      { label: "Support", run: () => setActive("Support") },
+    ] },
+  ];
+
+  return <div className={"app" + (terminalView ? " terminal-mode" : "") + (chatView ? " chat-mode" : "") + (sidebarCollapsed ? " rail-collapsed" : "")} data-lang={lang} data-surface={surface}>
     {paletteOpen && <div className="palette-backdrop" onClick={() => setPaletteOpen(false)}>
       <div className="palette" role="dialog" aria-label={t("Command palette")} onClick={(event) => event.stopPropagation()}>
-        <input autoFocus className="palette-input" value={paletteQuery} placeholder={t("Type a command or a page…")} onChange={(event) => setPaletteQuery(event.target.value)} />
+        <input autoFocus className="palette-input" value={paletteQuery} placeholder={t("Search pages, actions and conversations…")}
+          onChange={(event) => { setPaletteQuery(event.target.value); setPaletteCursor(0); }}
+          onKeyDown={(event) => {
+            if (event.key === "ArrowDown") { event.preventDefault(); if (paletteEntries.length) setPaletteCursor((paletteSelection + 1) % paletteEntries.length); }
+            else if (event.key === "ArrowUp") { event.preventDefault(); if (paletteEntries.length) setPaletteCursor((paletteSelection - 1 + paletteEntries.length) % paletteEntries.length); }
+            else if (event.key === "Enter") { event.preventDefault(); runPaletteEntry(paletteSelection); }
+          }} />
         <div className="palette-list">
-          {["Chat", "Models", "Gateway", "Plugins", "Terminal", "Jobs", "Automation", "Changelog", "Support", "Settings"]
-            .filter((page) => t(page).toLowerCase().includes(paletteQuery.toLowerCase()))
-            .map((page) => <button type="button" key={page} className="palette-item" onClick={() => { setActive(page); setPaletteOpen(false); }}><span>{t(page)}</span><small>{t("Page")}</small></button>)}
-          <button type="button" className="palette-item" onClick={() => { createSession(); setPaletteOpen(false); }}><span>{t("New chat")}</span><small>Ctrl+N</small></button>
-          <button type="button" className="palette-item" onClick={() => { setApprovalsOpen(true); setApprovalsTab("pending"); setPaletteOpen(false); void refreshApprovals(); }}><span>{t("Approval inbox")}</span><small>{approvals.length ? approvals.length : ""}</small></button>
-          <button type="button" className="palette-item" onClick={() => { setShortcutsOpen(true); setPaletteOpen(false); }}><span>{t("Keyboard shortcuts")}</span><small>Ctrl+/</small></button>
-          <button type="button" className="palette-item" onClick={() => { setActive("Chat"); setChatTab("plan"); setPaletteOpen(false); }}><span>{t("Plan")}</span><small>{planStatsNow.total ? planStatsNow.done + "/" + planStatsNow.total : ""}</small></button>
-          <button type="button" className="palette-item danger" onClick={() => { deleteSession(currentSessionId); setPaletteOpen(false); }}><span>{t("Delete conversation")}</span><small>{t("Removes the conversation")}</small></button>
+          {paletteConversationHits.length > 0 && <div className="palette-hit-heading">{t("Matching conversations")}</div>}
+          {paletteEntries.map((entry, index) => <button type="button" key={entry.key} data-palette-index={index}
+            className={"palette-item" + (entry.conversation ? " palette-hit" : "") + (entry.danger ? " danger" : "") + (index === paletteSelection ? " selected" : "")}
+            aria-selected={index === paletteSelection}
+            onMouseEnter={() => setPaletteCursor(index)}
+            onClick={() => runPaletteEntry(index)}>
+            <span>{entry.label}</span><small>{entry.detail}</small>
+          </button>)}
+          {paletteEntries.length === 0 && <div className="palette-empty">{t("Nothing matches. Try fewer words.")}</div>}
         </div>
       </div>
     </div>}
+
     {approvalsOpen && <div className="drawer-backdrop" onClick={() => setApprovalsOpen(false)}>
       <aside className="approvals-drawer" role="dialog" aria-modal="true" aria-label={t("Approvals")} onClick={(event) => event.stopPropagation()}>
         <header className="drawer-head">
@@ -5584,6 +6783,14 @@ function renderAutomation() {
         <button type="button" className="tb-icon panel-toggle" onClick={() => setSidebarCollapsed((value) => !value)} aria-label={t(sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar")} title={t(sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar")}>
           <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="3.5" width="15" height="13" rx="3" /><path d="M8 3.5v13" /></svg>
         </button>
+        <nav className="tb-menu" aria-label={t("Menu")}>
+          {titleMenus.map((menu) => <div key={menu.id} className="tb-menu-item" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setTopMenuOpen((current) => current === menu.id ? null : current); }}>
+            <button type="button" className="tb-menu-btn" aria-haspopup="menu" aria-expanded={topMenuOpen === menu.id} onClick={() => setTopMenuOpen((current) => current === menu.id ? null : menu.id)}>{t(menu.label)}</button>
+            {topMenuOpen === menu.id && <div className="titlebar-menu" role="menu">
+              {menu.entries.map((entry) => <button key={entry.label} type="button" role="menuitem" onClick={() => { setTopMenuOpen(null); entry.run(); }}>{t(entry.label)}</button>)}
+            </div>}
+          </div>)}
+        </nav>
       </div>
       <div className="titlebar-drag" />
       {(approvals.length > 0 || runningJobs > 0) && <div className="tb-badges">
@@ -5604,42 +6811,40 @@ function renderAutomation() {
 
     <aside className="side" aria-label={t("NAVIGATION")}>
       <div className="side-brand-wrap">
-        <button type="button" className="side-brand" onClick={() => setProductMenuOpen((value) => !value)} aria-expanded={productMenuOpen} aria-haspopup="menu">
+        <div className="side-brand">
           <img src={brandIcon} alt="" />
-          <span className="side-brand-name">{surface === "ai" ? t("Hymnix AI") : t("Hymnix Orbit")}</span>
-          <Icon name="Chevron" />
-        </button>
-        {productMenuOpen && <div className="product-menu" role="menu">
-          {SURFACES.map((item) => {
-            const locked = item.id === "ai" && remoteActive();
-            return <button key={item.id} type="button" role="menuitemradio" aria-checked={surface === item.id} aria-disabled={locked}
-              className={(surface === item.id ? "active" : "") + (locked ? " locked" : "")}
-              title={locked ? t("Shared sessions only run Orbit") : undefined}
-              onClick={() => { if (locked) { setToast({ message: t("Shared sessions only run Orbit") }); window.setTimeout(() => setToast(null), 3200); return; } setProductMenuOpen(false); chooseSurface(item.id); }}>
-            <span className="product-dot" data-surface={item.id} aria-hidden="true" />
-            <span className="product-copy"><strong>{t(item.label)}</strong><small>{t(item.hint)}</small></span>
-            {surface === item.id && <span className="product-check" aria-hidden="true">✓</span>}
+          <span className="side-brand-name">Hymnix</span>
+          <span className="side-brand-version">{__APP_VERSION__}</span>
+        </div>
+      </div>
+      <div className="surface-switch" role="tablist" aria-label={t("Conversation mode")}>
+        {SURFACES.map((item) => {
+          const locked = item.id === "ai" && remoteActive();
+          return <button key={item.id} type="button" role="tab" aria-selected={surface === item.id} aria-disabled={locked}
+            className={"surface-switch-btn" + (surface === item.id ? " active" : "") + (locked ? " locked" : "")} data-surface={item.id}
+            title={locked ? t("Shared sessions only run Orbit") : t(item.hint)}
+            onClick={() => { if (locked) { setToast({ message: t("Shared sessions only run Orbit") }); window.setTimeout(() => setToast(null), 3200); return; } chooseSurface(item.id); if (active !== "Chat") setActive("Chat"); window.setTimeout(() => composerRef.current?.focus(), 0); }}>
+            <span className="surface-switch-icon" aria-hidden="true">{item.id === "orbit" ? <Icon name="Terminal" /> : <Icon name="Sparkle" />}</span>
+            <span className="surface-switch-label">{t(item.id === "orbit" ? "Orbit" : "Hymnix AI")}</span>
           </button>; })}
-        </div>}
       </div>
       <button type="button" className="side-new" onClick={createSession}>
-        <Icon name="Plus" /><span className="side-new-label">{t("New chat")}</span>
+        <Icon name="Plus" /><span className="side-new-label">{t(surface === "orbit" ? "New Orbit task" : "New chat")}</span>
       </button>
 
       <nav className="side-nav" aria-label={t("Navigation")}>
-        {navGroups.flatMap((group) => group.items).map((item) => <button key={item} type="button" className={active === item ? "side-row active" : "side-row"} onClick={() => { setActive(item); if (item === "Chat") setChatTab("chat"); }} aria-current={active === item ? "page" : undefined} title={t(item === "Gateway" ? "Sharing" : item)}>
-          <Icon name={item} /><span className="side-row-label">{t(item === "Gateway" ? "Sharing" : item)}</span>
+        {(["Models", "Context", "Terminal", "Automation", "Jobs", "Gateway", "Plugins", "Monitor", "Changelog", "Support"] as const).map((item) => <button key={item} type="button" className={active === item ? "side-row active" : "side-row"} onClick={() => setActive(item)} aria-current={active === item ? "page" : undefined} title={t(item === "Gateway" ? "Sharing" : item)}>
+          <Icon name={item === "Gateway" ? "Gateway" : item} /><span className="side-row-label">{t(item === "Gateway" ? "Sharing" : item)}</span>
         </button>)}
       </nav>
 
       <div className="side-workspace">
         <div className="ws-head">
           <span className="ws-label">{t("Workspace")}</span>
-          <button type="button" className="ws-icon" onClick={() => setSessionSearchOpen((value) => !value)} aria-label={t("Search conversations")} title={t("Search conversations")}><Icon name="Search" /></button>
+          <button type="button" className="ws-icon" onClick={() => sessionSearchRef.current?.focus()} aria-label={t("Search conversations")} title={t("Search conversations")}><Icon name="Search" /></button>
           <button type="button" className="ws-icon" onClick={() => void chooseWorkspace()} aria-label={t("Choose a workspace to browse files.")} title={t("Choose a workspace to browse files.")}><Icon name="Projects" /></button>
-          <button type="button" className="ws-icon" onClick={createSession} aria-label={t("New chat")} title={t("New chat")}><Icon name="Plus" /></button>
         </div>
-        {sessionSearchOpen && <input className="ws-search" autoFocus value={historyQuery} onChange={(event) => setHistoryQuery(event.target.value)} onBlur={() => { if (!historyQuery.trim()) setSessionSearchOpen(false); }} onKeyDown={(event) => { if (event.key === "Escape") { setHistoryQuery(""); setSessionSearchOpen(false); } }} placeholder={t("Search conversations")} aria-label={t("Search conversations")} />}
+        <input ref={sessionSearchRef} className="ws-search" value={historyQuery} onChange={(event) => setHistoryQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Escape") setHistoryQuery(""); }} placeholder={t("Search conversations...")} aria-label={t("Search conversations")} />
         <button type="button" className="ws-item" onClick={() => void chooseWorkspace()} title={filesRoot || t("Choose a workspace to browse files.")}>
           <Icon name="Projects" /><span className="ws-name">{workspaceName}</span>
         </button>
@@ -5648,8 +6853,10 @@ function renderAutomation() {
       <div className="side-sessions">
         {sessionRows.length === 0
           ? <div className="side-empty">{sessions.length === 0 ? t("No sessions yet") : t("No conversations match your search")}</div>
-          : <>
-            {sessionRows.slice(0, 40).map((item) => <div className="side-session-row" key={item.id}>
+          : (() => {
+            const pinnedRows = sessionRows.filter((item) => item.pinned);
+            const recentRows = sessionRows.filter((item) => !item.pinned);
+            const renderRow = (item: typeof sessionRows[number]) => <div className="side-session-row" key={item.id}>
               <button type="button" className={"side-session" + (item.id === currentSessionId && chatView ? " active" : "")} onClick={() => openSession(item.id)} title={(item.name || t("New chat")) + " · " + item.count + " " + t("messages")}>
                 <span className="side-session-title">{item.name || t("New chat")}</span>
                 <span className="side-session-time">{relativeTime(item.at)}</span>
@@ -5658,9 +6865,13 @@ function renderAutomation() {
               <button type="button" className="side-session-delete" title={t("Delete conversation")} aria-label={t("Delete conversation")} onClick={(event) => { event.stopPropagation(); deleteSession(item.id); }}>
                 <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4h10M6.5 4V2.8h3V4M5 4l.6 9.2h4.8L11 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
               </button>
-            </div>)}
-            {sessionRows.length > 40 && <button type="button" className="side-all" onClick={() => setActive("History")}>{tf("Show the other {count}", { count: String(sessionRows.length - 40) })}</button>}
-          </>}
+            </div>;
+            return <>
+              {pinnedRows.length > 0 && <><div className="side-group-label">{t("Pinned")}</div>{pinnedRows.slice(0, 10).map(renderRow)}</>}
+              {recentRows.length > 0 && <>{pinnedRows.length > 0 && <div className="side-group-label">{t("Recent")}</div>}{recentRows.slice(0, 40).map(renderRow)}</>}
+              {recentRows.length > 40 && <button type="button" className="side-all" onClick={() => setActive("History")}>{tf("Show the other {count}", { count: String(recentRows.length - 40) })}</button>}
+            </>;
+          })()}
       </div>
 
       <div className="side-foot">
@@ -5675,7 +6886,7 @@ function renderAutomation() {
         </button>
         <button type="button" className="side-account" onClick={() => setActive("Settings")} title={t("Connection") + " · " + t(state)}>
           <span className="avatar">{mode === "remote" ? "R" : "L"}</span>
-          <span className="side-row-label"><strong>{mode === "local" ? t("Local mode") : t("Remote host")}</strong><small>{t(state)}</small></span>
+          <span className="side-row-label"><strong>{mode === "local" ? t("Local mode") : t("Remote host")}</strong></span>
           <span className="dot account-dot" data-state={state} aria-hidden="true" />
         </button>
       </div>
@@ -5695,12 +6906,7 @@ function renderAutomation() {
       <span className="sb-item sb-model" title={modelTitle + " · " + sourceLabel}>{modelTitle}</span>
       <span className="sb-item sb-source">{sourceLabel}</span>
       <span className="sb-spacer" />
-      <span className="sb-hardware">
-        <span className="sb-item">{t("GPU")} {stats?.gpu != null ? stats.gpu + "%" : "—"}</span>
-        <span className="sb-item">VRAM {stats?.vramUsed != null && stats?.vramTotal != null ? stats.vramUsed + "/" + stats.vramTotal + " GB" : "—"}</span>
-        <span className="sb-item">RAM {stats ? (stats.ramUsed / 1024).toFixed(1) + "/" + (stats.ramTotal / 1024).toFixed(1) + " GB" : "—"}</span>
-      </span>
-        <span className="sb-item sb-effort" data-level={effortLevel.key} title={modelTitle === t("No model") ? t("No model is answering right now, so this setting has no effect yet.") : undefined}>{modelTitle === t("No model") ? t("Reasoning") + " —" : t("Reasoning") + " " + effortLevel.label}</span>
+        <span className="sb-item sb-effort" data-level={effortLevel.key} title={modelTitle === t("No model") ? t("No model is answering right now, so this setting has no effect yet.") : undefined}>{modelTitle === t("No model") ? t("Reasoning") + " —" : t("Reasoning") + " " + t(effortLevel.label)}</span>
     </footer>
     {policyConfirm && <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setPolicyConfirm(null); }}>
       <section className="confirm-dialog risk-dialog" role="dialog" aria-modal="true" aria-labelledby="policy-risk-title">
@@ -5754,7 +6960,26 @@ function renderAutomation() {
     </div>}
     {modelDeleteTarget && <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setModelDeleteTarget(null); }}><section className="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="delete-model-title"><div className="dialog-icon danger">!</div><h2 id="delete-model-title">{t("Delete model")}</h2><p>{tf("Delete model {model} from this device? This cannot be undone.", { model: modelDeleteTarget })}</p><div className="dialog-actions"><button type="button" className="btn" autoFocus onClick={() => setModelDeleteTarget(null)}>{t("Cancel")}</button><button type="button" className="btn danger" onClick={() => { void modelAction("delete", modelDeleteTarget); setModelDeleteTarget(null); }}>{t("Delete model")}</button></div></section></div>}
     {pluginDeleteTarget && <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setPluginDeleteTarget(null); }}><section className="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="uninstall-plugin-title"><div className="dialog-icon danger">!</div><h2 id="uninstall-plugin-title">{tf("Uninstall {name}?", { name: pluginDeleteTarget.name })}</h2><p>{t("Uninstall moves the plugin to its local recovery folder.")}</p><div className="dialog-actions"><button type="button" className="btn" autoFocus onClick={() => setPluginDeleteTarget(null)}>{t("Cancel")}</button><button type="button" className="btn danger" disabled={!!pluginActionBusy} onClick={() => void uninstallPlugin()}>{t("Uninstall")}</button></div></section></div>}
-    {toast && <div className="toast" role="status"><span>{toast.message}</span>{toast.action && toast.undo && <button type="button" onClick={toast.undo}>{toast.action}</button>}<button type="button" className="toast-close" onClick={() => setToast(null)} aria-label={t("Dismiss")}>×</button></div>}
+    {rewindPrompt && <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !rewindPrompt.busy) setRewindPrompt(null); }}><section className="confirm-dialog rewind-dialog" role="dialog" aria-modal="true" aria-labelledby="rewind-title"><h2 id="rewind-title">{t("Rewind to before this message")}</h2><div className="rewind-quote">{rewindPrompt.text.length > 320 ? rewindPrompt.text.slice(0, 320) + "…" : rewindPrompt.text}</div>{rewindPrompt.preview?.changes?.length ? <div className="rewind-files">{rewindPrompt.preview.changes.slice(0, 12).map((row) => <div className="rewind-file" key={row.path}><span>{row.path}</span><em>{row.will === "delete" ? t("Delete") : t("Restore")}</em></div>)}{rewindPrompt.preview.changes.length > 12 ? <div className="rewind-file"><span>…</span><em>+{rewindPrompt.preview.changes.length - 12}</em></div> : null}</div> : null}<div className="dialog-actions"><button type="button" className="btn ghost" onClick={() => setRewindPrompt(null)} disabled={rewindPrompt.busy}>{t("Cancel")}</button><button type="button" className="btn" onClick={() => void confirmRewind(false)} disabled={rewindPrompt.busy}>{t("Rewind conversation")}</button>{rewindPrompt.preview?.changes?.length ? <button type="button" className="btn primary" onClick={() => void confirmRewind(true)} disabled={rewindPrompt.busy}>{tf("Rewind and restore {count} files", { count: String(rewindPrompt.preview.changes.length) })}</button> : null}</div></section></div>}
+{rewindPickerOpen && <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setRewindPickerOpen(false); }}><section className="confirm-dialog rewind-dialog rewind-picker" role="dialog" aria-modal="true" aria-labelledby="rewind-picker-title"><h2 id="rewind-picker-title">{t("Choose a message to rewind to")}</h2><div className="rewind-picker-list">{messages.map((message, index) => message.role === "user" ? <button type="button" key={message.id || index} className="rewind-pick" onClick={() => { setRewindPickerOpen(false); void openRewind(index); }}><span>{message.content.slice(0, 180) || t("Empty message")}</span></button> : null).reverse()}</div><div className="dialog-actions"><button type="button" className="btn ghost" onClick={() => setRewindPickerOpen(false)}>{t("Cancel")}</button></div></section></div>}
+{officePreviewOpen && <div className="dialog-backdrop office-preview-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) closeOfficePreview(); }}>
+  <section className="office-preview-dialog" role="dialog" aria-modal="true" aria-label={t("Office preview")}>
+    <header className="office-preview-head">
+      <strong title={officePreviewPath}>{officePreviewPath.split(/[\\/]/).pop() || officePreviewPath}</strong>
+      <button type="button" className="btn ghost" onClick={closeOfficePreview}>{t("Close")}</button>
+    </header>
+    <div className="office-preview-body">
+      {officePreviewBusy ? <p className="panel-note">{t("Reading…")}</p>
+        : officePreviewError ? <p className="panel-note" role="alert">{officePreviewError}</p>
+        : officePreviewData?.ok ? (
+          officePreviewData.kind === "docx" ? <div className="office-doc">{officePreviewData.paragraphs.length ? officePreviewData.paragraphs.map((paragraph, index) => <p key={index}>{paragraph}</p>) : <p className="panel-note">{t("No preview available.")}</p>}</div>
+          : officePreviewData.kind === "pptx" ? <div className="office-slides">{officePreviewData.slides.length ? officePreviewData.slides.map((slide) => <section key={slide.index} className="office-slide"><h4>{tf("Slide {n}", { n: String(slide.index) })}</h4>{slide.texts.map((text, index) => <p key={index}>{text}</p>)}</section>) : <p className="panel-note">{t("No preview available.")}</p>}</div>
+          : <div className="office-sheets">{officePreviewData.sheets.length ? officePreviewData.sheets.map((sheet) => <section key={sheet.name} className="office-sheet"><h4>{sheet.name}</h4><div className="office-table-wrap"><table><tbody>{sheet.rows.map((row, rowIndex) => <tr key={rowIndex}>{row.map((cell, cellIndex) => <td key={cellIndex}>{cell}</td>)}</tr>)}</tbody></table></div></section>) : <p className="panel-note">{t("No preview available.")}</p>}</div>
+        ) : <p className="panel-note">{t("No preview available.")}</p>}
+    </div>
+  </section>
+</div>}
+{toast && <div className="toast" role="status"><span>{toast.message}</span>{toast.action && toast.undo && <button type="button" onClick={toast.undo}>{toast.action}</button>}<button type="button" className="toast-close" onClick={() => setToast(null)} aria-label={t("Dismiss")}>×</button></div>}
     {download && <ModelDownloadFooter download={download} lang={lang} remote={remoteActive()}
       onPause={() => stopModelDownload("pause")} onResume={resumeModelDownload}
       onCancel={() => stopModelDownload("cancel")} onDismiss={() => setDownload(null)} />}
@@ -5790,7 +7015,7 @@ function renderAutomation() {
         <p>{t("Friends scan this code, then enter the share password.")}</p>
         {tunnelUrl ? <QrCode text={tunnelUrl} /> : <div className="empty-inline">{t("Start sharing to get a public link.")}</div>}
         {tunnelUrl && <p className="mono qr-link">{tunnelUrl}</p>}
-        <div className="dialog-actions"><button type="button" className="btn" onClick={() => void navigator.clipboard?.writeText(tunnelUrl)} disabled={!tunnelUrl}>{t("Copy link")}</button><button type="button" className="btn primary" autoFocus onClick={() => setQrOpen(false)}>{t("Close")}</button></div>
+        <div className="dialog-actions"><button type="button" className="btn" onClick={() => void copyText(tunnelUrl)} disabled={!tunnelUrl}>{t("Copy link")}</button><button type="button" className="btn primary" autoFocus onClick={() => setQrOpen(false)}>{t("Close")}</button></div>
       </section>
     </div>}
     {closePromptOpen && <div className="dialog-backdrop" role="presentation">

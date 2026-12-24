@@ -4,6 +4,7 @@ import { qrSvg } from "./qr";
 import { MODEL_CATALOG } from "./model-catalog-data";
 import { estimateVramGiB } from "./model-catalog";
 import { passwordStrength } from "./lib/pure.js";
+import { copyText } from "./lib/clipboard.js";
 
 /* ---------------------------------------------------------------- tooltip */
 
@@ -219,6 +220,6 @@ export function ErrorPanel({ title, cause, fix, onFix, details }: {
       {cause && <span>{cause}</span>}
     </div>
     {fix && onFix && <button type="button" className="btn" onClick={onFix}>{fix}</button>}
-    {details && <button type="button" className="panel-link" onClick={() => void navigator.clipboard?.writeText(details)}>{t("Copy details")}</button>}
+    {details && <button type="button" className="panel-link" onClick={() => { void copyText(details); }}>{t("Copy details")}</button>}
   </div>;
 }

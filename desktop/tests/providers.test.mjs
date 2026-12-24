@@ -36,7 +36,19 @@ function recorder(reply) {
 }
 
 function listen(server) {
-  return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve("http://127.0.0.1:" + server.address().port)));
+  // Node fetch rejects a fixed list of "bad ports"; retry if the OS picks one for this fixture.
+  const blocked = new Set([6000, 6566, 6665, 6666, 6667, 6668, 6669, 6679, 6697, 10080]);
+  return new Promise((resolve, reject) => {
+    const attempt = () => {
+      server.listen(0, "127.0.0.1", () => {
+        const port = server.address().port;
+        if (blocked.has(port)) { server.close(() => attempt()); return; }
+        resolve("http://127.0.0.1:" + port);
+      });
+    };
+    server.once("error", reject);
+    attempt();
+  });
 }
 
 function sse(response, events, extraHeaders = {}) {
@@ -488,4 +500,18 @@ describe("tool plumbing in the other three dialects", () => {
     assert.equal(seen[0].body.tools[0].function.name, "fs.write");
     assert.equal(seen[0].body.model, "openclaw/research");
   });
+});
+
+it("keeps a string Ollama error instead of replacing it with only the status", async () => {
+  const { server } = recorder((_, response) => {
+    response.writeHead(400, { "content-type": "application/json" });
+    response.end(JSON.stringify({ error: "this model does not support images" }));
+  });
+  const base = await listen(server);
+  try {
+    await assert.rejects(
+      () => streamProvider({ kind: "ollama", baseUrl: base, model: "text-only" }, [{ role: "user", content: "look" }], new AbortController().signal, () => undefined),
+      (error) => { const parsed = JSON.parse(error.message); assert.equal(parsed.status, 400); assert.equal(parsed.message, "this model does not support images"); return true; },
+    );
+  } finally { server.close(); }
 });

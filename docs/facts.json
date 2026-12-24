@@ -1,8 +1,8 @@
 {
- "jsTests": 702,
- "pythonTests": 50,
- "tools": 63,
- "fastProbes": 56,
- "uiProbes": 7,
+ "jsTests": 997,
+ "pythonTests": 76,
+ "tools": 85,
+ "fastProbes": 57,
+ "uiProbes": 30,
  "pages": 10
 }

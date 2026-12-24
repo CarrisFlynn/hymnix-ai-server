@@ -10,7 +10,7 @@
  * Nothing here touches the workspace itself — the file is outside it — and a note is
  * capped so a runaway loop cannot turn memory into a log.
  */
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
 
@@ -41,11 +41,27 @@ export function loadMemory(path: string): MemoryFile {
   }
 }
 
+function sleepSync(ms: number): void {
+  try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); }
+  catch { const end = Date.now() + ms; while (Date.now() < end) { /* brief fallback */ } }
+}
+
 function saveMemory(path: string, file: MemoryFile): void {
   mkdirSync(dirname(path), { recursive: true });
   const temporary = path + "." + randomUUID().slice(0, 8) + ".tmp";
   writeFileSync(temporary, JSON.stringify(file, null, 2), "utf8");
-  renameSync(temporary, path);
+  for (let attempt = 0; ; attempt += 1) {
+    try { renameSync(temporary, path); return; }
+    catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      const transient = code === "EPERM" || code === "EBUSY" || code === "EACCES";
+      if (!transient || attempt >= 4) {
+        try { unlinkSync(temporary); } catch { /* best effort */ }
+        throw error;
+      }
+      sleepSync(20 * (attempt + 1));
+    }
+  }
 }
 
 /** Notes for one workspace, newest last. */

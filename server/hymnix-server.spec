@@ -25,7 +25,7 @@ datas = [(_VERSION_PATH, '.')]
 _java_jar = os.path.join(_ROOT, 'engine-java', 'build', 'hymnix-engine.jar')
 if os.path.isfile(_java_jar):
     datas.append((_java_jar, os.path.join('engine-java', 'build')))
-for name in ('dashboard.html', 'hymnix-red-white-star.ico', 'hymnix-red-white-star.png', 'icon.ico', 'icon.png', 'key1.wav', 'key2.wav', 'key3.wav', 'splash.png'):
+for name in ('dashboard.html', 'hymnix-future-orbit.ico', 'hymnix-future-orbit.png', 'icon.ico', 'icon.png', 'key1.wav', 'key2.wav', 'key3.wav', 'splash.png'):
     path = _asset(name)
     if path:
         datas.append((path, '.'))
@@ -34,7 +34,7 @@ if os.path.isdir(os.path.join(_SPEC_DIR, 'locales')):
 if os.path.isdir(os.path.join(_SPEC_DIR, 'assets')):
     datas.append((os.path.join(_SPEC_DIR, 'assets'), 'assets'))
 
-_icon = _asset('hymnix-red-white-star.ico') or _asset('icon.ico')
+_icon = _asset('hymnix-future-orbit.ico') or _asset('icon.ico')
 if not _icon:
     raise SystemExit('server icon not found in ' + _SPEC_DIR)
 # Headless backend: never attach a splash screen (no window may appear).

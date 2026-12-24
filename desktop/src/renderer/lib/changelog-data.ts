@@ -20,9 +20,212 @@ export type ChangelogRelease = {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    "version": "1.7.0",
+    "date": "2026-12-21",
+    "latest": true,
+    "headline": {
+      "zh": "精致外壳、Orbit / AI 双模式，以及完整供应商与 Claude Code 入口",
+      "en": "A refined shell, two clear Orbit/AI surfaces, full provider presets and a working Claude Code entry"
+    },
+    "sections": [
+      {
+        "title": {
+          "zh": "界面与交互",
+          "en": "Interface and interaction"
+        },
+        "items": [
+          {
+            "label": {
+              "zh": "迭代",
+              "en": "updates"
+            },
+            "zh": "HTML/JSON 导出（/html、/json、行内 Markdown、自定义文件名、历史/分聊/命令面板入口）、分聊工具隔离与多参考图、DashScope/MiniMax 原生媒体协议；computer.list_windows processName 过滤，UIA automationId/index/windowHandle/scroll_into_view/focus 与 TogglePattern toggleState、SelectionItemPattern isSelected、ValuePattern isReadOnly 与 HelpText、acceleratorKey/itemStatus/isRequiredForForm/isKeyboardFocusable/hasKeyboardFocus；UI outline 节点含 helpText/value；TextPattern 正文/选区；HTML 导出 ## / ### 标题、> 引用块、- / 1. 列表（含 - [ ]/- [x] 任务复选框）、斜体/删除线与分隔线；设置/历史搜索 Escape 清空；computer.click 支持 clickCount 1/2 双击、holdMs 按住时长与 ctrl/shift/alt/meta 修饰键；新增 computer.scroll 滚轮滚动、computer.drag 拖拽（含修饰键）、computer.hover 悬停、computer.toggle_mouse 鼠标按下/释放与 keypress 修饰键；会话菜单/命令面板/历史菜单新增「复制会话为 Markdown」；命令面板/设置侧栏接入归一化分词模糊评分并新增刷新/重启网关与复制上一条回复动作；压缩摘要保留助手结论与工具证据（实时 evidence 已接入自动/手动压缩）；品牌徽标换为「未来轨道」青白标识（白底/透明底源文件存 assets/brand） 与 RangeValuePattern rangeValue/rangeMinimum/rangeMaximum；设置侧栏搜索、Ctrl+F、共享页网关版本徽标。",
+            "en": "HTML/JSON export (/html, /json, inline Markdown, custom filenames, history/sidechat/command-palette entries), sidechat tool isolation and multi-reference images, DashScope/MiniMax native media protocols; computer.list_windows processName filter and UIA automationId/index/windowHandle/scroll_into_view/focus and TogglePattern toggleState, SelectionItemPattern isSelected, ValuePattern isReadOnly and HelpText, acceleratorKey/itemStatus/isRequiredForForm/isKeyboardFocusable/hasKeyboardFocus; UI outline nodes include helpText/value; TextPattern text/selection; HTML export ##/### headings, > blockquotes, - / 1. lists with - [ ]/- [x] task checkboxes, italic/strikethrough and horizontal rules; Escape clears settings/history searches; computer.click clickCount 1/2 double-click, holdMs hold duration and ctrl/shift/alt/meta modifiers; new computer.scroll wheel scrolling, computer.drag with modifiers, computer.hover, computer.toggle_mouse press/release and keypress modifiers; Copy conversation as Markdown added to palette/menus; command palette/settings unified normalized fuzzy search ranking and gateway refresh/restart plus copy-last-reply actions; compaction summary keeps assistant conclusions and tool evidence (live evidence wired into auto/manual fold); brand mark replaced with the white-background Future Orbit logo (cutout and source in assets/brand) and RangeValuePattern rangeValue/rangeMinimum/rangeMaximum; settings search, Ctrl+F and gateway version badge."
+          },
+          {
+            "label": {
+              "zh": "布局",
+              "en": "layout"
+            },
+            "zh": "重做 280px 侧栏、两行会话头部、主题色页签与 880px 阅读列。",
+            "en": "Rebuilt the 280px sidebar, two-row conversation header, theme-accent tabs and 880px reading column."
+          },
+          {
+            "label": {
+              "zh": "分区",
+              "en": "surfaces"
+            },
+            "zh": "Orbit 与普通 AI 常驻双侧切换；普通 AI 隐藏工具策略和执行页签。",
+            "en": "Persistent Orbit/AI switch; plain AI hides tool policy and execution tabs."
+          },
+          {
+            "label": {
+              "zh": "输入卡",
+              "en": "composer"
+            },
+            "zh": "20px 圆角悬浮输入卡、统一的按压和焦点反馈。",
+            "en": "A floating 20px-radius composer with consistent press and focus feedback."
+          },
+          {
+            "label": {
+              "zh": "排版",
+              "en": "typography"
+            },
+            "zh": "界面主字体改为内置 DM Sans，英文问候用 Source Serif 4，中文问候用 Noto Sans SC；会话 14/24、侧栏与控件 14/20，顶栏加入可用菜单，全局导航在 Workspace 上方完整展开。",
+            "en": "The UI now uses bundled DM Sans with Source Serif 4 for English greetings and Noto Sans SC for Chinese; conversation 14/24, sidebar and controls 14/20, working titlebar menus, and global tools fully expanded above Workspace."
+          },
+          {
+            "label": {
+              "zh": "中文",
+              "en": "Chinese"
+            },
+            "zh": "内置 Noto Sans SC 全量中文字体；全站只用一套字号与字重：页面标题 20/28、区块标题 15/22、正文与标签 14/22、按钮与输入 14/20、辅助信息 12/18、终端 14/24、代码 12/20，字重只用 400/500/600，不再出现 10/10.5/11/12.5/13/13.5/14.5 等零碎字号与 450/550/650 等中间字重。所有表单控件统一 36px 高、8px 圆角与同一焦点环，并补齐终端、设置、插件、自动化与推理等级的中文文案；移除标题、按钮下方重复的解释小字。",
+            "en": "Bundled the full Noto Sans SC family. One type scale and three weights (400/500/600) now cover the app: page titles 20/28, section titles 15/22, body and labels 14/22, buttons and inputs 14/20, meta 12/18, terminal 14/24, code 12/20; no 10–13.5px fragments or 450/550/650 weights remain. Form controls share a 36px height, 8px radius and one focus ring. Added Chinese copy for terminal, settings, plugins, automation and reasoning labels, and removed duplicate explanatory microcopy below titles and buttons."
+          },
+          {
+            "label": {
+              "zh": "回退",
+              "en": "rewind"
+            },
+            "zh": "新增回退功能：每条用户消息的操作行新增回退按钮，可在当前会话内撤回该消息及之后的对话，并按需一并恢复这些轮次里由 Orbit 文件工具改过的文件；支持 /rewind 与 /undo 选择消息。每个会话保留最近 50 个检查点。",
+            "en": "Added conversation rewind: every user message gets a rewind action that trims that turn and everything after it in place, optionally restoring files changed by Orbit's file tools; /rewind and /undo pick a message. The latest 50 checkpoints per conversation are kept."
+          },
+          {
+            "label": {
+              "zh": "上下文",
+              "en": "context"
+            },
+            "zh": "新增上下文页：新增侧栏一级「上下文」页，含 7 天 token/费用与对话 KPI、7 天柱状图、最近 28 天活动热力图、提问/回复占比环图和可筛选/搜索的会话卡片（点击跳到该会话的 Context 标签页）；Context 标签页显示占用条、组成、剩余 token、折叠数与最近 8 条演变；/context 在对话里输出同样的报告。",
+            "en": "Added a Context page: a top-level Context page in the sidebar shows 7-day token/cost/conversation KPIs, a 7-day bar chart, a 28-day activity heatmap, a prompt/reply mix donut and filterable session cards that jump to that session's Context tab; the Context tab keeps the usage bar, breakdown, remaining tokens, folded count and latest 8 evolution entries; /context reports the same summary in the conversation."
+          },
+          {
+            "label": {
+              "zh": "搜索",
+              "en": "search"
+            },
+            "zh": "内化搜索核心：web.search 支持 Bing、百度、DuckDuckGo、360、SearXNG 自动顺序回退；设置新增搜索分区，可启停引擎、调整顺序、填写 SearXNG 地址并测试已启用引擎；返回实际生效引擎、失败尝试与回退说明，401/402 冷却 10 分钟、403/429 冷却 60 秒、5xx/超时重试一次。",
+            "en": "Added unified web search: web.search now falls back across Bing, Baidu, DuckDuckGo, 360 and SearXNG; Settings gained a Search section for engine toggles, ordering, a SearXNG URL and an enabled-engine test. Results name the engine used and failed attempts; 401/402 cool down for 10 minutes, 403/429 for 60 seconds, and 5xx/timeouts retry once."
+          },
+          {
+            "label": {
+              "zh": "分聊",
+              "en": "side chat"
+            },
+            "zh": "内化右侧分聊：\/side、Ctrl+Alt+S、选中对话文字后的「分聊」按钮，以及右侧栏分聊列表/输入框；分聊从当前主会话分叉，独立保存且不出现在左侧会话列表。分聊接入共享流式 agent 执行器：代码模式下可调用 Orbit 工具并通过统一审批，流式输出，工具结果回到分聊；右侧栏改为与主对话并排的独立列，消息、分叉分隔线与圆角输入框沿用主聊天视觉。边界：分聊里的工具改动暂不进入 rewind 检查点。",
+            "en": "Added side chat: /side, Ctrl+Alt+S, a Side chat action on selected conversation text, and a right-panel list plus composer. A side chat forks the current conversation, is stored locally and stays out of the left sidebar. It uses the shared streaming agent executor: in Code mode it can call Orbit tools through the same approvals, stream output and feed tool results back into the side thread. The right sidebar is an in-flow column beside the conversation with matching message styling, a fork divider and a rounded composer. Boundary: side-chat tool edits are not yet recorded in rewind checkpoints."
+          },
+          {
+            "label": {
+              "zh": "界面",
+              "en": "ui"
+            },
+            "zh": "界面收敛：空态只保留问候语、输入框和 starter 胶囊，模型服务状态合并成输入框上方的单行状态条；移除底部常驻 GPU/VRAM/RAM 硬件数据；侧栏保持全部 10 个全局入口常驻（Models/Context/Terminal/Automation/Jobs/Gateway/Plugins/Monitor/Changelog/Support 双列网格，不折叠任何入口）；阅读列收窄到 780px、空态与对话态输入框等宽；模型面板收窄为 400px 浮层；标题栏去掉重复 Orbit 胶囊并新增可见「分聊」按钮；侧栏激活项改为中性灰底；输入栏新增上下文占用环，点击打开 Context 页；分聊快捷键 Ctrl+Alt+S 纳入快捷键设置表，可重绑定并检测冲突；设置新增「高级」分组，成本/钩子/记忆从常规移到高级，常规只保留语言与工作区；分聊工具调用现在拥有独立 rewind 检查点（主会话与分聊可并行回退），分聊用户消息新增「回退文件」按钮，审批弹窗不再关闭分聊面板、全部处理后抽屉自动收起；分聊重新支持 read_image，图片进入分聊自己的下一轮上下文（最多 4 张、超出丢弃并提示），不会污染主会话的图片上下文；todo_write 也已恢复，分聊把计划持久化在自己的 side-<id> 计划槽位，不触碰主会话计划；goal.write 也已恢复，分聊目标持久化在 hymnix.goals.v1 的 side-<id> 槽位，不触碰主会话 goal；present 也已恢复，分聊交付物保存在该分聊记录里并显示在分聊面板（最多 4 个），不污染主会话 deliverables；ask_user_question 也已恢复，分聊可打开共享提问弹窗并由用户回答后继续，弹窗期间分聊面板保持打开，已有提问未结束时新提问返回 ask_in_progress；分聊排除工具列表现已清空；computer.get_element / computer.invoke_element 支持按 automationId 匹配 UIA 控件，并新增 index（0-99）选择同名/同 automationId 的第 n 个 enabled 匹配（elementName 与 automationId 至少提供一个，可组合）；新增 computer.get_element 只读工具读取 UIA 元素元数据与 ValuePattern 值（密码字段脱敏并标记 isPassword）；新增 computer.invoke_element：通过 UIA 按窗口标题与控件名执行 Invoke/Toggle/SelectionItem/ValuePattern，不移动鼠标不切换焦点（需审批；可用 value 设置文本控件；新增 action 支持 invoke/toggle/select、expand/collapse、scroll_*/page_* 的 ScrollPattern 滚动、scroll_into_view 的 ScrollItemPattern 与 focus 的 SetFocus）；；computer.screenshot 新增可选 windowHandle（从 computer.list_windows 获取），用 PrintWindow 直接截取指定窗口、不要求窗口在前台；设置页图像生成结果现在统一保存到工作区 `.orbit/generated/`，IPC 结果返回 `path`（与媒体工具一致）；图像生成新增 MiniMax 原生协议自动识别（base 主机含 minimax 时走 `/image_generation`，映射 aspect_ratio、base64/url 响应与 `subject_reference` 参考图，解析 `base_resp` 错误码）；media.generate_image 支持 referenceImagePaths 多参考图（最多 4 张、单张 8MB；OpenAI 兼容编辑多图用 image[]、单图保持 image；Qwen 同步编辑按顺序写入多个 image content；MiniMax 图像集成限 1 张并明确报错；设置页「图像与视频」也支持多参考图：文件选择 multiple、缩略图列表可逐张清除、超过 4 张提示，IPC media-gen:image 解析 referenceImages）；设置页已保存的生成图现在渲染为可点击按钮（title 为 .orbit/generated 路径），点击调用 preview.open 直接打开；记忆存储原子写对 Windows 瞬时 EPERM/EBUSY/EACCES 重命名失败重试最多 4 次（20/40/60/80ms），失败时清理临时文件；远程连接 /health 轮询现在校验远端 gateway 版本（渲染层 gatewayCompatible 抽到 lib/gateway-version.js），主次版本不匹配时把连接状态置为 degraded 并显示版本不兼容提示；命令面板（Ctrl+K）补齐上下文/监控/共享页面入口，并列出全部设置分组（设置 · 分组名）可直接跳转；设置页内 Ctrl/Cmd+F 聚焦并全选设置搜索框，切换设置分组时内容区滚回顶部；设置侧栏新增搜索框：按翻译后的分组名过滤设置项，输入时若当前分组不匹配自动跳到第一个匹配分组，无匹配时显示提示；设置页图像/视频新增协议下拉框（图像 自动/OpenAI 兼容/MiniMax 原生/DashScope 同步/DashScope Qwen 异步；视频 自动/通用异步/MiniMax 原生），保存为 imageGenProtocol / videoGenProtocol，mediaGenerationProviderConfig 与其他工具共用覆盖逻辑；DashScope wan2.6-image 支持多参考图编辑（content 为 text 后接多张 image；参数 size 用 1K/2K/4K 并按 1280*1280→1K、其余→2K 映射，enable_interleave:false）；DashScope 主机且模型为 wan*、qwen-image-max 或 qwen-image-2* 时走同步多模态图像协议（`/api/v1/services/aigc/multimodal-generation/generation`，映射尺寸、prompt_extend/watermark，解析 output.choices 图片与错误码；qwen-image-max/2* 支持 referenceImage 以 image data URL 加入 messages content）；DashScope 主机下 qwen-image / qwen-image-plus 走异步图像协议（X-DashScope-Async 提交并轮询 /tasks/{id}，解析 results URL、job_failed 与 poll_exhausted）；MiniMax 视频主机自动启用原生 text-to-video 协议（/video_generation 提交、/query/video_generation 轮询、file_id 经 /files/retrieve 取 download_url；首尾帧以 data URL 写入 first_frame_image/last_frame_image，仍为 JSON 提交，单帧沿用 8MB 限制）；会话搜索常驻侧栏，会话列表按「已置顶 / 最近」分组；Jobs 空态改为单卡；窄窗（≤1024px）只把侧栏缩到 248px，全部 10 个入口、工作区、搜索与会话始终可见，不折叠、不悬浮覆盖主内容。侧聊气泡/输入栏重复 CSS 定义已合并去重，保留唯一语义规则；type-census 与 sidechat 探针通过。",
+            "en": "UI refinement pass: the empty state now keeps only the greeting, composer and starter pills, with model-service status collapsed into a single line above the composer; removed the permanent GPU/VRAM/RAM footer; kept all ten global sidebar destinations visible in a two-column grid (no entry folded into a More menu); narrowed the reading column to 780px and matched empty/conversation composer widths; limited the model picker to a 400px popover; removed the duplicate Orbit chip from the header and added a visible Side chat button; neutralised active sidebar highlighting."
+          },
+          {
+            "label": {
+              "zh": "网关与远程",
+              "en": "gateway & remote"
+            },
+            "zh": "修复网关与远程连接：本地子代理/complete 统一走 Ollama 直连，不再 401；显式区分 local/cloud/remote 回合目标，无密钥云端不再收到本地网关 key；非 loopback 的明文 HTTP 禁止携带密码或 token，/health 不再附带 Authorization；网关崩溃自动退避重启（有上限），外部网关心跳失败回退自有进程；Sharing 页展示网关错误并可重启，在线客户端数使用真实数据；共享网关支持主机所选云 provider；修复 Ollama 工具消息转换、断开客户端改为临时封禁、客户端断开后停止上游生成、配置热更新与密钥轮换、隧道并发控制、原子写配置；补全 provider 探测与流式完整性检查；Remote 页显示连接错误与实时 Connected 状态，连接时校验网关版本兼容性，remote 心跳每 15 秒并在失败时退避到 60 秒。",
+            "en": "Gateway and remote fixes: local subagents/complete now use direct Ollama routing without 401; explicit local/cloud/remote turn targets stop keyless cloud endpoints from receiving the local gateway key; non-loopback plain HTTP rejects password/token secrets and /health no longer sends Authorization; managed gateways auto-restart with bounded backoff while failed external probes fall back to an owned gateway; Sharing shows gateway errors with a restart action and uses real online-client data; shared gateways can route through the host-selected cloud provider; fixed Ollama tool message conversion, temporary client bans on disconnect, upstream cancellation on client disconnect, hot config reads and key rotation, tunnel concurrency, atomic config writes, plus provider probe and incomplete-stream checks; the Remote page now shows connection errors and live Connected state, checks gateway version compatibility on connect, and polls remote health every 15 seconds with backoff to 60 seconds on failure."
+          },
+          {
+            "label": {
+              "zh": "媒体理解",
+              "en": "media lens"
+            },
+            "zh": "接线媒体理解工具：新增只读的 media.read_image、media.read_video、media.read_audio，返回结构化证据；图片读取头/元数据，视频用 ffprobe/ffmpeg 有界抽帧（默认 6、上限 12，不生成临时文件、不返回 base64），音频默认元数据、可选转写。缺少 ffmpeg/ffprobe、视觉 provider 或转写 provider 时明确报错并保留 attempts/failures；路径受工作区与授权目录约束；图片/音频可选走现有 provider 路由并标注来源。",
+            "en": "Wired media understanding tools: read-only media.read_image, media.read_video and media.read_audio return structured evidence; images read headers/metadata, videos probe with ffprobe/ffmpeg and sample bounded frames (6 default, 12 cap, no temp files or base64), audio returns metadata with optional transcription. Missing ffmpeg/ffprobe, vision provider or transcriber produces explicit errors with attempts/failures; paths are constrained to the workspace and granted roots; optional provider routing uses existing profiles and records its source."
+          },
+          {
+            "label": {
+              "zh": "付费搜索",
+              "en": "paid search"
+            },
+            "zh": "新增 Exa、Tavily、Firecrawl、Parallel 付费搜索适配（密钥从选项或环境变量读取，缺失时明确 provider_unconfigured），并实现多引擎并发合并后端：最多 3 个并发、单引擎超时/冷却、URL 归一化去重、保留命中来源与每引擎 attempts、合并结果最多 20 条。设置页新增 Exa/Tavily/Firecrawl/Parallel 密钥输入并随设置保存、重置清空，付费引擎可在引擎列表启用；新增 multi_search 工具与 web:multi IPC，模型可并发合并多引擎结果。当前付费引擎需在设置里填密钥并启用，或由工具显式指定 provider。",
+            "en": "Added Exa, Tavily, Firecrawl and Parallel paid search adapters (keys from options or env, explicit provider_unconfigured when missing) and a multi-engine merge backend: at most 3 concurrent engines, per-engine timeout/cooldown, normalised URL dedupe, source attribution and per-engine attempts, merged output capped at 20. Settings now has Exa/Tavily/Firecrawl/Parallel key inputs persisted with settings and cleared on reset, paid engines can be enabled in the engine list, and the new multi_search tool plus web:multi IPC let the model concurrently merge several engines. Paid engines require a saved key and enabled engine, or an explicit provider."
+          },
+          {
+            "label": {
+              "zh": "图像与视频生成",
+              "en": "image & video generation"
+            },
+            "zh": "新增图像/视频生成核心模块与 26 个单测：OpenAI 兼容 /images/generations（b64_json/url、最多 4 张、尺寸白名单、5xx 重试一次、401/429 不重试、超时与取消、密钥脱敏）；通用异步视频“提交→轮询→取 URL”协议（有界轮询预算、状态解析、字段/URL 模板、端点仅 http/https 且带密钥强制 HTTPS）。已接主进程 IPC、设置 → 图像与视频面板和 agent 工具 media.generate_image / media.generate_video：设置里配接口地址/API 密钥/模型，可直接生成并预览图片或视频；工具生成的数据图保存到工作区 .orbit/generated/，仅 URL 输出时返回 urls；缺失配置明确 provider_unconfigured。参考图/图生图已接：设置页可选参考图（PNG/JPEG/WebP，≤8MB），带参考图时走 OpenAI 兼容 /images/edits multipart（image 文件字段、model/prompt/n/size/response_format，不手动设 Content-Type，HTTPS 规则不变）；工具 media.generate_image 新增 referenceImagePath（工作区/授权目录读取、≤8MB、扩展名与魔数校验）。视频首尾帧已接：设置页可选首帧/尾帧（PNG/JPEG/WebP ≤8MB），带帧时提交走 multipart 文件字段 first_frame / last_frame（可自定义字段名），无帧保持 JSON；media.generate_video 新增 firstFramePath / lastFramePath（工作区/授权目录、≤8MB、扩展名+魔数校验）。",
+            "en": "Added an image/video generation core with 26 tests: OpenAI-compatible /images/generations (b64_json/url, up to 4 images, size whitelist, one 5xx retry, no retry on 401/429, timeout/cancel, key redaction) and a generic async video submit→poll→URL protocol (bounded polling budget, status parsing, field/URL templates, http(s)-only endpoints with HTTPS required when a key is present). Wired into main-process IPC, Settings → Image and video and the media.generate_image / media.generate_video agent tools: configure base URL/API key/model, generate and preview images or videos, save data images under workspace .orbit/generated/ and return URLs for URL-only outputs; missing config reports provider_unconfigured. Reference-image edits are wired: Settings can pick a reference image (PNG/JPEG/WebP, ≤8MB) and requests switch to OpenAI-compatible /images/edits multipart (image file field plus model/prompt/n/size/response_format, no manual Content-Type, same HTTPS rules); media.generate_image gained referenceImagePath (workspace/granted roots, ≤8MB, extension+magic checks). Video first/last frames are wired: Settings can pick first-frame and last-frame images (PNG/JPEG/WebP ≤8MB); submits switch to multipart fields first_frame / last_frame (field names configurable) while frameless requests remain JSON; media.generate_video gained firstFramePath / lastFramePath with the same root, size and magic checks."
+          },
+          {
+            "label": {
+              "zh": "Sub2API 客户端",
+              "en": "Sub2API client"
+            },
+            "zh": "新增 Sub2API 网关客户端核心模块与 19 个单测：可配置网关地址（默认 https://sub.svpai.net），登录失败自动注册/用户名重试、自动创建/复用/轮换 API 密钥、模型目录同步（403 余额不足回退内置 deepseek-flash、真实目录不混入 builtin）、余额/用量/兑换码、HTTPS 强制、超时/AbortSignal、仅 GET 重试、密码/密钥脱敏。已接主进程 IPC 与设置 → Sub2API 面板：中转站地址、邮箱/密码登录（失败自动注册）、密钥掩码/轮换、模型同步、余额/兑换码、退出登录、应用到对话（创建并选中 Sub2API provider）；token 与完整 API key 只留在主进程内存，不进入 renderer。",
+            "en": "Added a Sub2API gateway client core with 19 tests: configurable base URL (default https://sub.svpai.net), login with automatic registration/username retry, automatic API key creation/reuse/rotation, model sync (403 insufficient balance falls back to builtin deepseek-flash; real catalog excludes builtin), balance/usage/redeem, HTTPS enforcement, timeouts/AbortSignal, GET-only retries, and password/key redaction. Wired into main-process IPC and a Settings → Sub2API panel: gateway URL, email/password login (auto-register on failure), masked key/rotation, model sync, balance/redeem, logout and Apply to chat (creates and selects a Sub2API provider); tokens and the full API key stay in main-process memory and never reach the renderer."
+          },
+          {
+            "label": {
+              "zh": "Office 预览",
+              "en": "Office preview"
+            },
+            "zh": "新增只读 Office 预览核心模块与 13 个单测：内置 ZIP 解析（stored/deflate，拒绝加密/ZIP64/超限/路径遍历），解析 DOCX 段落、PPTX 幻灯片文本（按页号排序）、XLSX 工作表/共享字符串/行列表格（公式缓存值/无缓存显示公式），带条目数/解压大小/文件大小/行列字符上限、工作区与授权目录边界、拒绝宏扩展名与符号链接逃逸。已接主进程 IPC、只读工具 office.preview 与 /office <路径> 内嵌预览弹窗：DOCX 渲染段落、PPTX 分页文本、XLSX 表格滚动查看；支持相对工作区路径与已授权目录，越界/损坏/宏文件返回明确错误码。Slash 命令带参数时 Enter 直接执行，不再被补全吞掉参数。",
+            "en": "Added a read-only Office preview core with 13 tests: a built-in ZIP reader (stored/deflate, rejecting encryption/ZIP64/limits/path traversal) extracts DOCX paragraphs, PPTX slide text in numeric order, and XLSX sheets/shared strings/row tables (cached formula values or =formula). Bounded entries, uncompressed size, file size, rows/columns/cell length, workspace/granted-root checks, macro-extension rejection and symlink-escape protection. Wired into main IPC, the read-only office.preview tool and an inline /office <path> preview dialog: DOCX paragraphs, PPTX slide text and scrollable XLSX tables; accepts workspace-relative paths and granted directories, with clear error codes for outside-root/corrupt/macro files. Slash commands with arguments now execute on Enter instead of being swallowed by completion."
+          },
+          {
+            "label": {
+              "zh": "Windows 桌面自动化",
+              "en": "Windows computer use"
+            },
+            "zh": "新增 Windows 桌面自动化核心模块与 9 个单测（全部注入 fake runner，不触发真实鼠标键盘）：listWindows 枚举可见窗口（上限 100）、getUiOutline 用 UIAutomation 读取控件树（节点/深度上限）、screenshot 截主屏为 PNG、click/typeText/keypress 输入。所有脚本通过 -EncodedCommand 执行，用户数据只走 base64 环境变量；坐标/文本长度/按键白名单校验、超时终止子进程、日志脱敏。已接主进程 IPC 与 6 个本地工具（工具总数 70→76）：computer.list_windows / computer.get_ui_outline 只读，computer.screenshot / computer.click / computer.type_text / computer.keypress 需审批；screenshot 路径限制在临时目录/userData/工作区。真实 PowerShell/UIA 调用尚未在受控桌面手测。",
+            "en": "Added a Windows computer-use core with 9 fake-runner tests (no real mouse/keyboard in tests): listWindows enumerates visible windows (cap 100), getUiOutline reads the UIAutomation control tree with node/depth caps, screenshot captures the primary display to PNG, and click/typeText/keypress perform input. Scripts run via -EncodedCommand with user data only in a base64 env payload; coordinate/text-length/key-whitelist validation, timeout child termination and log redaction are included. Wired into main IPC and six local tools (tools 70→76): computer.list_windows and computer.get_ui_outline are read-only, while computer.screenshot / computer.click / computer.type_text / computer.keypress require approval; screenshot paths are restricted to tmp/userData/workspace. Real PowerShell/UIA execution still needs controlled desktop validation."
+          },
+          {
+            "label": {
+              "zh": "Office 创建",
+              "en": "Office creation"
+            },
+            "zh": "新增 Office 创建核心与 10 个单测：createDocx / createPptx / createXlsx 用 Node 内置 zlib 自写 ZIP（CRC32、deflate/stored）生成 DOCX 段落、PPTX 标题/要点/演讲者备注、XLSX 工作表（inlineStr 单元格）；XML 清洗与转义、表名清洗去重、行列/页数/字符上限、allowedRoots 与符号链接/junction 逃逸校验、默认不覆盖 + 原子写入，并用现有 office-preview 做完整往返解析验证。已接主进程 IPC（office:create-docx / create-pptx / create-xlsx）、preload office.createDocx/createPptx/createXlsx 与 agent 工具 office.create_docx / office.create_pptx / office.create_xlsx（工具总数 76→79）；写操作需审批，只允许工作区与 write 授权目录（read grant 不能写入），默认拒绝覆盖，overwrite 需显式传 true；路径解析忽略 renderer 传入的 allowedRoots。UI 入口已接：输入框 slash 命令 /docx /pptx /xlsx 将当前对话导出（默认写入工作区 orbit-export-*；DOCX 段落、PPTX 每条消息一页、XLSX Messages 表），完成后自动打开 Office 预览；默认拒绝覆盖已有文件，传 --overwrite（或 --force）才覆盖，重复导出会显示已存在提示且不弹预览。真实 Microsoft Word/Excel COM（隐藏窗口只读）打开生成文件验证通过：DOCX 段落与 XLSX 单元格正确；PowerPoint COM 未自动化以避免前台窗口，PPTX 仍以预览往返为准。",
+            "en": "Added an Office creation core with 10 tests: createDocx / createPptx / createXlsx write DOCX paragraphs, PPTX titles/bullets/speaker notes and XLSX sheets (inlineStr cells) using a built-in Node zlib ZIP writer (CRC32, deflate/stored); XML cleaning/escaping, sheet-name sanitizing/dedupe, row/column/slide/character caps, allowedRoots and symlink/junction escape checks, no-overwrite default and atomic writes, round-tripped through the existing office-preview parser. Wired into main IPC (office:create-docx / create-pptx / create-xlsx), preload office.createDocx/createPptx/createXlsx and the office.create_docx / office.create_pptx / office.create_xlsx agent tools (tools 76→79); writes require approval, are limited to the workspace and write-granted directories (read grants never authorize writes), deny overwrite by default unless overwrite:true, and ignore renderer-supplied allowedRoots. Slash commands /docx, /pptx and /xlsx export the current conversation (default orbit-export-* files in the workspace; DOCX paragraphs, one PPTX slide per message, XLSX Messages sheet) and open the Office preview automatically. Existing files are refused by default; --overwrite (or --force) replaces them, and a duplicate export shows an already-exists message without opening a preview. Real hidden-window read-only Word/Excel COM validation opened the generated DOCX/XLSX successfully with correct paragraphs/cells; PowerPoint COM was not automated to avoid a foreground window, so PPTX compatibility rests on preview round-trips."
+          },
+        ]
+      },
+      {
+        "title": {
+          "zh": "模型与 Claude Code",
+          "en": "Providers and Claude Code"
+        },
+        "items": [
+          {
+            "label": {
+              "zh": "供应商",
+              "en": "providers"
+            },
+            "zh": "补齐 OpenAI、Anthropic、DeepSeek、火山方舟与 OpenCode Go 双协议预设。",
+            "en": "Added OpenAI, Anthropic, DeepSeek, Volcengine Ark and dual-protocol OpenCode Go presets."
+          },
+          {
+            "label": {
+              "zh": "接入",
+              "en": "onboarding"
+            },
+            "zh": "供应商表单支持保存前测试连接与拉取模型，自动合并模型列表；新表单预填 DeepSeek 预设，目录改为三列清晰布局。",
+            "en": "The provider form can test the endpoint and load models before saving, merging the results; new forms prefill the DeepSeek preset and the catalog uses a clear three-column layout."
+          },
+          {
+            "label": {
+              "zh": "Claude Code",
+              "en": "Claude Code"
+            },
+            "zh": "修复 Windows 的 claude.cmd 启动，并新增 Orbit 欢迎页一键进入 Claude Code 终端。",
+            "en": "Fixed Windows claude.cmd launch and added a one-click Claude Code terminal entry from Orbit."
+          }
+        ]
+      }
+    ]
+  },
+  {
     "version": "1.5.6",
     "date": "2026-12-13",
-    "latest": true,
+    "latest": false,
     "headline": {
       "zh": "能装完的更新、像任务列表的自动化页，以及一套字号体系",
       "en": "Updates that finish, an automation page shaped like a task list, and one type system"
@@ -151,8 +354,8 @@ export const CHANGELOG: ChangelogRelease[] = [
               "zh": "搜索",
               "en": "search"
             },
-            "zh": "历史页按相关度排序：每词必现、标题优先、显示命中句，中文按字。",
-            "en": "History ranks results: every word present, titles first, the matched sentence shown."
+            "zh": "历史页按相关度排序：每词必现、标题优先、显示命中句，中文按字。 Ctrl+K 命令面板也能按同样的排序搜索已保存的对话，并直接打开选中的那一条。 上下方向键移动高亮，回车打开选中的对话或操作，固定命令也按输入筛选。",
+            "en": "History ranks results: every word present, titles first, the matched sentence shown. Ctrl+K searches saved conversations the same way and opens the chosen one. Arrow keys move the highlight, Enter opens the highlighted result or action, and fixed actions filter by the query."
           }
         ]
       },
@@ -169,6 +372,38 @@ export const CHANGELOG: ChangelogRelease[] = [
             },
             "zh": "输入框一键抓取地址，带来源与标题引用进消息；长页按句子截断。",
             "en": "One composer button quotes a page with its source; long pages are cut at a sentence."
+          }
+        ]
+      },
+      {
+        "title": {
+          "zh": "图片",
+          "en": "Images"
+        },
+        "items": [
+          {
+            "label": {
+              "zh": "视觉输入",
+              "en": "vision input"
+            },
+            "zh": "输入框附带的图片现在真正送给能看图的模型：发送前校验并按 1568 px、1.15 MP 上限缩放，同一轮的工具往返也保留图片。",
+            "en": "Attached pictures really reach vision-capable models: checked and fitted to the same 1568 px / 1.15 MP limits as read_image, and kept through the tool rounds of that turn."
+          },
+          {
+            "label": {
+              "zh": "纯文本",
+              "en": "text only"
+            },
+            "zh": "已知只支持文本的本地模型仍收到文件名提示；接口明确拒绝图片时自动退回文件名并说明，不反复重试。",
+            "en": "Known text-only local models still get the filename notice; a provider that refuses pictures falls back once to filenames with a clear message."
+          },
+          {
+            "label": {
+              "zh": "保存范围",
+              "en": "saved copy"
+            },
+            "zh": "图片在当前运行期间供追问与重新生成使用；写入本机历史或导出时只保留文件名与文字标记，不把图片像素塞进存储。",
+            "en": "Pictures stay available to follow-ups and regeneration for this run; the saved history and exports keep the filename and text markers, not the pixels."
           }
         ]
       },

@@ -48,11 +48,11 @@ _SAFE_REMOTE_TOOLS = {"time.now", "calc", "fs.list", "fs.read", "fs.stat", "sysi
 
 # Tool classes for the three-level policy. Unknown tools count as exec: the most
 # restrictive class below "full".
-_TOOL_READ = {"repo.glob", "repo.status", "repo.diff", "repo.log", "repo.branches", "schedule.list", "schedule.view", "time.now", "calc", "sysinfo", "fs.list", "fs.read", "fs.stat", "repo.tree", "repo.search", "repo.read", "web.fetch", "term.read", "term.list"}
+_TOOL_READ = {"repo.glob", "repo.status", "repo.diff", "repo.log", "repo.branches", "schedule.list", "schedule.view", "time.now", "calc", "sysinfo", "fs.list", "fs.read", "fs.stat", "repo.tree", "repo.search", "repo.read", "web.fetch", "term.read", "term.list", "media.read_image", "media.read_video", "media.read_audio", "office.preview", "computer.list_windows", "computer.get_ui_outline", "computer.get_element"}
 # "write" means "changes this machine", so the workspace policy allows it and the
 # approval queue decides. shell.run belongs here: refusing it under the default
 # policy would make an agent-side command unusable without full access.
-_TOOL_WRITE = {"schedule.create", "schedule.edit", "fs.write", "fs.edit", "patch.apply", "shell.run", "term.start", "term.write", "term.stop", "fs.mkdir", "fs.move", "fs.remove", "test.run", "lsp.rename", "access.request", "mcp.reload"}
+_TOOL_WRITE = {"schedule.create", "schedule.edit", "fs.write", "fs.edit", "patch.apply", "shell.run", "term.start", "term.write", "term.stop", "fs.mkdir", "fs.move", "fs.remove", "test.run", "lsp.rename", "access.request", "mcp.reload", "media.generate_image", "media.generate_video", "computer.screenshot", "computer.click", "computer.scroll", "computer.drag", "computer.hover", "computer.toggle_mouse", "computer.invoke_element", "computer.type_text", "computer.keypress", "office.create_docx", "office.create_pptx", "office.create_xlsx"}
 
 
 def _tool_class(name):
@@ -236,6 +236,120 @@ def _tools_to_text(tools):
         keys = ", ".join((params.get("properties") or {}).keys()) if isinstance(params, dict) else ""
         lines.append("- %s%s%s" % (name, ("：" + desc[:120]) if desc else "", ("（参数：%s）" % keys) if keys else ""))
     return "\n".join(lines)
+
+
+def _ollama_tool_arguments(value):
+    """Ollama wants tool-call arguments as an object, not an OpenAI JSON string."""
+    if isinstance(value, dict):
+        return value
+    if isinstance(value, str):
+        try:
+            parsed = json.loads(value) if value.strip() else {}
+        except Exception:
+            return {}
+        return parsed if isinstance(parsed, dict) else {}
+    return {}
+
+
+def _ollama_image_value(value):
+    """Normalise one image value to what Ollama's images array takes."""
+    if isinstance(value, dict):
+        value = value.get("data")
+    if not isinstance(value, str) or not value:
+        return ""
+    match = re.match(r"^data:[^,]*;base64,(.*)$", value, re.S | re.I)
+    return match.group(1) if match else value
+
+
+def _ollama_content_and_images(message):
+    """OpenAI content (string or part array) -> (text, image payload list)."""
+    content = message.get("content")
+    images = []
+    parts = []
+    if isinstance(content, list):
+        for part in content:
+            if isinstance(part, str):
+                parts.append(part)
+                continue
+            if not isinstance(part, dict):
+                continue
+            ptype = str(part.get("type") or "").lower()
+            if ptype in ("text", "input_text", "output_text") or ("text" in part and ptype not in ("image_url", "input_image", "image")):
+                if isinstance(part.get("text"), str):
+                    parts.append(part["text"])
+            elif ptype in ("image_url", "input_image", "image"):
+                url = None
+                image_field = part.get("image_url")
+                if isinstance(image_field, dict):
+                    url = image_field.get("url")
+                elif isinstance(image_field, str):
+                    url = image_field
+                elif isinstance(part.get("url"), str):
+                    url = part.get("url")
+                elif isinstance(part.get("source"), dict):
+                    src = part["source"]
+                    if src.get("type") == "base64" and isinstance(src.get("data"), str):
+                        url = "data:%s;base64,%s" % (src.get("media_type") or "image/png", src["data"])
+                    elif isinstance(src.get("url"), str):
+                        url = src["url"]
+                image = _ollama_image_value(url)
+                if image:
+                    images.append(image)
+        text = "\n".join(p for p in parts if p)
+    elif content is None:
+        text = ""
+    else:
+        text = str(content)
+    for image in message.get("images") or []:
+        normalized = _ollama_image_value(image)
+        if normalized:
+            images.append(normalized)
+    return text, images
+
+
+def to_ollama_messages(messages):
+    """OpenAI-shaped history -> Ollama /api/chat messages.
+
+    Mirrors desktop/src/main/providers.ts toOllamaMessages: assistant tool_calls
+    carry arguments as objects, tool results name the tool instead of a call id,
+    and multimodal content parts become the message's images array.
+    """
+    rows = []
+    tool_names = {}
+    for message in messages or []:
+        if not isinstance(message, dict):
+            continue
+        role = message.get("role")
+        if role == "assistant" and message.get("tool_calls"):
+            calls = []
+            for tc in message.get("tool_calls") or []:
+                if not isinstance(tc, dict):
+                    continue
+                fn = tc.get("function") if isinstance(tc.get("function"), dict) else {}
+                name = str(fn.get("name") or "")
+                call_id = tc.get("id")
+                if call_id and name:
+                    tool_names[str(call_id)] = name
+                calls.append({"function": {"name": name, "arguments": _ollama_tool_arguments(fn.get("arguments"))}})
+            text, _ = _ollama_content_and_images(message)
+            rows.append({"role": "assistant", "content": text, "tool_calls": calls})
+            continue
+        if role == "tool":
+            text, _ = _ollama_content_and_images(message)
+            row = {"role": "tool", "content": text}
+            name = message.get("name") or message.get("tool_name")
+            if not name:
+                name = tool_names.get(str(message.get("tool_call_id") or ""))
+            if name:
+                row["tool_name"] = str(name)
+            rows.append(row)
+            continue
+        text, images = _ollama_content_and_images(message)
+        row = {"role": role or "user", "content": text}
+        if images:
+            row["images"] = images
+        rows.append(row)
+    return rows
 
 
 # 运行时设置（由服务端 UI 的「终端」页实时同步）
@@ -584,8 +698,7 @@ def _ensure_keys(cfg):
         changed = True
     if changed:
         try:
-            with open(CONFIG_PATH, "w", encoding="utf-8") as f:
-                json.dump(cfg, f, ensure_ascii=False, indent=2)
+            _write_text_atomic(CONFIG_PATH, json.dumps(cfg, ensure_ascii=False, indent=2))
         except Exception:
             pass
     return cfg
@@ -613,9 +726,7 @@ if not str(CFG.get("host_password") or "").strip():
 if "allow_remote" not in CFG:
     CFG["allow_remote"] = True
 try:
-    _CFG_PATH = CONFIG_PATH
-    with open(_CFG_PATH, "w", encoding="utf-8") as _handle:
-        json.dump(CFG, _handle, ensure_ascii=False, indent=2)
+    _save_cfg()
 except Exception:
     pass
 API_KEY = str(CFG["api_key"])
@@ -624,6 +735,24 @@ UP_HOST = CFG["upstream_host"]
 UP_PORT = int(CFG["upstream_port"])
 MAX_BODY = int(CFG["max_body_mb"]) * 1024 * 1024
 ONLINE_TIMEOUT = int(CFG["online_timeout_s"])
+
+
+def _max_body_bytes():
+    """Current body limit: editable in /admin/config, so read it per request."""
+    try:
+        value = int(CFG.get("max_body_mb") or 32)
+    except (TypeError, ValueError):
+        value = 32
+    return max(1, min(value, 1024)) * 1024 * 1024
+
+
+def _online_timeout_s():
+    """Current online window: editable in /admin/config, so read it per use."""
+    try:
+        value = float(CFG.get("online_timeout_s") or 120)
+    except (TypeError, ValueError):
+        value = 120.0
+    return max(1.0, value)
 
 START_TS = time.time()
 LOCK = threading.RLock()
@@ -646,7 +775,8 @@ GATEWAY_STOPPING = threading.Event()
 _BOUND_LISTEN_ADDRESS = None
 OLLAMA_START_TIMEOUT = 20.0
 OLLAMA_PROBE_INTERVAL = 0.25
-TUNNEL_STATE = {"proc": None, "state": "off", "url": "", "started_ever": False, "stopped": False, "log": [], "watchdog": False}
+TUNNEL_LOCK = threading.RLock()
+TUNNEL_STATE = {"proc": None, "state": "off", "url": "", "started_ever": False, "stopped": False, "log": [], "watchdog": False, "generation": 0}
 TUNNEL_LOG = []
 
 
@@ -671,12 +801,22 @@ def _cloudflared_path():
     return ""
 
 
-def _tunnel_pump(proc):
+def _tunnel_pump(proc, generation=None):
     import re as _re
     pattern = _re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com")
+    if generation is None:
+        generation = TUNNEL_STATE.get("generation")
+
+    def current():
+        return (TUNNEL_STATE.get("proc") is proc
+                and TUNNEL_STATE.get("generation") == generation
+                and not TUNNEL_STATE.get("stopped", False))
+
     try:
         for raw in iter(proc.stdout.readline, b""):
             if not raw:
+                break
+            if not current():
                 break
             line = raw.decode("utf-8", "ignore").strip()
             if not line:
@@ -684,14 +824,16 @@ def _tunnel_pump(proc):
             _tunnel_note(line[:200])
             match = pattern.search(line)
             if match:
-                TUNNEL_STATE["url"] = match.group(0)
-                TUNNEL_STATE["state"] = "up"
-                try:
-                    with open(TUNNEL_FILE, "w", encoding="utf-8") as handle:
-                        handle.write(TUNNEL_STATE["url"])
-                except Exception:
-                    pass
-                _tunnel_note("ready: " + TUNNEL_STATE["url"])
+                with TUNNEL_LOCK:
+                    if not current():
+                        break
+                    TUNNEL_STATE["url"] = match.group(0)
+                    TUNNEL_STATE["state"] = "up"
+                    try:
+                        _write_text_atomic(TUNNEL_FILE, TUNNEL_STATE["url"])
+                    except Exception:
+                        pass
+                    _tunnel_note("ready: " + TUNNEL_STATE["url"])
     except Exception as exc:
         _tunnel_note("pump error: %s" % exc)
 
@@ -700,11 +842,12 @@ def _tunnel_watchdog():
     time.sleep(30)
     while True:
         try:
-            if TUNNEL_STATE.get("started_ever") and not TUNNEL_STATE.get("stopped"):
-                proc = TUNNEL_STATE.get("proc")
-                if proc is None or proc.poll() is not None:
-                    _tunnel_note("tunnel lost, reconnecting")
-                    start_tunnel()
+            with TUNNEL_LOCK:
+                if TUNNEL_STATE.get("started_ever") and not TUNNEL_STATE.get("stopped"):
+                    proc = TUNNEL_STATE.get("proc")
+                    if proc is None or proc.poll() is not None:
+                        _tunnel_note("tunnel lost, reconnecting")
+                        start_tunnel()
         except Exception:
             pass
         time.sleep(20)
@@ -713,87 +856,94 @@ def _tunnel_watchdog():
 def start_tunnel():
     # Forwarded identity is only believable while our own tunnel is the hop, so the
     # flag is turned on after a successful spawn and cleared when the tunnel stops.
-    if not str(CFG.get("host_password") or "").strip():
-        TUNNEL_STATE["state"] = "failed"
-        _tunnel_note("refused: share password is empty")
+    with TUNNEL_LOCK:
+        if not str(CFG.get("host_password") or "").strip():
+            TUNNEL_STATE["state"] = "failed"
+            _tunnel_note("refused: share password is empty")
+            return tunnel_status()
+        proc = TUNNEL_STATE.get("proc")
+        if proc is not None and proc.poll() is None:
+            return tunnel_status()
+        exe = _cloudflared_path()
+        if not exe:
+            TUNNEL_STATE["state"] = "failed"
+            _tunnel_note("cloudflared.exe not found")
+            return tunnel_status()
+        port = listen_address()[1]
+        try:
+            proc = subprocess.Popen(
+                [exe, "tunnel", "--url", "http://127.0.0.1:%d" % port, "--no-autoupdate"],
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+        except Exception as exc:
+            TUNNEL_STATE["state"] = "failed"
+            _tunnel_note("spawn failed: %s" % exc)
+            return tunnel_status()
+        generation = int(TUNNEL_STATE.get("generation") or 0) + 1
+        TUNNEL_STATE["generation"] = generation
+        TUNNEL_STATE["proc"] = proc
+        # Forwarded identity is only believable while our own tunnel is the hop.
+        CFG["trust_proxy_headers"] = True
+        try:
+            _save_cfg()
+        except Exception:
+            CFG["trust_proxy_headers"] = False
+        TUNNEL_STATE["state"] = "starting"
+        TUNNEL_STATE["url"] = ""
+        TUNNEL_STATE["started_ever"] = True
+        TUNNEL_STATE["stopped"] = False
+        _tunnel_note("spawned cloudflared pid=%s" % proc.pid)
+        threading.Thread(target=_tunnel_pump, args=(proc, generation), daemon=True).start()
+        if not TUNNEL_STATE.get("watchdog"):
+            TUNNEL_STATE["watchdog"] = True
+            threading.Thread(target=_tunnel_watchdog, daemon=True).start()
         return tunnel_status()
-    proc = TUNNEL_STATE.get("proc")
-    if proc is not None and proc.poll() is None:
-        return tunnel_status()
-    exe = _cloudflared_path()
-    if not exe:
-        TUNNEL_STATE["state"] = "failed"
-        _tunnel_note("cloudflared.exe not found")
-        return tunnel_status()
-    port = listen_address()[1]
-    try:
-        proc = subprocess.Popen(
-            [exe, "tunnel", "--url", "http://127.0.0.1:%d" % port, "--no-autoupdate"],
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        )
-    except Exception as exc:
-        TUNNEL_STATE["state"] = "failed"
-        _tunnel_note("spawn failed: %s" % exc)
-        return tunnel_status()
-    TUNNEL_STATE["proc"] = proc
-    # Forwarded identity is only believable while our own tunnel is the hop.
-    CFG["trust_proxy_headers"] = True
-    try:
-        _save_cfg()
-    except Exception:
-        CFG["trust_proxy_headers"] = False
-    TUNNEL_STATE["state"] = "starting"
-    TUNNEL_STATE["url"] = ""
-    TUNNEL_STATE["started_ever"] = True
-    TUNNEL_STATE["stopped"] = False
-    _tunnel_note("spawned cloudflared pid=%s" % proc.pid)
-    threading.Thread(target=_tunnel_pump, args=(proc,), daemon=True).start()
-    if not TUNNEL_STATE.get("watchdog"):
-        TUNNEL_STATE["watchdog"] = True
-        threading.Thread(target=_tunnel_watchdog, daemon=True).start()
-    return tunnel_status()
 
 
 def stop_tunnel():
-    CFG["trust_proxy_headers"] = False
-    try:
-        _save_cfg()
-    except Exception:
-        pass
-
-    proc = TUNNEL_STATE.get("proc")
+    with TUNNEL_LOCK:
+        CFG["trust_proxy_headers"] = False
+        try:
+            _save_cfg()
+        except Exception:
+            pass
+        # Bump the generation first: a pump thread that is still draining the old
+        # process pipe must not write its stale URL after this stop (or a new start).
+        TUNNEL_STATE["generation"] = int(TUNNEL_STATE.get("generation") or 0) + 1
+        proc = TUNNEL_STATE.get("proc")
+        TUNNEL_STATE["proc"] = None
+        TUNNEL_STATE["state"] = "off"
+        TUNNEL_STATE["url"] = ""
+        TUNNEL_STATE["stopped"] = True
+        try:
+            if os.path.exists(TUNNEL_FILE):
+                os.remove(TUNNEL_FILE)
+        except Exception:
+            pass
     if proc is not None:
         try:
             proc.terminate()
         except Exception:
             pass
-    TUNNEL_STATE["proc"] = None
-    TUNNEL_STATE["state"] = "off"
-    TUNNEL_STATE["url"] = ""
-    TUNNEL_STATE["stopped"] = True
-    try:
-        if os.path.exists(TUNNEL_FILE):
-            os.remove(TUNNEL_FILE)
-    except Exception:
-        pass
     _tunnel_note("stopped")
     return tunnel_status()
 
 
 def tunnel_status():
-    proc = TUNNEL_STATE.get("proc")
-    alive = proc is not None and proc.poll() is None
-    state = TUNNEL_STATE.get("state") or "off"
-    if state == "up" and not alive:
-        state = "lost"
-    return {
-        "ok": True,
-        "state": state,
-        "url": TUNNEL_STATE.get("url") or "",
-        "pid": getattr(proc, "pid", None) if alive else None,
-        "log": TUNNEL_STATE.get("log") or [],
-    }
+    with TUNNEL_LOCK:
+        proc = TUNNEL_STATE.get("proc")
+        alive = proc is not None and proc.poll() is None
+        state = TUNNEL_STATE.get("state") or "off"
+        if state == "up" and not alive:
+            state = "lost"
+        return {
+            "ok": True,
+            "state": state,
+            "url": TUNNEL_STATE.get("url") or "",
+            "pid": getattr(proc, "pid", None) if alive else None,
+            "log": TUNNEL_STATE.get("log") or [],
+        }
 
 
 def read_tunnel_url():
@@ -1020,7 +1170,7 @@ def clients_snapshot():
                 "ua": (c.get("ua") or "")[:120],
                 "first_seen": datetime.fromtimestamp(c["first_seen"]).strftime("%m-%d %H:%M:%S"),
                 "last_seen": datetime.fromtimestamp(c["last_seen"]).strftime("%m-%d %H:%M:%S"),
-                "online": (now - c["last_seen"]) <= ONLINE_TIMEOUT,
+                "online": (now - c["last_seen"]) <= _online_timeout_s(),
                 "requests": c["requests"],
                 "conversations": c.get("conversations", 0),
                 "last_model": c.get("last_model", ""),
@@ -1329,6 +1479,546 @@ def normalized_path(path):
         text = "/" + text
     return text
 
+class CloudUpstreamError(Exception):
+    """Raised when the active cloud provider cannot be called as configured."""
+
+    def __init__(self, message, status=502, raw=""):
+        super().__init__(message)
+        self.status = status
+        self.raw = raw or message
+
+
+def _cloud_backend():
+    """Describe the host-selected cloud provider, or None when sharing is local.
+
+    /admin/cloud and /admin/providers write CFG["chat_source"]="cloud" plus
+    CFG["cloud_api"], so every guest chat path reads the same selection instead
+    of ignoring it and silently forwarding to Ollama.
+    """
+    if str(CFG.get("chat_source") or "local").strip().lower() != "cloud":
+        return None
+    cloud = CFG.get("cloud_api") if isinstance(CFG.get("cloud_api"), dict) else {}
+    kind = _cloud_kind(cloud.get("kind"))
+    base = str(cloud.get("base_url") or "").strip()
+    model = str(cloud.get("model") or "").strip()
+    key = str(cloud.get("api_key") or "")
+    agent = str(cloud.get("agent_id") or "").strip()
+    try:
+        max_tokens = max(0, int(cloud.get("max_tokens") or 0))
+    except (TypeError, ValueError):
+        max_tokens = 0
+    return {
+        "kind": kind,
+        "base_url": base,
+        "model": model,
+        "api_key": key,
+        "agent_id": agent,
+        "max_tokens": max_tokens,
+        "provider_id": str(CFG.get("cloud_active") or ""),
+        "configured": bool(base and model),
+    }
+
+
+def _cloud_model_list(cloud):
+    """Model names the active cloud provider offers, selected model first."""
+    selected = str(cloud.get("model") or "").strip()
+    models = []
+    rows = CFG.get("cloud_providers") if isinstance(CFG.get("cloud_providers"), list) else []
+    provider_id = str(cloud.get("provider_id") or "")
+    for row in rows:
+        if isinstance(row, dict) and provider_id and str(row.get("id") or "") == provider_id:
+            for name in row.get("models") or []:
+                if isinstance(name, str) and name.strip() and name.strip() not in models:
+                    models.append(name.strip())
+            break
+    if selected:
+        models = [selected] + [name for name in models if name != selected]
+    return models
+
+
+def _openclaw_model(model, agent=""):
+    """OpenClaw addresses a model as an agent target (desktop providers.ts)."""
+    model = str(model or "").strip()
+    agent = str(agent or "").strip()
+    if re.match(r"^agent:", model) or re.match(r"^openclaw(:|/)", model):
+        return model
+    if agent and (not model or model == "openclaw"):
+        return "openclaw/" + agent
+    if not model or model == "openclaw":
+        return "openclaw/default"
+    if agent:
+        return "openclaw/" + agent
+    return "openclaw/" + model.lstrip("/")
+
+
+def _cloud_model_name(cloud, requested=""):
+    model = str(cloud.get("model") or "").strip() or str(requested or "").strip()
+    if cloud.get("kind") == "openclaw":
+        return _openclaw_model(model, cloud.get("agent_id") or "")
+    return model
+
+
+def _open_cloud(cloud, suffix, payload, timeout=900):
+    """Open a streaming request against the host-selected cloud provider."""
+    if not cloud.get("configured"):
+        raise CloudUpstreamError("cloud backend is not configured", status=503, raw="cloud_not_configured")
+    base = str(cloud.get("base_url") or "")
+    try:
+        _checked_base_url(base)
+    except ValueError as exc:
+        raise CloudUpstreamError(str(exc), status=503, raw=str(exc))
+    target = _cloud_url(base, suffix)
+    parts = urllib.parse.urlsplit(target)
+    host = parts.hostname or ""
+    port = parts.port or (443 if parts.scheme == "https" else 80)
+    path = parts.path or "/"
+    if parts.query:
+        path += "?" + parts.query
+    kind = cloud.get("kind")
+    headers = {"Content-Type": "application/json", "Accept": "text/event-stream"}
+    key = str(cloud.get("api_key") or "")
+    if kind == "anthropic":
+        headers["anthropic-version"] = "2023-06-01"
+        if key:
+            headers["x-api-key"] = key
+            headers["Authorization"] = "Bearer " + key
+    else:
+        if key:
+            headers["Authorization"] = "Bearer " + key
+        if kind == "openclaw" and cloud.get("agent_id"):
+            headers["x-openclaw-agent-id"] = str(cloud["agent_id"])
+    body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    if parts.scheme == "https":
+        conn = http.client.HTTPSConnection(host, port, timeout=timeout)
+    else:
+        conn = http.client.HTTPConnection(host, port, timeout=timeout)
+    try:
+        conn.request("POST", path, body=body, headers=headers)
+        resp = conn.getresponse()
+    except Exception:
+        try:
+            conn.close()
+        except Exception:
+            pass
+        raise
+    return conn, resp, target
+
+
+def _sse_json_objects(resp):
+    """Yield JSON objects from a cloud SSE / NDJSON stream (or whole JSON body)."""
+    content_type = (resp.getheader("Content-Type", "") or "").lower()
+    if "text/event-stream" in content_type or "application/x-ndjson" in content_type or "ndjson" in content_type:
+        for raw in iter(resp.readline, b""):
+            if not raw:
+                break
+            line = raw.strip()
+            if not line or line.startswith(b":"):
+                continue
+            if line.startswith(b"data:"):
+                data = line[5:].strip()
+                if data == b"[DONE]":
+                    return
+                if not data:
+                    continue
+                try:
+                    obj = json.loads(data.decode("utf-8", "ignore"))
+                except Exception:
+                    continue
+                yield obj
+            elif line.startswith(b"event:") or line.startswith(b"id:") or line.startswith(b"retry:"):
+                continue
+            elif line.startswith(b"{"):
+                try:
+                    yield json.loads(line.decode("utf-8", "ignore"))
+                except Exception:
+                    continue
+        return
+    raw = resp.read()
+    if not raw:
+        return
+    text = raw.decode("utf-8", "ignore").strip()
+    if not text:
+        return
+    try:
+        yield json.loads(text)
+        return
+    except Exception:
+        pass
+    for line in text.splitlines():
+        line = line.strip()
+        if not line.startswith("data:"):
+            continue
+        data = line[5:].strip()
+        if not data or data == "[DONE]":
+            continue
+        try:
+            yield json.loads(data)
+        except Exception:
+            continue
+
+
+def _openai_events_from_obj(obj):
+    if not isinstance(obj, dict):
+        return
+    if obj.get("error"):
+        err = obj.get("error")
+        message = err.get("message") if isinstance(err, dict) else str(err)
+        raise CloudUpstreamError(str(message or "cloud provider error")[:300], status=502,
+                                 raw=json.dumps(obj, ensure_ascii=False)[:1000])
+    choices = obj.get("choices")
+    if isinstance(choices, list) and choices:
+        choice = choices[0] if isinstance(choices[0], dict) else {}
+        delta = choice.get("delta")
+        if not isinstance(delta, dict):
+            delta = choice.get("message") if isinstance(choice.get("message"), dict) else {}
+        for key, kind in (("reasoning_content", "thinking"), ("reasoning", "thinking"), ("content", "text")):
+            value = delta.get(key)
+            if isinstance(value, str) and value:
+                yield {"type": kind, "text": value}
+        calls = delta.get("tool_calls")
+        if isinstance(calls, list):
+            for i, call in enumerate(calls):
+                if not isinstance(call, dict):
+                    continue
+                fn = call.get("function") if isinstance(call.get("function"), dict) else {}
+                args = fn.get("arguments")
+                if args is not None and not isinstance(args, str):
+                    args = json.dumps(args, ensure_ascii=False)
+                yield {"type": "tool_delta", "index": call.get("index", i),
+                       "id": call.get("id"), "name": str(fn.get("name") or ""),
+                       "arguments": args or ""}
+        finish = choice.get("finish_reason")
+        if finish:
+            yield {"type": "finish", "reason": str(finish)}
+    usage = obj.get("usage")
+    if isinstance(usage, dict):
+        event = {"type": "usage"}
+        if usage.get("prompt_tokens") is not None:
+            event["prompt_tokens"] = usage.get("prompt_tokens")
+        if usage.get("completion_tokens") is not None:
+            event["completion_tokens"] = usage.get("completion_tokens")
+        if len(event) > 1:
+            yield event
+
+
+_ANTHROPIC_STOP_REASONS = {"tool_use": "tool_calls", "end_turn": "stop", "max_tokens": "length",
+                           "stop_sequence": "stop", "pause_turn": "stop", "refusal": "stop"}
+
+
+def _anthropic_events_from_obj(obj):
+    if not isinstance(obj, dict):
+        return
+    typ = str(obj.get("type") or "")
+    if typ == "error" or (isinstance(obj.get("error"), dict) and not typ):
+        err = obj.get("error") if isinstance(obj.get("error"), dict) else {}
+        raise CloudUpstreamError(str(err.get("message") or "cloud provider error")[:300], status=502,
+                                 raw=json.dumps(obj, ensure_ascii=False)[:1000])
+    if typ == "message_start":
+        msg = obj.get("message") if isinstance(obj.get("message"), dict) else {}
+        usage = msg.get("usage") if isinstance(msg.get("usage"), dict) else {}
+        if usage.get("input_tokens") is not None:
+            yield {"type": "usage", "prompt_tokens": usage.get("input_tokens")}
+        return
+    if typ == "content_block_start":
+        block = obj.get("content_block") if isinstance(obj.get("content_block"), dict) else {}
+        idx = obj.get("index", 0)
+        btype = str(block.get("type") or "")
+        if btype == "tool_use":
+            yield {"type": "tool_start", "index": idx,
+                   "id": str(block.get("id") or ""), "name": str(block.get("name") or "")}
+        elif btype == "text":
+            text = block.get("text")
+            if isinstance(text, str) and text:
+                yield {"type": "text", "text": text}
+        elif btype == "thinking":
+            thinking = block.get("thinking")
+            if isinstance(thinking, str) and thinking:
+                yield {"type": "thinking", "text": thinking}
+        return
+    if typ == "content_block_delta":
+        delta = obj.get("delta") if isinstance(obj.get("delta"), dict) else {}
+        dtype = str(delta.get("type") or "")
+        idx = obj.get("index", 0)
+        if dtype == "text_delta":
+            text = delta.get("text")
+            if isinstance(text, str) and text:
+                yield {"type": "text", "text": text}
+        elif dtype == "thinking_delta":
+            thinking = delta.get("thinking")
+            if isinstance(thinking, str) and thinking:
+                yield {"type": "thinking", "text": thinking}
+        elif dtype == "input_json_delta":
+            partial = delta.get("partial_json")
+            if isinstance(partial, str):
+                yield {"type": "tool_delta", "index": idx, "arguments": partial}
+        return
+    if typ == "content_block_stop":
+        yield {"type": "tool_end", "index": obj.get("index", 0)}
+        return
+    if typ == "message_delta":
+        delta = obj.get("delta") if isinstance(obj.get("delta"), dict) else {}
+        reason = delta.get("stop_reason")
+        if reason:
+            yield {"type": "finish", "reason": _ANTHROPIC_STOP_REASONS.get(str(reason), str(reason))}
+        usage = obj.get("usage") if isinstance(obj.get("usage"), dict) else {}
+        if usage.get("output_tokens") is not None:
+            yield {"type": "usage", "completion_tokens": usage.get("output_tokens")}
+        if usage.get("input_tokens") is not None:
+            yield {"type": "usage", "prompt_tokens": usage.get("input_tokens")}
+        return
+    if typ == "message_stop":
+        yield {"type": "done"}
+        return
+    if typ in ("message", "") and isinstance(obj.get("content"), list):
+        for idx, block in enumerate(obj.get("content") or []):
+            if not isinstance(block, dict):
+                continue
+            btype = str(block.get("type") or "")
+            if btype == "thinking":
+                thinking = block.get("thinking")
+                if isinstance(thinking, str) and thinking:
+                    yield {"type": "thinking", "text": thinking}
+            elif btype == "text":
+                text = block.get("text")
+                if isinstance(text, str) and text:
+                    yield {"type": "text", "text": text}
+            elif btype == "tool_use":
+                yield {"type": "tool_start", "index": idx,
+                       "id": str(block.get("id") or ""), "name": str(block.get("name") or "")}
+                args = block.get("input")
+                yield {"type": "tool_delta", "index": idx,
+                       "arguments": json.dumps(args if isinstance(args, dict) else {}, ensure_ascii=False)}
+                yield {"type": "tool_end", "index": idx}
+        stop = obj.get("stop_reason")
+        if stop:
+            yield {"type": "finish", "reason": _ANTHROPIC_STOP_REASONS.get(str(stop), str(stop))}
+        usage = obj.get("usage") if isinstance(obj.get("usage"), dict) else {}
+        if usage.get("input_tokens") is not None:
+            yield {"type": "usage", "prompt_tokens": usage.get("input_tokens")}
+        if usage.get("output_tokens") is not None:
+            yield {"type": "usage", "completion_tokens": usage.get("output_tokens")}
+
+
+def _cloud_events(cloud, resp):
+    """Normalise either cloud dialect into internal delta events."""
+    parser = _anthropic_events_from_obj if cloud.get("kind") == "anthropic" else _openai_events_from_obj
+    for obj in _sse_json_objects(resp):
+        produced = parser(obj)
+        if produced is None:
+            continue
+        for event in produced:
+            yield event
+            if event.get("type") == "done":
+                return
+
+
+def _aggregate_cloud_events(events):
+    state = {"text": [], "thinking": [], "calls": {}, "finish": "", "usage": {}}
+    for event in events:
+        typ = event.get("type")
+        if typ == "text":
+            state["text"].append(str(event.get("text") or ""))
+        elif typ == "thinking":
+            state["thinking"].append(str(event.get("text") or ""))
+        elif typ in ("tool_start", "tool_delta"):
+            idx = event.get("index", 0)
+            entry = state["calls"].setdefault(idx, {"id": "", "name": "", "arguments": ""})
+            if event.get("id") and not entry["id"]:
+                entry["id"] = str(event.get("id"))
+            name = str(event.get("name") or "")
+            if name:
+                if not entry["name"]:
+                    entry["name"] = name
+                elif name != entry["name"] and not entry["name"].endswith(name):
+                    entry["name"] += name
+            args = event.get("arguments")
+            if isinstance(args, str):
+                entry["arguments"] += args
+            elif args is not None:
+                entry["arguments"] += json.dumps(args, ensure_ascii=False)
+        elif typ == "finish":
+            state["finish"] = str(event.get("reason") or "")
+        elif typ == "usage":
+            if event.get("prompt_tokens") is not None:
+                state["usage"]["prompt_tokens"] = event.get("prompt_tokens")
+            if event.get("completion_tokens") is not None:
+                state["usage"]["completion_tokens"] = event.get("completion_tokens")
+    state["text"] = "".join(state["text"])
+    state["thinking"] = "".join(state["thinking"])
+    calls = []
+    for idx in sorted(state["calls"]):
+        entry = state["calls"][idx]
+        if not entry["name"]:
+            continue
+        calls.append({"id": entry["id"] or ("call_%d" % idx), "name": entry["name"],
+                      "arguments": entry["arguments"] or "{}"})
+    state["calls"] = calls
+    return state
+
+
+def _cloud_events_to_ollama_frames(cloud, resp, model, collected=None):
+    """Yield Ollama NDJSON bytes from a cloud stream (used by the Anthropic adapter)."""
+    calls = {}
+    order = []
+    usage = {}
+    for event in _cloud_events(cloud, resp):
+        typ = event.get("type")
+        if typ in ("text", "thinking"):
+            piece = str(event.get("text") or "")
+            if not piece:
+                continue
+            if collected is not None:
+                collected.setdefault("text" if typ == "text" else "thinking", []).append(piece)
+            message = {"role": "assistant", "content": piece if typ == "text" else "",
+                       "thinking": piece if typ == "thinking" else ""}
+            yield (json.dumps({"model": model, "message": message, "done": False}, ensure_ascii=False) + "\n").encode("utf-8")
+        elif typ in ("tool_start", "tool_delta"):
+            idx = event.get("index", 0)
+            if idx not in calls:
+                calls[idx] = {"id": "", "name": "", "arguments": ""}
+                order.append(idx)
+            entry = calls[idx]
+            if event.get("id") and not entry["id"]:
+                entry["id"] = str(event.get("id"))
+            name = str(event.get("name") or "")
+            if name:
+                if not entry["name"]:
+                    entry["name"] = name
+                elif name != entry["name"] and not entry["name"].endswith(name):
+                    entry["name"] += name
+            args = event.get("arguments")
+            if isinstance(args, str):
+                entry["arguments"] += args
+            elif args is not None:
+                entry["arguments"] += json.dumps(args, ensure_ascii=False)
+        elif typ == "usage":
+            if event.get("prompt_tokens") is not None:
+                usage["prompt_tokens"] = event.get("prompt_tokens")
+            if event.get("completion_tokens") is not None:
+                usage["completion_tokens"] = event.get("completion_tokens")
+    ready = []
+    for idx in sorted(calls):
+        entry = calls[idx]
+        if not entry["name"]:
+            continue
+        ready.append({"function": {"name": entry["name"], "arguments": entry["arguments"] or "{}"}})
+    if collected is not None:
+        collected["tool_names"] = [call["function"]["name"] for call in ready]
+        collected["usage"] = dict(usage)
+    if ready:
+        message = {"role": "assistant", "content": "", "tool_calls": ready}
+        yield (json.dumps({"model": model, "message": message, "done": False}, ensure_ascii=False) + "\n").encode("utf-8")
+    final = {"model": model, "message": {"role": "assistant", "content": ""}, "done": True,
+             "prompt_eval_count": usage.get("prompt_tokens", 0), "eval_count": usage.get("completion_tokens", 0)}
+    yield (json.dumps(final, ensure_ascii=False) + "\n").encode("utf-8")
+
+
+def _guess_image_mime(data):
+    if not isinstance(data, str):
+        return "image/png"
+    head = data[:16]
+    if head.startswith("/9j/"):
+        return "image/jpeg"
+    if head.startswith("R0lGOD"):
+        return "image/gif"
+    if head.startswith("UklGR"):
+        return "image/webp"
+    return "image/png"
+
+
+def _ollama_to_openai_messages(messages):
+    """Best-effort Ollama chat history -> OpenAI messages for the cloud adapter."""
+    out = []
+    name_to_id = {}
+    counter = [0]
+    for message in messages or []:
+        if not isinstance(message, dict):
+            continue
+        role = message.get("role")
+        content = message.get("content")
+        if role == "assistant":
+            calls = []
+            for call in message.get("tool_calls") or []:
+                if not isinstance(call, dict):
+                    continue
+                fn = call.get("function") if isinstance(call.get("function"), dict) else {}
+                name = str(fn.get("name") or "")
+                args = fn.get("arguments")
+                if not isinstance(args, str):
+                    args = json.dumps(args if isinstance(args, dict) else {}, ensure_ascii=False)
+                call_id = str(call.get("id") or ("call_%d" % counter[0]))
+                counter[0] += 1
+                if name:
+                    name_to_id[name] = call_id
+                calls.append({"id": call_id, "type": "function",
+                              "function": {"name": name, "arguments": args}})
+            row = {"role": "assistant", "content": content if isinstance(content, str) else ("" if content is None else str(content))}
+            if calls:
+                row["tool_calls"] = calls
+            out.append(row)
+            continue
+        if role == "tool":
+            call_id = str(message.get("tool_call_id") or "")
+            name = message.get("tool_name") or message.get("name")
+            if not call_id and name:
+                call_id = name_to_id.get(str(name), "")
+            row = {"role": "tool", "content": content if isinstance(content, str) else ("" if content is None else str(content))}
+            if call_id:
+                row["tool_call_id"] = call_id
+            if name:
+                row["name"] = str(name)
+            out.append(row)
+            continue
+        images = message.get("images") if isinstance(message.get("images"), list) else []
+        if images:
+            parts = []
+            text = content if isinstance(content, str) else ""
+            if text:
+                parts.append({"type": "text", "text": text})
+            for image in images:
+                if not isinstance(image, str) or not image:
+                    continue
+                url = image if image.startswith("data:") else ("data:%s;base64,%s" % (_guess_image_mime(image), image))
+                parts.append({"type": "image_url", "image_url": {"url": url}})
+            out.append({"role": role if role in ("system", "user") else "user", "content": parts})
+        else:
+            out.append({"role": role or "user", "content": content if isinstance(content, str) else ("" if content is None else str(content))})
+    return out
+
+
+def _prepare_cloud_request(cloud, openai_payload):
+    """OpenAI-shaped request -> (suffix, upstream_body, model) for the cloud dialect."""
+    model = _cloud_model_name(cloud, str(openai_payload.get("model") or ""))
+    if cloud.get("kind") == "anthropic":
+        from hxcore import anthropic as _anthropic
+        body = _anthropic.openai_to_anthropic(openai_payload, model, cloud.get("max_tokens") or 0)
+        body["stream"] = True
+        return "/messages", body, model
+    body = {"model": model,
+            "messages": openai_payload.get("messages") if isinstance(openai_payload.get("messages"), list) else [],
+            "stream": True}
+    for key in ("temperature", "top_p", "max_tokens", "stop", "tool_choice", "presence_penalty",
+                "frequency_penalty", "seed", "response_format", "parallel_tool_calls", "reasoning_effort",
+                "max_completion_tokens"):
+        if openai_payload.get(key) is not None:
+            body[key] = openai_payload[key]
+    if not body.get("max_tokens") and cloud.get("max_tokens"):
+        body["max_tokens"] = cloud["max_tokens"]
+    if openai_payload.get("tools"):
+        body["tools"] = openai_payload["tools"]
+    return "/chat/completions", body, model
+
+
+def _cloud_health_info():
+    cloud = _cloud_backend()
+    if cloud is None:
+        return {"active": False, "configured": False, "kind": "", "model": "", "provider_id": "", "models": 0}
+    models = _cloud_model_list(cloud)
+    return {"active": True, "configured": bool(cloud.get("configured")), "kind": cloud.get("kind") or "openai",
+            "model": cloud.get("model") or "", "provider_id": cloud.get("provider_id") or "",
+            "models": len(models)}
+
+
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
@@ -1380,8 +2070,20 @@ class Handler(BaseHTTPRequestHandler):
         alone cannot prove the caller is the desktop app on this machine.
         cloudflared tags every forwarded request, and those markers disqualify it.
         """
-        # Same rule as _proxied(), by construction rather than by coincidence.
+        # A LAN peer is not local either: _proxied() returns False for non-loopback
+        # sockets, so "not proxied" alone trusted every computer on the network.
+        peer = self.client_address[0] if self.client_address else ""
+        if peer not in ("127.0.0.1", "::1"):
+            return False
         return not self._proxied()
+
+    def _reveal_requested(self):
+        """True when the query string explicitly asks for reveal=1."""
+        try:
+            query = urllib.parse.urlparse(self.path or "").query
+            return urllib.parse.parse_qs(query).get("reveal", [""])[0] == "1"
+        except Exception:
+            return False
 
     def _cors_origin(self):
         """Only the desktop shell and loopback pages may read our responses.
@@ -1445,7 +2147,7 @@ class Handler(BaseHTTPRequestHandler):
             raise ValueError("invalid content length")
         if n <= 0:
             return b""
-        if n > MAX_BODY:
+        if n > _max_body_bytes():
             raise ValueError("body too large")
         return self.rfile.read(n)
 
@@ -1496,7 +2198,7 @@ class Handler(BaseHTTPRequestHandler):
         # Hand it out only to the desktop app on this machine, and never to a
         # request that came through the public tunnel.
         password = str(CFG.get("host_password") or "")
-        reveal = "reveal=1" in (self.path or "") and self._direct_local()
+        reveal = self._reveal_requested() and self._direct_local()
         return self._json(200, {
             "ok": True,
             "host_name": CFG.get("host_name") or "",
@@ -1576,13 +2278,40 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(400, {"ok": False, "error": "invalid_payload"})
         changed = {}
         rejected = []
+        rotated = None
         for key, value in payload.items():
             if key not in self.CONFIG_EDITABLE:
                 rejected.append(key)
                 continue
             current = CFG.get(key)
-            if isinstance(current, bool):
-                value = bool(value)
+            if key == "tool_policy":
+                value = str(value or "").strip().lower()
+                if value not in ("read", "workspace", "full"):
+                    rejected.append(key)
+                    continue
+            elif key == "max_body_mb":
+                try:
+                    value = int(value)
+                except Exception:
+                    rejected.append(key)
+                    continue
+                if value < 1 or value > 1024:
+                    rejected.append(key)
+                    continue
+            elif key == "online_timeout_s":
+                try:
+                    value = int(value)
+                except Exception:
+                    rejected.append(key)
+                    continue
+                if value < 1 or value > 86400:
+                    rejected.append(key)
+                    continue
+            elif isinstance(current, bool):
+                if isinstance(value, str):
+                    value = value.strip().lower() in ("1", "true", "yes", "on")
+                else:
+                    value = bool(value)
             elif isinstance(current, int) and not isinstance(current, bool):
                 try:
                     value = int(value)
@@ -1597,6 +2326,13 @@ class Handler(BaseHTTPRequestHandler):
                     continue
             else:
                 value = str(value)
+            if key == "allow_remote":
+                # Same revocation rule as /admin/network: closing sharing must spend
+                # the key a guest already holds, or the guest stays connected forever.
+                if bool(CFG.get("allow_remote")) and not bool(value):
+                    rotated = secrets.token_urlsafe(32)
+                    CFG["api_key"] = rotated
+                    globals()["API_KEY"] = rotated
             CFG[key] = value
             changed[key] = value
         if changed:
@@ -1605,8 +2341,12 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 pass
             _sync_runtime(CFG)
+            HEALTH_CACHE["payload"] = None
             append_log("config-%s.jsonl" % _today(), {"t": time.strftime("%Y-%m-%d %H:%M:%S"), "changed": changed})
-        return self._json(200, {"ok": True, "changed": changed, "rejected": rejected})
+        result = {"ok": True, "changed": changed, "rejected": rejected}
+        if rotated:
+            result.update(rotated=True, api_key=rotated)
+        return self._json(200, result)
 
     # ---------- provider profiles ----------
     def _providers(self):
@@ -1647,6 +2387,7 @@ class Handler(BaseHTTPRequestHandler):
             _write_text_atomic(CONFIG_PATH, json.dumps(CFG, ensure_ascii=False, indent=2))
         except Exception:
             pass
+        HEALTH_CACHE["payload"] = None
 
     def _probe_provider_models(self, row):
         kind = _cloud_kind(row.get("kind"))
@@ -1655,12 +2396,16 @@ class Handler(BaseHTTPRequestHandler):
         if not base:
             raise ValueError("base_url_missing")
         _checked_base_url(base)
-        url = _cloud_url(base, "/models")
+        opencode_go = re.match(r"^https://opencode\.ai/inference/go/(?:openai|anthropic)/v1/?$", base, re.I)
+        url = "https://opencode.ai/inference/go/v1/models" if opencode_go else _cloud_url(base, "/models")
         headers = {"Accept": "application/json"}
         if key:
             headers["Authorization"] = "Bearer " + key
+        if opencode_go:
+            headers["x-opencode-session"] = "hymnix-gateway"
         if kind == "anthropic":
-            url += "?limit=100"
+            if not opencode_go:
+                url += "?limit=100"
             if key:
                 headers["x-api-key"] = key
             headers["anthropic-version"] = "2023-06-01"
@@ -1677,7 +2422,8 @@ class Handler(BaseHTTPRequestHandler):
         return sorted(set(found))[:500]
 
     def _admin_providers(self):
-        return self._json(200, self._providers_payload())
+        reveal = self._reveal_requested() and self._direct_local()
+        return self._json(200, self._providers_payload(reveal=reveal))
 
     def _admin_providers_save(self):
         payload = self._read_json_body()
@@ -1819,7 +2565,7 @@ class Handler(BaseHTTPRequestHandler):
         # The desktop client streams chat itself, so it needs the real key after a
         # restart. Hand it out only to a direct loopback caller that already proved
         # the admin key — a request through the public tunnel fails the IP check.
-        if "reveal=1" in (self.path or "") and self._ip() in ("127.0.0.1", "::1"):
+        if self._reveal_requested() and self._direct_local():
             payload["api_key"] = cloud.get("api_key") or ""
         return self._json(200, payload)
 
@@ -1861,6 +2607,7 @@ class Handler(BaseHTTPRequestHandler):
             _write_text_atomic(CONFIG_PATH, json.dumps(CFG, ensure_ascii=False, indent=2))
         except Exception:
             pass
+        HEALTH_CACHE["payload"] = None
         return self._admin_cloud()
 
     def _admin_cloud_test(self):
@@ -1936,6 +2683,7 @@ class Handler(BaseHTTPRequestHandler):
             _write_text_atomic(CONFIG_PATH, json.dumps(CFG, ensure_ascii=False, indent=2))
         except Exception:
             pass
+        HEALTH_CACHE["payload"] = None
         _tunnel_note("host identity updated")
         if rotated:
             # Shown once, to the host's own admin surface; never in /health.
@@ -2133,12 +2881,17 @@ class Handler(BaseHTTPRequestHandler):
                 if HEALTH_CACHE["payload"] and _now - HEALTH_CACHE["at"] < 5:
                     return self._json(200, HEALTH_CACHE["payload"])
                 st = upstream_status()
+                cloud_info = _cloud_health_info()
+                cloud_active = bool(cloud_info.get("active"))
                 payload = {"ok": True, "gateway": VERSION,
                            "tunnel": read_tunnel_url(),
                            "ollama": st["online"],
-                           "models": len(st["models"]),
+                           "models": (cloud_info.get("models") or 0) if cloud_active else len(st["models"]),
                            "clients_online": sum(1 for c in clients_snapshot() if c["online"]),
-                           "uptime_s": int(time.time() - START_TS)}
+                           "uptime_s": int(time.time() - START_TS),
+                           "backend": "cloud" if cloud_active else "local",
+                           "ready": bool(cloud_info.get("configured")) if cloud_active else bool(st["online"]),
+                           "cloud": cloud_info}
                 HEALTH_CACHE["payload"] = payload
                 HEALTH_CACHE["at"] = _now
                 return self._json(200, payload)
@@ -2149,7 +2902,7 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/v1/messages" and method == "POST":
                 return self._anthropic_messages()
             return self._proxy(method, path, parsed.query)
-        except BrokenPipeError:
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             pass
         except Exception:
             traceback.print_exc()
@@ -2159,6 +2912,8 @@ class Handler(BaseHTTPRequestHandler):
                 pass
     # ---------- 管理接口 ----------
     def _tools_catalog(self):
+        if banned(self._ip()):
+            return self._json(429, {"ok": False, "error": "too_many_attempts"})
         if not self._api_key_ok():
             return self._json(401, {"ok": False, "error": "unauthorized"})
         try:
@@ -2181,6 +2936,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(500, {"ok": False, "error": "tools_catalog_unavailable"})
 
     def _tools_call(self):
+        if banned(self._ip()):
+            return self._json(429, {"ok": False, "error": "too_many_attempts"})
         if not self._api_key_ok():
             return self._json(401, {"ok": False, "error": "unauthorized"})
         try:
@@ -2382,6 +3139,8 @@ class Handler(BaseHTTPRequestHandler):
         return obj
 
     def _files_api(self, path, raw_query):
+        if banned(self._ip()):
+            return self._json(429, {"ok": False, "error": "too_many_attempts"})
         if not self._api_key_ok():
             return self._json(401, {"ok": False, "error": "unauthorized"})
         try:
@@ -2470,13 +3229,10 @@ class Handler(BaseHTTPRequestHandler):
         """
         if not bool(CFG.get("tools_local_only", True)):
             return True
-        peer = self.client_address[0] if self.client_address else ""
-        if peer not in ("127.0.0.1", "::1"):
-            return False
         # Any forwarded header means the request reached us through a proxy, trusted or
         # not, so it is not the person at this machine. 1.5.5 briefly asked only for a
         # *trusted* identity here, which let a reverse proxy read the workspace.
-        return not self._proxied()
+        return self._direct_local()
 
     def _api_key_ok(self):
         got = self._key()
@@ -2798,6 +3554,7 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == "/admin/status":
             st = upstream_status()
+            cloud_info = _cloud_health_info()
             with LOCK:
                 clients = clients_snapshot()
                 recent = list(RECENT)[-30:][::-1]
@@ -2808,6 +3565,8 @@ class Handler(BaseHTTPRequestHandler):
                             "uptime_s": int(time.time() - START_TS),
                             "listen": "%s:%s" % listen_address()},
                 "ollama": st,
+                "backend": "cloud" if cloud_info.get("active") else "local",
+                "cloud": cloud_info,
                 "tunnel": read_tunnel_url(),
                 "clients": clients,
                 "online": sum(1 for c in clients if c["online"]),
@@ -2844,10 +3603,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(400, {"ok": False, "error": "invalid_ip"})
             with LOCK:
                 removed = CLIENTS.pop(ip, None)
+                if removed is not None:
+                    # A disconnect has to revoke access, not just hide the row: the
+                    # guest still holds the shared API key, so ban this IP until the
+                    # existing temporary-ban expiry (BAN_SECONDS) runs out.
+                    BANS[ip] = (time.time() + BAN_SECONDS, "disconnected")
             if removed is None:
                 return self._json(404, {"ok": False, "error": "unknown_client", "ip": ip})
             log_event("client_disconnect", ip=ip, ua=(removed.get("ua") or "")[:120])
-            return self._json(200, {"ok": True, "ip": ip, "count": len(CLIENTS)})
+            return self._json(200, {"ok": True, "ip": ip, "count": len(CLIENTS), "banned_seconds": BAN_SECONDS})
 
         if path == "/admin/history":
             q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
@@ -2883,11 +3647,577 @@ class Handler(BaseHTTPRequestHandler):
         return r
 
     def _sse(self, obj):
+        # A failed client write is a disconnect, not something to swallow: callers
+        # must stop reading the upstream and close it, otherwise the model keeps
+        # generating for a client that is already gone.
+        self.wfile.write(("data: " + json.dumps(obj, ensure_ascii=False) + "\n\n").encode("utf-8"))
+        self.wfile.flush()
+
+
+
+
+    # ---------- host-selected cloud backend ----------
+    def _cloud_unavailable(self, cloud, anthropic=False):
+        message = "The host selected a cloud provider, but its base URL or model is missing."
+        if anthropic:
+            return self._json(503, {"type": "error", "error": {"type": "api_error", "message": message}})
+        return self._json(503, {"error": {"code": "cloud_not_configured", "message": message,
+                                          "provider": cloud.get("kind") or "openai"}})
+
+    def _cloud_tags(self, cloud):
+        if not cloud.get("configured"):
+            return self._cloud_unavailable(cloud)
+        rows = []
+        now = _now_iso()
+        for name in _cloud_model_list(cloud):
+            rows.append({"name": name, "model": name, "size": 0, "modified_at": now, "loaded": True,
+                         "details": {"format": "cloud", "family": str(cloud.get("kind") or "openai")}})
+        return self._json(200, {
+            "models": rows,
+            "backend": "cloud",
+            "cloud": {"kind": cloud.get("kind"), "model": cloud.get("model"),
+                      "provider_id": cloud.get("provider_id")},
+        })
+
+    def _cloud_chat_completions(self, payload, ip, ua, cloud):
+        """Guest /v1/chat/completions, routed to the cloud provider the host chose."""
+        if not cloud.get("configured"):
+            return self._cloud_unavailable(cloud)
+        if not isinstance(payload, dict):
+            return self._json(400, {"error": {"code": "invalid_request", "message": "body must be an object"}})
+        stream = bool(payload.get("stream", False))
+        model_requested = str(payload.get("model") or cloud.get("model") or "").strip()
         try:
-            self.wfile.write(("data: " + json.dumps(obj, ensure_ascii=False) + "\n\n").encode("utf-8"))
+            suffix, upstream_payload, model = _prepare_cloud_request(cloud, payload)
+        except Exception as exc:
+            return self._json(400, {"error": {"code": "invalid_request", "message": str(exc)[:200]}})
+        provider = "cloud:" + str(cloud.get("kind") or "openai")
+        client = touch_client(ip, ua, model=model)
+        with LOCK:
+            STATS["requests"] += 1
+        t0 = time.time()
+        s0 = _gpu_snapshot()
+        meta = {"ip": ip, "ua": ua, "model": model, "model_requested": model_requested, "provider": provider,
+                "path": "/v1/chat/completions[cloud]", "stream": stream,
+                "messages": payload.get("messages") or [],
+                "tools": [((t.get("function") or {}).get("name")) for t in (payload.get("tools") or []) if isinstance(t, dict)],
+                "_t0": t0, "_ts": t0}
+        cloud_url = _cloud_url(cloud.get("base_url") or "", suffix)
+        try:
+            conn, resp, url = _open_cloud(cloud, suffix, upstream_payload)
+        except CloudUpstreamError as exc:
+            code = "cloud_not_configured" if exc.raw == "cloud_not_configured" else "cloud_error"
+            if exc.status >= 500 and code == "cloud_error":
+                status, body_obj = _error_response(status=exc.status, raw=exc.raw, upstream_url=cloud_url,
+                                                   provider=cloud.get("kind"), model=model)
+                return self._json(status, body_obj)
+            return self._json(exc.status if exc.status >= 400 else 502,
+                              {"error": {"code": code, "message": str(exc)[:300], "provider": cloud.get("kind")}})
+        except Exception as exc:
+            status, body_obj = _error_response(exc=exc, upstream_url=cloud_url,
+                                               provider=cloud.get("kind"), model=model)
+            return self._json(status, body_obj)
+        client_gone = False
+        try:
+            if resp.status != 200:
+                try:
+                    raw_error = resp.read(8192)
+                except Exception:
+                    raw_error = b""
+                status, body_obj = _error_response(status=resp.status, raw=raw_error.decode("utf-8", "ignore"),
+                                                   upstream_url=url, provider=cloud.get("kind"), model=model)
+                return self._json(status, body_obj)
+            if stream:
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+                self.send_header("Cache-Control", "no-cache")
+                self.send_header("Connection", "close")
+                self.end_headers()
+                self.close_connection = True
+                text_parts, think_parts, usage = [], [], {}
+                tool_indices = set()
+                finish = ""
+                sent = False
+                try:
+                    for event in _cloud_events(cloud, resp):
+                        typ = event.get("type")
+                        if typ == "text":
+                            piece = str(event.get("text") or "")
+                            if not piece:
+                                continue
+                            text_parts.append(piece)
+                            sent = True
+                            self._sse({"id": "chatcmpl-stream", "object": "chat.completion.chunk", "model": model,
+                                       "choices": [{"index": 0, "delta": {"content": piece}}]})
+                        elif typ == "thinking":
+                            piece = str(event.get("text") or "")
+                            if not piece:
+                                continue
+                            think_parts.append(piece)
+                            sent = True
+                            self._sse({"id": "chatcmpl-stream", "object": "chat.completion.chunk", "model": model,
+                                       "choices": [{"index": 0, "delta": {"reasoning_content": piece}}]})
+                        elif typ == "tool_start":
+                            idx = event.get("index", 0)
+                            tool_indices.add(idx)
+                            sent = True
+                            self._sse({"id": "chatcmpl-stream", "object": "chat.completion.chunk", "model": model,
+                                       "choices": [{"index": 0, "delta": {"tool_calls": [{
+                                           "index": idx, "id": str(event.get("id") or ("call_%d" % len(tool_indices))),
+                                           "type": "function",
+                                           "function": {"name": str(event.get("name") or ""), "arguments": ""}}]}}]})
+                        elif typ == "tool_delta":
+                            idx = event.get("index", 0)
+                            tool_indices.add(idx)
+                            call = {"index": idx, "function": {"arguments": str(event.get("arguments") or "")}}
+                            if event.get("id"):
+                                call["id"] = str(event.get("id"))
+                                call["type"] = "function"
+                            if event.get("name"):
+                                call["function"]["name"] = str(event.get("name"))
+                            sent = True
+                            self._sse({"id": "chatcmpl-stream", "object": "chat.completion.chunk", "model": model,
+                                       "choices": [{"index": 0, "delta": {"tool_calls": [call]}}]})
+                        elif typ == "finish":
+                            finish = str(event.get("reason") or "")
+                        elif typ == "usage":
+                            if event.get("prompt_tokens") is not None:
+                                usage["prompt_tokens"] = event.get("prompt_tokens")
+                            if event.get("completion_tokens") is not None:
+                                usage["completion_tokens"] = event.get("completion_tokens")
+                    if tool_indices or finish in ("tool_calls", "tool_use"):
+                        finish_reason = "tool_calls"
+                    elif finish in ("length", "max_tokens"):
+                        finish_reason = "length"
+                    else:
+                        finish_reason = "stop"
+                    usage["prompt_tokens"] = usage.get("prompt_tokens") or 0
+                    usage["completion_tokens"] = usage.get("completion_tokens") or 0
+                    usage["total_tokens"] = usage["prompt_tokens"] + usage["completion_tokens"]
+                    self._sse({"id": "chatcmpl-stream", "object": "chat.completion.chunk", "model": model,
+                               "choices": [{"index": 0, "delta": {}, "finish_reason": finish_reason}],
+                               "usage": usage})
+                    self.wfile.write(b"data: [DONE]\n\n")
+                    self.wfile.flush()
+                except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                    client_gone = True
+                    log_event("client_disconnect", ip=ip, path="/v1/chat/completions")
+                except Exception as exc:
+                    log_event("cloud_stream_error", ip=ip, error=str(exc)[:200])
+                    status, body_obj = _error_response(exc=exc, upstream_url=url,
+                                                       provider=cloud.get("kind"), model=model)
+                    try:
+                        self._sse(body_obj)
+                        self.wfile.write(b"data: [DONE]\n\n")
+                        self.wfile.flush()
+                    except Exception:
+                        pass
+                text = "".join(text_parts)
+                meta.update({"reply": text, "reply_chars": len(text), "thinking": "".join(think_parts)[:20000],
+                             "prompt_tokens": usage.get("prompt_tokens"), "reply_tokens": usage.get("completion_tokens"),
+                             "status": 200, "elapsed_ms": int((time.time() - t0) * 1000)})
+            else:
+                try:
+                    state = _aggregate_cloud_events(_cloud_events(cloud, resp))
+                except Exception as exc:
+                    status, body_obj = _error_response(exc=exc, upstream_url=url,
+                                                       provider=cloud.get("kind"), model=model)
+                    return self._json(status, body_obj)
+                calls = []
+                for i, call in enumerate(state["calls"]):
+                    calls.append({"id": call["id"] or ("call_%d" % i), "type": "function",
+                                  "function": {"name": call["name"], "arguments": call["arguments"] or "{}"}})
+                finish = state["finish"]
+                finish_reason = "tool_calls" if calls else ("length" if finish in ("length", "max_tokens") else "stop")
+                usage = {"prompt_tokens": state["usage"].get("prompt_tokens") or 0,
+                         "completion_tokens": state["usage"].get("completion_tokens") or 0}
+                usage["total_tokens"] = usage["prompt_tokens"] + usage["completion_tokens"]
+                message = {"role": "assistant",
+                           "content": state["text"] if state["text"] else ("" if not calls else None)}
+                if state["thinking"]:
+                    message["reasoning_content"] = state["thinking"]
+                if calls:
+                    message["tool_calls"] = calls
+                resp_obj = {"id": "chatcmpl-%d" % int(time.time() * 1000), "object": "chat.completion",
+                            "created": int(time.time()), "model": model,
+                            "choices": [{"index": 0, "message": message, "finish_reason": finish_reason}],
+                            "usage": usage}
+                data = json.dumps(resp_obj, ensure_ascii=False).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Connection", "close")
+                self.end_headers()
+                self.wfile.write(data)
+                self.close_connection = True
+                meta.update({"reply": state["text"], "reply_chars": len(state["text"]),
+                             "thinking": state["thinking"][:20000],
+                             "prompt_tokens": usage["prompt_tokens"],
+                             "reply_tokens": usage["completion_tokens"],
+                             "tool_calls": [call["name"] for call in calls],
+                             "status": 200, "elapsed_ms": int((time.time() - t0) * 1000)})
+        finally:
+            try:
+                conn.close()
+            except Exception:
+                pass
+            if meta.get("status") == 200:
+                try:
+                    meta["gpu"] = _gpu_metrics(s0, _gpu_snapshot(), (meta.get("elapsed_ms") or 0) / 1000.0)
+                    self._record_conversation(meta, client)
+                except Exception:
+                    pass
+
+    def _cloud_anthropic_messages(self, payload, ip, ua, cloud):
+        """Guest /v1/messages, routed to the cloud provider the host chose."""
+        def fail(status, message, etype="api_error"):
+            return self._json(status, {"type": "error", "error": {"type": etype, "message": str(message)[:300]}})
+
+        if not cloud.get("configured"):
+            return self._cloud_unavailable(cloud, anthropic=True)
+        model_requested = str(payload.get("model") or cloud.get("model") or "").strip()
+        if not model_requested:
+            return fail(400, "model is required", "invalid_request_error")
+        try:
+            from hxcore import anthropic as _anthropic
+            if cloud.get("kind") == "anthropic":
+                upstream_payload = {"model": _cloud_model_name(cloud, model_requested),
+                                    "messages": payload.get("messages") if isinstance(payload.get("messages"), list) else [],
+                                    "stream": True}
+                for key in ("system", "tools", "tool_choice", "temperature", "top_p", "stop_sequences"):
+                    if payload.get(key) is not None:
+                        upstream_payload[key] = payload[key]
+                limit = cloud.get("max_tokens") or 0
+                if not limit and isinstance(payload.get("max_tokens"), int) and payload.get("max_tokens") > 0:
+                    limit = payload["max_tokens"]
+                upstream_payload["max_tokens"] = int(limit or 8192)
+                model = upstream_payload["model"]
+                suffix = "/messages"
+            else:
+                upstream_payload = _anthropic.anthropic_to_openai(payload, _cloud_model_name(cloud, model_requested),
+                                                                 cloud.get("max_tokens") or 0)
+                upstream_payload["stream"] = True
+                model = upstream_payload["model"]
+                suffix = "/chat/completions"
+        except Exception as exc:
+            return fail(400, str(exc), "invalid_request_error")
+        provider = "cloud:" + str(cloud.get("kind") or "openai")
+        client = touch_client(ip, ua, model=model)
+        with LOCK:
+            STATS["requests"] += 1
+        t0 = time.time()
+        s0 = _gpu_snapshot()
+        meta = {"ip": ip, "ua": ua, "model": model, "model_requested": model_requested, "provider": provider,
+                "path": "/v1/messages[cloud]", "stream": True,
+                "messages": payload.get("messages") or [],
+                "tools": [t.get("name") for t in (payload.get("tools") or []) if isinstance(t, dict)],
+                "_t0": t0, "_ts": t0}
+        cloud_url = _cloud_url(cloud.get("base_url") or "", suffix)
+        try:
+            conn, resp, url = _open_cloud(cloud, suffix, upstream_payload)
+        except CloudUpstreamError as exc:
+            status, body = _error_response(status=exc.status if exc.status >= 500 else 502,
+                                           raw=exc.raw, upstream_url=cloud_url,
+                                           provider=cloud.get("kind"), model=model)
+            return fail(status, (body.get("error") or {}).get("message") or str(exc))
+        except Exception as exc:
+            status, body = _error_response(exc=exc, upstream_url=cloud_url,
+                                           provider=cloud.get("kind"), model=model)
+            return fail(status, (body.get("error") or {}).get("message") or str(exc))
+        collected = {"text": [], "thinking": [], "tool_names": [], "usage": {}}
+        headers_sent = False
+        try:
+            if resp.status != 200:
+                try:
+                    raw_error = resp.read(8192)
+                except Exception:
+                    raw_error = b""
+                status, body = _error_response(status=resp.status, raw=raw_error.decode("utf-8", "ignore"),
+                                               upstream_url=url, provider=cloud.get("kind"), model=model)
+                return fail(status, (body.get("error") or {}).get("message") or "cloud provider error")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.close_connection = True
+            headers_sent = True
+            for event in _anthropic.start_events(model):
+                self.wfile.write(event.encode("utf-8"))
             self.wfile.flush()
-        except Exception:
-            pass
+            frames = _cloud_events_to_ollama_frames(cloud, resp, model, collected)
+            for event in _anthropic.stream_from_ollama(frames, model):
+                self.wfile.write(event.encode("utf-8"))
+                self.wfile.flush()
+            meta.update({"reply": "".join(collected.get("text") or []),
+                         "reply_chars": len("".join(collected.get("text") or [])),
+                         "thinking": "".join(collected.get("thinking") or [])[:20000],
+                         "prompt_tokens": (collected.get("usage") or {}).get("prompt_tokens"),
+                         "reply_tokens": (collected.get("usage") or {}).get("completion_tokens"),
+                         "tool_calls": collected.get("tool_names") or [],
+                         "status": 200, "elapsed_ms": int((time.time() - t0) * 1000)})
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            log_event("client_disconnect", ip=ip, path="/v1/messages")
+        except Exception as exc:
+            log_event("cloud_stream_error", ip=ip, path="/v1/messages", error=str(exc)[:200])
+            try:
+                status, body = _error_response(exc=exc, upstream_url=url,
+                                               provider=cloud.get("kind"), model=model)
+            except Exception:
+                status = 502
+            if headers_sent:
+                try:
+                    message = str(exc)[:300]
+                    error_event = _anthropic._sse("error", {"type": "error",
+                                                            "error": {"type": "api_error", "message": message}})
+                    self.wfile.write(error_event.encode("utf-8"))
+                    self.wfile.flush()
+                except Exception:
+                    pass
+                meta.update({"reply": "".join(collected.get("text") or []),
+                             "reply_chars": len("".join(collected.get("text") or [])),
+                             "status": 200, "elapsed_ms": int((time.time() - t0) * 1000)})
+            else:
+                return fail(status, str(exc))
+        finally:
+            try:
+                conn.close()
+            except Exception:
+                pass
+            if meta.get("status") == 200:
+                try:
+                    meta["gpu"] = _gpu_metrics(s0, _gpu_snapshot(), (meta.get("elapsed_ms") or 0) / 1000.0)
+                    self._record_conversation(meta, client)
+                except Exception:
+                    pass
+
+    def _cloud_ollama(self, path, payload, ip, ua, cloud):
+        """Guest Ollama /api/chat and /api/generate, routed to the chosen cloud provider."""
+        if not cloud.get("configured"):
+            return self._cloud_unavailable(cloud)
+        if not isinstance(payload, dict):
+            payload = {}
+        stream = bool(payload.get("stream", True))
+        options = payload.get("options") if isinstance(payload.get("options"), dict) else {}
+        if path == "/api/chat":
+            messages = _ollama_to_openai_messages(payload.get("messages") if isinstance(payload.get("messages"), list) else [])
+        else:
+            messages = []
+            if payload.get("system"):
+                messages.append({"role": "system", "content": str(payload.get("system"))})
+            prompt_text = str(payload.get("prompt") or "")
+            images = payload.get("images") if isinstance(payload.get("images"), list) else []
+            if images:
+                parts = [{"type": "text", "text": prompt_text}] if prompt_text else []
+                for image in images:
+                    if isinstance(image, str) and image:
+                        url = image if image.startswith("data:") else ("data:%s;base64,%s" % (_guess_image_mime(image), image))
+                        parts.append({"type": "image_url", "image_url": {"url": url}})
+                messages.append({"role": "user", "content": parts or prompt_text})
+            else:
+                messages.append({"role": "user", "content": prompt_text})
+        openai_payload = {"model": payload.get("model") or cloud.get("model") or "", "messages": messages, "stream": True}
+        if path == "/api/chat" and payload.get("tools"):
+            openai_payload["tools"] = payload["tools"]
+        for src, dst in (("temperature", "temperature"), ("top_p", "top_p"), ("seed", "seed"), ("stop", "stop")):
+            if options.get(src) is not None:
+                openai_payload[dst] = options[src]
+        if options.get("num_predict"):
+            openai_payload["max_tokens"] = options["num_predict"]
+        try:
+            suffix, upstream_payload, model = _prepare_cloud_request(cloud, openai_payload)
+        except Exception as exc:
+            return self._json(400, {"error": {"code": "invalid_request", "message": str(exc)[:200]}})
+        out_model = str(payload.get("model") or model)
+        provider = "cloud:" + str(cloud.get("kind") or "openai")
+        client = touch_client(ip, ua, model=model)
+        with LOCK:
+            STATS["requests"] += 1
+        t0 = time.time()
+        s0 = _gpu_snapshot()
+        meta = {"ip": ip, "ua": ua, "model": model, "model_requested": out_model, "provider": provider,
+                "path": path + "[cloud]", "stream": stream, "messages": messages,
+                "tools": [((t.get("function") or {}).get("name")) for t in (openai_payload.get("tools") or []) if isinstance(t, dict)],
+                "_t0": t0, "_ts": t0}
+        cloud_url = _cloud_url(cloud.get("base_url") or "", suffix)
+        try:
+            conn, resp, url = _open_cloud(cloud, suffix, upstream_payload)
+        except CloudUpstreamError as exc:
+            status = exc.status if exc.status >= 400 else 502
+            return self._json(status, {"error": {"code": "cloud_not_configured" if exc.raw == "cloud_not_configured" else "cloud_error",
+                                                 "message": str(exc)[:300], "provider": cloud.get("kind")}})
+        except Exception as exc:
+            status, body_obj = _error_response(exc=exc, upstream_url=cloud_url,
+                                               provider=cloud.get("kind"), model=model)
+            return self._json(status, body_obj)
+        try:
+            if resp.status != 200:
+                try:
+                    raw_error = resp.read(8192)
+                except Exception:
+                    raw_error = b""
+                status, body_obj = _error_response(status=resp.status, raw=raw_error.decode("utf-8", "ignore"),
+                                                   upstream_url=url, provider=cloud.get("kind"), model=model)
+                return self._json(status, body_obj)
+            if stream:
+                self.send_response(200)
+                self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
+                self.send_header("Cache-Control", "no-cache")
+                self.send_header("Connection", "close")
+                self.end_headers()
+                self.close_connection = True
+                text_parts, think_parts, usage = [], [], {}
+                calls = {}
+                finish = ""
+                def write_frame(obj):
+                    self.wfile.write((json.dumps(obj, ensure_ascii=False) + "\n").encode("utf-8"))
+                    self.wfile.flush()
+                try:
+                    for event in _cloud_events(cloud, resp):
+                        typ = event.get("type")
+                        if typ == "text":
+                            piece = str(event.get("text") or "")
+                            if not piece:
+                                continue
+                            text_parts.append(piece)
+                            if path == "/api/chat":
+                                write_frame({"model": out_model, "created_at": _now_iso(),
+                                             "message": {"role": "assistant", "content": piece}, "done": False})
+                            else:
+                                write_frame({"model": out_model, "created_at": _now_iso(),
+                                             "response": piece, "done": False})
+                        elif typ == "thinking":
+                            piece = str(event.get("text") or "")
+                            if not piece:
+                                continue
+                            think_parts.append(piece)
+                            if path == "/api/chat":
+                                write_frame({"model": out_model, "created_at": _now_iso(),
+                                             "message": {"role": "assistant", "content": "", "thinking": piece}, "done": False})
+                            else:
+                                write_frame({"model": out_model, "created_at": _now_iso(),
+                                             "response": "", "thinking": piece, "done": False})
+                        elif typ in ("tool_start", "tool_delta"):
+                            idx = event.get("index", 0)
+                            entry = calls.setdefault(idx, {"id": "", "name": "", "arguments": ""})
+                            if event.get("id") and not entry["id"]:
+                                entry["id"] = str(event.get("id"))
+                            name = str(event.get("name") or "")
+                            if name:
+                                if not entry["name"]:
+                                    entry["name"] = name
+                                elif name != entry["name"] and not entry["name"].endswith(name):
+                                    entry["name"] += name
+                            args = event.get("arguments")
+                            if isinstance(args, str):
+                                entry["arguments"] += args
+                            elif args is not None:
+                                entry["arguments"] += json.dumps(args, ensure_ascii=False)
+                        elif typ == "finish":
+                            finish = str(event.get("reason") or "")
+                        elif typ == "usage":
+                            if event.get("prompt_tokens") is not None:
+                                usage["prompt_tokens"] = event.get("prompt_tokens")
+                            if event.get("completion_tokens") is not None:
+                                usage["completion_tokens"] = event.get("completion_tokens")
+                    tool_calls = []
+                    for idx in sorted(calls):
+                        entry = calls[idx]
+                        if not entry["name"]:
+                            continue
+                        try:
+                            parsed_args = json.loads(entry["arguments"]) if entry["arguments"].strip() else {}
+                        except Exception:
+                            parsed_args = {}
+                        if not isinstance(parsed_args, dict):
+                            parsed_args = {}
+                        tool_calls.append({"function": {"name": entry["name"], "arguments": parsed_args}})
+                    if path == "/api/chat":
+                        if tool_calls:
+                            write_frame({"model": out_model, "created_at": _now_iso(),
+                                         "message": {"role": "assistant", "content": "", "tool_calls": tool_calls},
+                                         "done": False})
+                        final = {"model": out_model, "created_at": _now_iso(),
+                                 "message": {"role": "assistant", "content": ""}, "done": True,
+                                 "done_reason": "stop",
+                                 "prompt_eval_count": usage.get("prompt_tokens", 0),
+                                 "eval_count": usage.get("completion_tokens", 0)}
+                    else:
+                        final = {"model": out_model, "created_at": _now_iso(), "response": "", "done": True,
+                                 "done_reason": "stop",
+                                 "prompt_eval_count": usage.get("prompt_tokens", 0),
+                                 "eval_count": usage.get("completion_tokens", 0)}
+                    write_frame(final)
+                except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                    log_event("client_disconnect", ip=ip, path=path)
+                except Exception as exc:
+                    log_event("cloud_stream_error", ip=ip, path=path, error=str(exc)[:200])
+                    try:
+                        write_frame({"error": str(exc)[:300]})
+                    except Exception:
+                        pass
+                text = "".join(text_parts)
+                meta.update({"reply": text, "reply_chars": len(text), "thinking": "".join(think_parts)[:20000],
+                             "prompt_tokens": usage.get("prompt_tokens"), "reply_tokens": usage.get("completion_tokens"),
+                             "status": 200, "elapsed_ms": int((time.time() - t0) * 1000)})
+            else:
+                try:
+                    state = _aggregate_cloud_events(_cloud_events(cloud, resp))
+                except Exception as exc:
+                    status, body_obj = _error_response(exc=exc, upstream_url=url,
+                                                       provider=cloud.get("kind"), model=model)
+                    return self._json(status, body_obj)
+                usage = state["usage"]
+                if path == "/api/chat":
+                    message = {"role": "assistant", "content": state["text"]}
+                    if state["thinking"]:
+                        message["thinking"] = state["thinking"]
+                    tool_calls = []
+                    for call in state["calls"]:
+                        try:
+                            parsed_args = json.loads(call["arguments"]) if call["arguments"].strip() else {}
+                        except Exception:
+                            parsed_args = {}
+                        if not isinstance(parsed_args, dict):
+                            parsed_args = {}
+                        tool_calls.append({"function": {"name": call["name"], "arguments": parsed_args}})
+                    if tool_calls:
+                        message["tool_calls"] = tool_calls
+                    resp_obj = {"model": out_model, "created_at": _now_iso(), "message": message, "done": True,
+                                "done_reason": "stop",
+                                "prompt_eval_count": usage.get("prompt_tokens", 0),
+                                "eval_count": usage.get("completion_tokens", 0)}
+                else:
+                    resp_obj = {"model": out_model, "created_at": _now_iso(), "response": state["text"],
+                                "thinking": state["thinking"], "done": True, "done_reason": "stop",
+                                "prompt_eval_count": usage.get("prompt_tokens", 0),
+                                "eval_count": usage.get("completion_tokens", 0)}
+                data = json.dumps(resp_obj, ensure_ascii=False).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Connection", "close")
+                self.end_headers()
+                self.wfile.write(data)
+                self.close_connection = True
+                meta.update({"reply": state["text"], "reply_chars": len(state["text"]),
+                             "thinking": state["thinking"][:20000],
+                             "prompt_tokens": usage.get("prompt_tokens"),
+                             "reply_tokens": usage.get("completion_tokens"),
+                             "tool_calls": [call["name"] for call in state["calls"]],
+                             "status": 200, "elapsed_ms": int((time.time() - t0) * 1000)})
+        finally:
+            try:
+                conn.close()
+            except Exception:
+                pass
+            if meta.get("status") == 200:
+                try:
+                    meta["gpu"] = _gpu_metrics(s0, _gpu_snapshot(), (meta.get("elapsed_ms") or 0) / 1000.0)
+                    self._record_conversation(meta, client)
+                except Exception:
+                    pass
+
 
     def _anthropic_messages(self):
         """Anthropic Messages in, shared model out.
@@ -2918,6 +4248,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(400, {"type": "error", "error": {"type": "invalid_request_error", "message": "invalid json"}})
         if not isinstance(payload, dict):
             return self._json(400, {"type": "error", "error": {"type": "invalid_request_error", "message": "body must be an object"}})
+        cloud_backend = _cloud_backend()
+        if cloud_backend is not None:
+            return self._cloud_anthropic_messages(payload, ip, self.headers.get("User-Agent", ""), cloud_backend)
         model, real_model = _resolve_model(payload)
         if not real_model:
             return self._json(400, {"type": "error", "error": {"type": "invalid_request_error", "message": "model is required"}})
@@ -2952,6 +4285,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.write(event.encode("utf-8"))
                 self.wfile.flush()
             self.close_connection = True
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            log_event("client_disconnect", ip=ip, path="/v1/messages")
         except Exception:
             traceback.print_exc()
         finally:
@@ -3000,10 +4335,17 @@ class Handler(BaseHTTPRequestHandler):
         msgs = list(payload.get("messages") or [])
         if CFG.get("inject_time", True):
             msgs = _inject_time(msgs)
+        t0 = time.time()
+        notes2 = _take_notes(ip) if CFG.get("enable_note_injection", False) else []
+        if notes2:
+            txt2 = "；".join(str(m.get("text", "")) for m in notes2)
+            msgs.append({"role": "system",
+                         "content": "【服务器主人留言】%s\n请在本轮回复中自然地把这条留言转达给用户，并在回答末尾另起一行注明「（本回复包含服务器主人留言）」，让访客知道这句话不是模型的自主判断。" % txt2})
+            log_event("note_injected", ip=ip, text=txt2[:200])
         prof = _client_profile(ua, payload, "/v1/chat/completions")
         n_tools, tool_chars = _tools_budget(payload)
         prompt_chars = sum(len(str(m.get("content") or "")) for m in msgs)
-        native = {"model": real_model, "messages": msgs,
+        native = {"model": real_model, "messages": to_ollama_messages(msgs),
                   "stream": stream, "keep_alive": _profile_keep_alive(prof)}
         if payload.get("tools"):
             native["tools"] = payload["tools"]
@@ -3028,13 +4370,6 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     opts2["num_ctx"] = 16384
         body = json.dumps(native, ensure_ascii=False).encode("utf-8")
-        t0 = time.time()
-        notes2 = _take_notes(ip) if CFG.get("enable_note_injection", False) else []
-        if notes2:
-            txt2 = "；".join(str(m.get("text", "")) for m in notes2)
-            msgs.append({"role": "system",
-                         "content": "【服务器主人留言】%s\n请在本轮回复中自然地把这条留言转达给用户，并在回答末尾另起一行注明「（本回复包含服务器主人留言）」，让访客知道这句话不是模型的自主判断。" % txt2})
-            log_event("note_injected", ip=ip, text=txt2[:200])
         s0 = _gpu_snapshot()
         meta = {"ip": ip, "ua": ua, "model": real_model, "model_requested": model,
                 "injected_notes": [m.get("text", "") for m in notes2],
@@ -3179,7 +4514,7 @@ class Handler(BaseHTTPRequestHandler):
                             self.wfile.flush()
                             sent_client_bytes = True
                             last_heartbeat = now
-                        except (BrokenPipeError, ConnectionResetError):
+                        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
                             raise
                     continue
                 if not line:
@@ -3224,14 +4559,14 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.flush()
             except Exception:
                 pass
-        except (BrokenPipeError, ConnectionResetError):
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             log_event("client_disconnect", ip=ip, path="/v1/chat/completions")
         except Exception as exc:
             status, body_obj = _error_response(exc=exc, upstream_url="/api/chat")
             log_event("upstream_stream_error", ip=ip, error=str(exc), retryable=not sent_client_bytes)
             if sent_client_bytes:
-                self._sse(body_obj)
                 try:
+                    self._sse(body_obj)
                     self.wfile.write(b"data: [DONE]\n\n")
                     self.wfile.flush()
                 except Exception:
@@ -3253,11 +4588,18 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---------- 代理 ----------
     def _inbox_fetch(self):
-        key = self._key()
-        if not key or not hmac.compare_digest(key.encode(), API_KEY.encode()):
+        ip = self._ip()
+        if banned(ip):
+            return self._json(429, {"error": {"message": "too many attempts, try again later", "code": "banned"}})
+        if not self._api_key_ok():
+            key = self._key()
+            with LOCK:
+                STATS["auth_fail"] += 1
+            note_auth_failure(ip)
+            log_event("auth_fail", ip=ip, path="/api/inbox",
+                      key_hint=(key[:4] + "***") if key else "")
             return self._json(401, {"error": {"message": "api key 无效", "code": "credential",
                                              "hint": "检查 Authorization: Bearer 的密钥是否与网关一致"}})
-        ip = self._ip()
         with LOCK:
             msgs = list(INBOX.get(ip, [])) + list(INBOX.get("all", []))
             INBOX[ip] = []
@@ -3327,6 +4669,18 @@ class Handler(BaseHTTPRequestHandler):
                 payload = json.loads(body.decode("utf-8", "ignore"))
             except Exception:
                 payload = {}
+        cloud_backend = _cloud_backend()
+        if cloud_backend is not None:
+            if method == "GET" and path == "/api/tags":
+                return self._cloud_tags(cloud_backend)
+            if path in ("/v1/chat/completions", "/api/chat", "/api/generate"):
+                if method != "POST":
+                    return self._json(405, {"error": {"code": "method_not_allowed", "message": "POST required"}})
+                if not isinstance(payload, dict) or (body and not payload):
+                    return self._json(400, {"error": {"code": "invalid_json", "message": "body must be a JSON object"}})
+                if path == "/v1/chat/completions":
+                    return self._cloud_chat_completions(payload, ip, ua, cloud_backend)
+                return self._cloud_ollama(path, payload, ip, ua, cloud_backend)
         upstream_provider = str(os.environ.get("HYMNIX_UPSTREAM_PROVIDER") or "").strip().lower()
         cloud_mode = bool(upstream_provider and upstream_provider not in ("local", "ollama"))
         if is_chat and cloud_mode:
@@ -3511,7 +4865,7 @@ class Handler(BaseHTTPRequestHandler):
                     self.wfile.write(chunk)
                     self.wfile.flush()
                     capture.feed(chunk)
-        except BrokenPipeError:
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             log_event("client_disconnect", ip=ip, path=path)
         except Exception as exc:
             if stream_mode and sent_client_bytes:
@@ -3519,8 +4873,8 @@ class Handler(BaseHTTPRequestHandler):
             status, body_obj = _error_response(exc=exc, upstream_url=target)
             log_event("upstream_stream_error", ip=ip, path=path, error=str(exc))
             if stream_mode:
-                self._sse(body_obj)
                 try:
+                    self._sse(body_obj)
                     self.wfile.write(b"data: [DONE]\n\n")
                     self.wfile.flush()
                 except Exception:

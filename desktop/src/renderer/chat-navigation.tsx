@@ -5,7 +5,7 @@ import { t, tf } from "./i18n";
 const BOTTOM_GAP = 32;
 const TURN_OFFSET = 16;
 
-export function ChatViewport({ messages, empty, footer, followSignal, busy = false, onEditMessage, onRegenerateMessage, onDeleteMessage, onBranchMessage, onRetryMessage }: {
+export function ChatViewport({ messages, empty, footer, followSignal, busy = false, onEditMessage, onRegenerateMessage, onDeleteMessage, onBranchMessage, onRewindMessage, onRetryMessage }: {
   messages: readonly ChatMessage[];
   empty: ReactNode;
   footer?: ReactNode;
@@ -15,6 +15,7 @@ export function ChatViewport({ messages, empty, footer, followSignal, busy = fal
   onRegenerateMessage?: (index: number) => void;
   onDeleteMessage?: (index: number) => void;
   onBranchMessage?: (index: number) => void;
+  onRewindMessage?: (index: number) => void;
   onRetryMessage?: (index: number) => void;
 }) {
   const canvas = useRef<HTMLElement>(null);
@@ -107,7 +108,7 @@ export function ChatViewport({ messages, empty, footer, followSignal, busy = fal
         const previousDay = index > 0 ? messageDay(messages[index - 1].at) : null;
         return <div className="chat-message-group" key={index}>
           {day && day.key !== previousDay?.key && <div className="chat-date-separator"><span>{day.label}</span></div>}
-          <Bubble message={message} messageIndex={index} busy={busy} generating={busy && index === messages.length - 1} onEdit={onEditMessage} onRegenerate={onRegenerateMessage} onDelete={onDeleteMessage} onBranch={onBranchMessage} onRetry={onRetryMessage} turnIndex={message.role === "user" ? index : undefined} />
+          <Bubble message={message} messageIndex={index} busy={busy} generating={busy && index === messages.length - 1} onEdit={onEditMessage} onRegenerate={onRegenerateMessage} onDelete={onDeleteMessage} onBranch={onBranchMessage} onRewind={onRewindMessage} onRetry={onRetryMessage} turnIndex={message.role === "user" ? index : undefined} />
         </div>;
       })}
       {footer}

@@ -24,8 +24,7 @@ type Props = {
 
 export function ModelCatalog({ installedNames, filters, onFiltersChange, lang, remote, downloadDisabled, activeDownload, downloadPaused, onDownload, note }: Props) {
   const titleId = useId();
-  const vramHintId = useId();
-  const sizeErrorId = useId();
+    const sizeErrorId = useId();
   const downloadable = downloadableCatalog(MODEL_CATALOG, installedNames);
   const results = filterCatalog(downloadable, filters);
   const filtersChanged = Object.keys(DEFAULT_CATALOG_FILTERS).some((key) => {
@@ -66,7 +65,7 @@ export function ModelCatalog({ installedNames, filters, onFiltersChange, lang, r
       </label>
       <label className="catalog-field">
         <span>{t("GPU memory (VRAM)")}</span>
-        <select value={filters.vramGiB ?? ""} aria-describedby={vramHintId}
+        <select value={filters.vramGiB ?? ""}
           onChange={(event) => onFiltersChange({ ...filters, vramGiB: event.target.value ? Number(event.target.value) : null })}>
           <option value="">{t("Any VRAM")}</option>
           {VRAM_PRESETS.map((size) => <option key={size} value={size}>{format.format(size)} GiB</option>)}
@@ -74,8 +73,7 @@ export function ModelCatalog({ installedNames, filters, onFiltersChange, lang, r
       </label>
     </div>
     {invalidSize && <p className="subtitle catalog-size-error" id={sizeErrorId} role="alert">{t("Enter a non-negative download size in GB.")}</p>}
-    <p className="subtitle catalog-estimate-note" id={vramHintId}>{t("VRAM estimates assume the entire model runs on the GPU at about 4K context. Actual VRAM needs vary with architecture, quantization, context length, and runtime settings.")}</p>
-    <div className="catalog-summary">
+        <div className="catalog-summary">
       <p role="status">{tf("{shown} of {total} downloadable models", { shown: format.format(results.length), total: format.format(downloadable.length) })}</p>
       <button type="button" className="btn" onClick={() => onFiltersChange(DEFAULT_CATALOG_FILTERS)} disabled={!filtersChanged}>{t("Clear filters")}</button>
     </div>

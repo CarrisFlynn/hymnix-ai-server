@@ -57,13 +57,15 @@ export function findNode(): string | null {
 const MAX_SESSIONS = 8;
 
 /** Resolve a command name the way a shell would, without running one. */
+import { launchArgv, pickRunnable } from "./launcher.ts";
+
 function which(name: string): string | null {
   if (!name) return null;
   if (existsSync(name)) return name;
   try {
     const out = execFileSync(process.platform === "win32" ? "where.exe" : "which", [name], { encoding: "utf8", windowsHide: true, timeout: 4000 });
-    const first = String(out).split(/\r?\n/).map((row) => row.trim()).filter(Boolean)[0];
-    return first && existsSync(first) ? first : null;
+    const rows = String(out).split(/\r?\n/).map((row) => row.trim()).filter(Boolean);
+    return pickRunnable(rows);
   } catch {
     return null;
   }
@@ -109,21 +111,21 @@ export function detectProfiles(): TerminalProfile[] {
     {
       id: "claude",
       label: "Claude Code",
-      argv: claude ? [claude] : ["claude"],
+      argv: claude ? launchArgv(claude) : ["claude"],
       available: Boolean(claude),
       detail: claude ? "Anthropic Claude Code." : "Install with: npm i -g @anthropic-ai/claude-code",
     },
     {
       id: "codex",
       label: "Codex CLI",
-      argv: codex ? [codex] : ["codex"],
+      argv: codex ? launchArgv(codex) : ["codex"],
       available: Boolean(codex),
       detail: codex ? "OpenAI Codex CLI." : "Install with: npm i -g @openai/codex",
     },
     {
       id: "gemini",
       label: "Gemini CLI",
-      argv: gemini ? [gemini] : ["gemini"],
+      argv: gemini ? launchArgv(gemini) : ["gemini"],
       available: Boolean(gemini),
       detail: gemini ? "Google Gemini CLI." : "Install with: npm i -g @google/gemini-cli",
     },

@@ -18,13 +18,21 @@ const checkOnly = process.argv.includes("--check");
 
 function run(command, args, cwd) {
   const shell = process.platform === "win32";
-  return execFileSync(command, args, { cwd, encoding: "utf8", timeout: 900_000, shell });
+  return execFileSync(command, args, { cwd, encoding: "utf8", timeout: 900_000, shell, maxBuffer: 64 * 1024 * 1024 });
 }
 
 function javascriptTests() {
-  const out = run("pnpm", ["test"], process.cwd());
+  const result = spawnSync("pnpm", ["test"], {
+    cwd: process.cwd(), encoding: "utf8", timeout: 900_000, shell: process.platform === "win32", maxBuffer: 64 * 1024 * 1024,
+  });
+  if (result.error) throw result.error;
+  if (result.status !== 0) {
+    const detail = String(result.stdout || "") + "\n" + String(result.stderr || "");
+    console.error("pnpm test failed (status " + result.status + "):\n" + detail.slice(-8000));
+    throw new Error("pnpm test failed with status " + result.status);
+  }
   let total = 0;
-  for (const match of out.matchAll(/tests (\d+)/g)) total += Number(match[1]);
+  for (const match of String(result.stdout || "").matchAll(/tests (\d+)/g)) total += Number(match[1]);
   return total;
 }
 

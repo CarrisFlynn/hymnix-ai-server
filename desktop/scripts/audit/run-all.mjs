@@ -28,6 +28,8 @@ const ASSERTING = [
   "cost-probe.mjs",
   "diff-preview-probe.mjs",
   "export-probe.mjs",
+  "html-export-probe.mjs",
+  "sidechat-export-probe.mjs",
   "row-export-probe.mjs",
   "session-resume-probe.mjs",
   "usage-probe.mjs",
@@ -109,6 +111,7 @@ const ASSERTING = [
   "repo-status-probe.mjs",
   "repo-diff-probe.mjs",
   "repo-log-probe.mjs",
+  "uia-text-probe.mjs",
   "repo-branches-probe.mjs",
   "slash-git-probe.mjs",
   "slash-diff-probe.mjs",
@@ -131,6 +134,28 @@ const ASSERTING = [
   "shell-success-probe.mjs",
   "test-verdict-probe.mjs",
   "session-search-report-probe.mjs",
+  "claude-pty-probe.mjs",
+  "header-layout-probe.mjs",
+  "typography-uniform-probe.mjs",
+  "type-census-probe.mjs",
+  "provider-onboarding-probe.mjs",
+  "rewind-probe.mjs",
+  "context-probe.mjs",
+  "search-probe.mjs",
+  "context-overview-probe.mjs",
+  "sidechat-probe.mjs",
+  "sub2api-probe.mjs",
+  "media-generation-probe.mjs",
+  "palette-pages-probe.mjs",
+  "office-preview-probe.mjs",
+  "narrow-sidebar-probe.mjs",
+  "office-export-probe.mjs",
+  "sidechat-rewind-probe.mjs",
+  "sidechat-image-probe.mjs",
+  "sidechat-todo-probe.mjs",
+  "sidechat-goal-probe.mjs",
+  "sidechat-present-probe.mjs",
+  "sidechat-ask-probe.mjs",
   "redteam-probe.mjs",
 ];
 
@@ -139,7 +164,7 @@ const ASSERTING = [
  *  and seven of them back to back made the group flaky (a launch would fail under load and
  *  take the gate red with a probe that passes on its own). The Electron probes still run in
  *  the full sweep: `node scripts/audit/run-all.mjs`. */
-const FAST = ["lsp-rename-probe.mjs", "lsp-rename-apply-probe.mjs", "rename-conflict-probe.mjs", "rename-strict-probe.mjs", "shell-spill-probe.mjs", "fs-read-window-probe.mjs", "tool-retention-probe.mjs", "repo-search-filter-probe.mjs", "tool-error-probe.mjs", "fs-guard-probe.mjs", "repo-glob-probe.mjs", "repo-regex-probe.mjs", "edit-line-block-probe.mjs", "access-grant-probe.mjs", "fs-move-probe.mjs", "repo-search-skip-probe.mjs", "patch-tolerance-probe.mjs", "text-guard-probe.mjs", "fs-list-details-probe.mjs", "write-append-probe.mjs", "mcp-probe.mjs", "search-dirs-probe.mjs", "mcp-trust-probe.mjs", "shell-promote-probe.mjs", "search-depth-probe.mjs", "repo-tree-dirs-probe.mjs", "search-clip-probe.mjs", "search-boundary-probe.mjs", "fs-window-boundary-probe.mjs", "fetch-boundary-probe.mjs", "fs-stat-symlink-probe.mjs", "export-activity-probe.mjs", "symlink-walk-probe.mjs", "fs-list-symlink-probe.mjs", "fs-read-partial-probe.mjs", "repo-status-probe.mjs", "repo-diff-probe.mjs", "repo-log-probe.mjs", "repo-branches-probe.mjs", "search-whole-word-probe.mjs", "search-ignore-case-probe.mjs", "repo-status-staged-probe.mjs", "sysinfo-probe.mjs", "diff-report-probe.mjs", "repo-diff-head-probe.mjs", "probe-registry-probe.mjs", "fs-write-create-only-probe.mjs", "repo-exclude-probe.mjs", "fs-remove-probe.mjs", "fs-move-link-probe.mjs", "job-output-window-probe.mjs", "agent-state-probe.mjs", "plan-todos-diff-probe.mjs", "shell-success-probe.mjs", "test-verdict-probe.mjs", "session-search-report-probe.mjs"];
+const FAST = ["lsp-rename-probe.mjs", "lsp-rename-apply-probe.mjs", "rename-conflict-probe.mjs", "rename-strict-probe.mjs", "shell-spill-probe.mjs", "fs-read-window-probe.mjs", "tool-retention-probe.mjs", "repo-search-filter-probe.mjs", "tool-error-probe.mjs", "fs-guard-probe.mjs", "repo-glob-probe.mjs", "repo-regex-probe.mjs", "edit-line-block-probe.mjs", "access-grant-probe.mjs", "fs-move-probe.mjs", "repo-search-skip-probe.mjs", "patch-tolerance-probe.mjs", "text-guard-probe.mjs", "fs-list-details-probe.mjs", "write-append-probe.mjs", "mcp-probe.mjs", "search-dirs-probe.mjs", "mcp-trust-probe.mjs", "shell-promote-probe.mjs", "search-depth-probe.mjs", "repo-tree-dirs-probe.mjs", "search-clip-probe.mjs", "search-boundary-probe.mjs", "fs-window-boundary-probe.mjs", "fetch-boundary-probe.mjs", "fs-stat-symlink-probe.mjs", "export-activity-probe.mjs", "symlink-walk-probe.mjs", "fs-list-symlink-probe.mjs", "fs-read-partial-probe.mjs", "repo-status-probe.mjs", "repo-diff-probe.mjs", "repo-log-probe.mjs", "repo-branches-probe.mjs", "search-whole-word-probe.mjs", "search-ignore-case-probe.mjs", "repo-status-staged-probe.mjs", "sysinfo-probe.mjs", "diff-report-probe.mjs", "repo-diff-head-probe.mjs", "probe-registry-probe.mjs", "fs-write-create-only-probe.mjs", "repo-exclude-probe.mjs", "fs-remove-probe.mjs", "fs-move-link-probe.mjs", "job-output-window-probe.mjs", "agent-state-probe.mjs", "plan-todos-diff-probe.mjs", "shell-success-probe.mjs", "test-verdict-probe.mjs", "session-search-report-probe.mjs", "claude-pty-probe.mjs"];
 
 const args = process.argv.slice(2);
 const onlyIndex = args.indexOf("--only");

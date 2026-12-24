@@ -2,14 +2,15 @@
    Colour lives in src/styles/themes/. Old names in styles.css stay as the
    compatibility layer until Phase 1 moves components over. */
 :root {
-  --font-ui: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", system-ui, sans-serif;
+  --font-ui: "DM Sans", "Noto Sans SC", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+  --font-display: "Source Serif 4", "Songti SC", "STSong", "DM Sans", serif;
   --font-mono: "JetBrains Mono Local", "JetBrains Mono", "Cascadia Mono", Consolas, "Microsoft YaHei UI", monospace;
 
   /* type scale: every size carries its line height, as DSH pairs them (11/14 … 24/32) */
-  --fs-caption: calc(12px * var(--text-scale, 1)); --fs-secondary: calc(13px * var(--text-scale, 1)); --fs-body: calc(14px * var(--text-scale, 1)); --fs-message: calc(15px * var(--text-scale, 1));
-  --fs-emphasis: calc(16px * var(--text-scale, 1)); --fs-title: calc(20px * var(--text-scale, 1)); --fs-display: calc(24px * var(--text-scale, 1));
+  --fs-caption: calc(12px * var(--text-scale, 1)); --fs-secondary: calc(14px * var(--text-scale, 1)); --fs-body: calc(14px * var(--text-scale, 1)); --fs-message: calc(15px * var(--text-scale, 1));
+  --fs-emphasis: calc(16px * var(--text-scale, 1)); --fs-title: calc(20px * var(--text-scale, 1)); --fs-display: calc(30px * var(--text-scale, 1));
   --lh-11: calc(14px * var(--text-scale, 1)); --lh-12: calc(18px * var(--text-scale, 1)); --lh-13: calc(20px * var(--text-scale, 1));
-  --lh-14: calc(22px * var(--text-scale, 1)); --lh-15: calc(23px * var(--text-scale, 1)); --lh-16: calc(24px * var(--text-scale, 1));
+  --lh-14: calc(22px * var(--text-scale, 1)); --lh-15: calc(24px * var(--text-scale, 1)); --lh-16: calc(24px * var(--text-scale, 1));
   --lh-20: calc(28px * var(--text-scale, 1)); --lh-24: calc(32px * var(--text-scale, 1));
   --lh-latin: 1.5; --lh-cjk: 1.6;
   --fw-regular: 400; --fw-medium: 500; --fw-semibold: 600;
@@ -31,7 +32,7 @@
 
   /* Per-role font sizes (mirrors DeepSeek Harness): conversation content 14,
      code 11 (inline code +1), sidebar terminal 13. Written by the renderer. */
-  --content-font-size: 14px; --code-font-size: 11px; --terminal-font-size: 13px;
+  --content-font-size: 15px; --code-font-size: 12px; --terminal-font-size: 14px;
 
   /* reasoning effort scale: one hue family, hotter as it climbs (composer slider) */
   /* The reasoning slider's palette, from dsh-codex-effort-slider: blue at the left,

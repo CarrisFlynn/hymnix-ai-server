@@ -1,8 +1,8 @@
 /** Type sizes are user preferences; these are the accepted ranges and defaults. */
 export const FONT_SIZE_RANGES = {
   content: { min: 10, max: 22, fallback: 14 },
-  code: { min: 10, max: 16, fallback: 11 },
-  terminal: { min: 10, max: 20, fallback: 13 },
+  code: { min: 10, max: 16, fallback: 12 },
+  terminal: { min: 10, max: 20, fallback: 14 },
 } as const;
 
 export type FontRole = keyof typeof FONT_SIZE_RANGES;

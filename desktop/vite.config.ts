@@ -14,6 +14,9 @@ export default defineConfig(({ mode }) => ({
   build: {
     outDir: "../../dist/renderer",
     emptyOutDir: true,
+    // Never inline font data URLs: Chromium logs some tiny inlined Noto subsets
+    // as console errors and falls back to a system face. Real files load cleanly.
+    assetsInlineLimit: 0,
     rollupOptions: { output: { format: "iife", inlineDynamicImports: true } }
   }
 }));

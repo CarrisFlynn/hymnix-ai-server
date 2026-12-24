@@ -1,9 +1,11 @@
-import { searchWeb } from "./web-search.ts";
+import { searchWeb, searchWebMulti, testSearchEngines } from "./web-search.ts";
 import { createWorktree, listWorktrees, removeWorktree } from "./worktree.ts";
 import { runLspQuery } from "./lsp.ts";
 import { runProgram } from "./run-code.ts";
 import { extractTar } from "./tar.ts";
-import { callLocalTool, configureToolOutputDir, configureTools, hasLocalTool, isDangerousTool, listToolDefs, safePath, safeReadPath } from "./agent-tools.ts";
+import { callLocalTool, configureComputerUseTools, configureMediaGenerationTools, configureMediaTools, configureToolOutputDir, configureTools, hasLocalTool, isDangerousTool, listToolDefs, mediaGenerationProviderConfig, mediaProvidersFromGateway, officeAllowedRoots, officeWriteAllowedRoots, previewOfficePath, resolveOfficeWritePath, safePath, safeReadPath, setMutationObserver, toolRoot, validateComputerUseScreenshotPath } from "./agent-tools.ts";
+import { createDocx, createPptx, createXlsx, type OfficeWriteFailure } from "./office-write.ts";
+import { RewindStore } from "./rewind.ts";
 import { readProjectInstructions } from "./project-instructions.ts";
 import { describeToolFailure } from "./tool-errors.ts";
 // Registers shell.run, term.* and web.fetch alongside the file tools.
@@ -18,6 +20,7 @@ import { startAgentBridge, stopAgentBridge } from "./agent-bridge.ts";
 import { closeAllSessions, closeSession, configureAgentCli, defaultCwd, detectProfiles, findNode, listSessions, openSession, recordOutput, replaySession, resizeSession, sessionOf, writeSession } from "./pty-host.ts";
 import {app,BrowserWindow,Menu,Notification,Tray,WebContentsView,dialog,ipcMain,net,nativeImage,nativeTheme,protocol,safeStorage,screen,session,shell} from "electron";
 import {basename,extname,isAbsolute,join,relative,resolve,sep} from "node:path";
+import {randomBytes} from "node:crypto";
 import {pathToFileURL} from "node:url";
 import {DEFAULT_GATEWAY_PORT, GatewayLifecycle} from "./gateway-lifecycle";
 import {existsSync,realpathSync,statfsSync,statSync,readdirSync,readFileSync,writeFileSync,mkdirSync} from "node:fs";
@@ -25,8 +28,8 @@ import {spawn,execFile,ChildProcess} from "node:child_process";
 import os from "node:os";
 import {readPullStream} from "./pull-stream";
 import {ContextCache,fetchContextLength} from "./model-context.ts";
-import {writeSessionExport} from "./session-export.ts";
-import {listProviderModels,normalizeKind,probeProvider,streamProvider,type ProviderKind} from "./providers";
+import {writeSessionExport, writeSessionHtmlExport, writeSessionJsonExport} from "./session-export.ts";
+import {assertSafeSecretUrl,listProviderModels,normalizeKind,probeProvider,resolveTurnTarget,streamProvider,type ResolvedTurnTarget} from "./providers";
 import {TerminalBridge} from "./terminal-bridge";
 import {JobCenter} from "./job-center";
 import {AutomationCenter} from "./automation";
@@ -42,7 +45,11 @@ import {scanSkills, readSkill} from "./skills";
 import {fitImageSize} from "./image-fit.ts";
 import {closeMcpConnections, connectMcp, mcpStatus} from "./mcp.ts";
 import {outlineFile, findDefinition, findReferences} from "./code-nav";
+import {createSub2apiClient, DEFAULT_BASE_URL as SUB2API_DEFAULT_BASE_URL, normalizeBaseUrl, type ModelRecord, type Result as Sub2apiClientResult, type Sub2apiClient, type Sub2apiErrorInfo} from "./sub2api.ts";
+import { generateImage, generateVideo, type GeneratedImage, type ImageGenerationResult, type ImageRequest, type VideoRequest } from "./media-generation.ts";
+import { listWindows, getUiOutline, invokeElement, getElement, screenshot, click, typeText, keypress, defaultPowerShellRunner } from "./computer-use-win.ts";
 import type {AdminClientsResponse,AdminErrorRecord,AdminHistoryQuery,AdminHistoryResponse,AdminStatus,ChatDelta,GatewayHealth,GatewayMessage,GatewayModelsResponse,OllamaControlResult} from "../shared/protocol";
+import type {Sub2apiApplyResult,Sub2apiClientState,Sub2apiKeyResult,Sub2apiLoginResult,Sub2apiLoginStep,Sub2apiModel,Sub2apiSafeProvider} from "../shared/protocol";
 
 // ---------- persistent app settings ----------
 type AppSettings = {
@@ -53,17 +60,28 @@ type AppSettings = {
   contentFontSize: number; codeFontSize: number; terminalFontSize: number;
   /** Hooks run user commands around tool calls; off until asked for. */
   hooksEnabled: boolean;
+  // Search engine order and an optional self-hosted SearXNG endpoint.
+  searchEngines: string[]; searchSearxUrl: string; searchApiKeys: Record<string, string>;
   // The window is created before the renderer can tell us which theme is active,
   // so the last resolved appearance is stored here and reused as its first paint.
   appearanceMode: "light" | "dark" | "auto"; windowBackground: string;
+  /** Optional Sub2API/DSH gateway address; empty falls back to the default. */
+  sub2apiBaseUrl?: string;
+  // Image / video generation endpoints configured in Settings.
+  imageGenBaseUrl: string; imageGenApiKey: string; imageGenModel: string; imageGenProtocol: string;
+  videoGenBaseUrl: string; videoGenApiKey: string; videoGenModel: string; videoGenProtocol: string;
 };
 const DEFAULT_SETTINGS: AppSettings = {
   betaChannel: false, runAtStartup: false, dpiScaling: false, startFullscreen: false,
   autoUpdate: true, smoothScroll: true, gpuAcceleration: true, cacheDir: "",
   previewMode: "inapp", appearanceMode: "auto", windowBackground: "",
   // Per-role type sizes; writeSettings only persists keys declared here.
-  contentFontSize: 14, codeFontSize: 11, terminalFontSize: 13,
-  hooksEnabled: false
+  contentFontSize: 14, codeFontSize: 12, terminalFontSize: 14,
+  hooksEnabled: false,
+  searchEngines: ["bing", "baidu", "ddg", "so360"], searchSearxUrl: "", searchApiKeys: {},
+  sub2apiBaseUrl: "https://sub.svpai.net",
+  imageGenBaseUrl: "", imageGenApiKey: "", imageGenModel: "", imageGenProtocol: "",
+  videoGenBaseUrl: "", videoGenApiKey: "", videoGenModel: "", videoGenProtocol: "",
 };
 function settingsPath(): string { return join(app.getPath("userData"), "orbit-settings.json"); }
 /** Electron resolves the cache folder at runtime; the bundled type union omits it. */
@@ -98,7 +116,7 @@ function bootLog(message: string): void {
   } catch { /* ignore */ }
 }
 let mainWindow: BrowserWindow | null = null;
-let selectedFilesRoot: string | null = null;
+let selectedFilesRoot: string | null = !app.isPackaged && process.env.HYMNIX_PROBE_WORKSPACE ? resolve(process.env.HYMNIX_PROBE_WORKSPACE) : null;
 const fileLimits = {treeDepth:8,treeLimit:500,searchLimit:200,readLines:400,readBytes:256*1024} as const;
 const chatControllers = new Map<string, AbortController>();
 /**
@@ -262,6 +280,116 @@ function parseGatewayHealth(payload: unknown): GatewayHealth {
   if (value.clients_online !== undefined && (typeof value.clients_online !== "number" || !Number.isFinite(value.clients_online))) throw healthSchemaError("Gateway health field clients_online must be a finite number when present");
   return value as GatewayHealth;
 }
+function turnTargetFor(value: Record<string, unknown>): ResolvedTurnTarget {
+  return resolveTurnTarget({
+    target: value.target,
+    source: value.source,
+    baseUrl: value.baseUrl,
+    apiKey: value.apiKey,
+    kind: normalizeKind(value.kind),
+    model: value.model,
+    agentId: value.agentId,
+    maxTokens: value.maxTokens,
+    reasoningEffort: value.reasoningEffort,
+  }, {
+    ownGatewayBase: gateway.snapshot().base,
+    ollamaBaseUrl: ollamaBase().origin,
+    getLocalApiKey: () => localApiKey(),
+  });
+}
+/** The supervisor fields every gateway:health answer carries for the renderer. */
+function gatewayHealthFields(): Pick<GatewayHealth, "gateway_base" | "gateway_state" | "gateway_error" | "gateway_last_error" | "gateway_external" | "gateway_ready"> {
+  const snapshot = gateway.snapshot();
+  return {
+    gateway_base: snapshot.base,
+    gateway_state: snapshot.state,
+    gateway_error: snapshot.error || "",
+    gateway_last_error: snapshot.lastError || "",
+    gateway_external: snapshot.external,
+    gateway_ready: snapshot.ready,
+  };
+}
+async function healthFromOwnGateway(base: string): Promise<GatewayHealth | null> {
+  try {
+    const response = await fetch(gatewayUrl(base, "health"), { signal: AbortSignal.timeout(2000), headers: { Accept: "application/json" } });
+    if (!response.ok) return null;
+    return parseGatewayHealth(await response.json());
+  } catch {
+    return null;
+  }
+}
+/** Build the chat URL for a resolved gateway turn, keeping credentials off plain http. */
+function turnGatewayEndpoint(target: ResolvedTurnTarget): URL {
+  if (target.ownGateway) return gatewayUrl(target.baseUrl, "v1/chat/completions");
+  const base = target.baseUrl.trim();
+  if (!base) throw new Error("Invalid server address");
+  let url: URL;
+  try { url = new URL("v1/chat/completions", base.endsWith("/") ? base : base + "/"); } catch { throw new Error("Invalid server address"); }
+  assertSafeSecretUrl(url, [target.apiKey]);
+  return url;
+}
+/** Stream one OpenAI-shaped turn from the local or remote gateway. */
+async function streamGatewayTarget(
+  target: ResolvedTurnTarget,
+  messages: GatewayMessage[],
+  options: { tools?: unknown },
+  signal: AbortSignal,
+  onDelta: (delta: ChatDelta) => void,
+): Promise<void> {
+  const url = turnGatewayEndpoint(target);
+  const headers: Record<string,string> = { Accept: "text/event-stream", "Content-Type": "application/json" };
+  if (target.apiKey) headers.Authorization = "Bearer " + target.apiKey;
+  const body: Record<string, unknown> = { model: target.model, messages, stream: true };
+  if (target.reasoningEffort) body.reasoning_effort = target.reasoningEffort;
+  if (options.tools) body.tools = options.tools;
+  const response = await fetch(url, { method: "POST", signal, headers, body: JSON.stringify(body) });
+  if (!response.ok) { const failure = await response.json().catch(() => null); throw new Error(JSON.stringify(errorPayload(response.status, failure, "Gateway chat HTTP " + response.status))); }
+  if (!response.body) throw new Error(JSON.stringify({ status: response.status, message: "Gateway chat response has no body" }));
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let dataLines: string[] = [];
+  let doneSeen = false;
+  const dispatch = () => {
+    if (!dataLines.length) return;
+    const payload = dataLines.join("\n");
+    dataLines = [];
+    if (payload.trim() === "[DONE]") { doneSeen = true; return; }
+    let parsed: unknown;
+    try { parsed = JSON.parse(payload); } catch { throw new Error(JSON.stringify({ status: response.status, code: "invalid_sse_json", message: "Gateway returned malformed SSE JSON" })); }
+    const delta = parsed as ChatDelta;
+    if (delta.error) throw new Error(JSON.stringify({ status: response.status, code: delta.error.code || "gateway_error", message: delta.error.message || "Gateway stream error" }));
+    onDelta(delta);
+  };
+  const line = (value: string) => {
+    if (value === "") { dispatch(); return; }
+    if (value.startsWith(":")) return;
+    const colon = value.indexOf(":");
+    const field = colon < 0 ? value : value.slice(0, colon);
+    let content = colon < 0 ? "" : value.slice(colon + 1);
+    if (content.startsWith(" ")) content = content.slice(1);
+    if (field === "data") dataLines.push(content);
+  };
+  try {
+    for (;;) {
+      const part = await reader.read();
+      buffer += decoder.decode(part.value || new Uint8Array(), { stream: !part.done });
+      const lines = buffer.split(/\r\n|\n|\r/);
+      buffer = lines.pop() || "";
+      for (const item of lines) line(item);
+      if (part.done) {
+        if (buffer) line(buffer);
+        buffer = "";
+        if (dataLines.length) dispatch();
+        if (!doneSeen) throw new Error(JSON.stringify({ status: response.status, code: "incomplete_stream", message: "Gateway stream ended before [DONE]" }));
+        break;
+      }
+    }
+  } finally {
+    await reader.cancel().catch(() => undefined);
+    reader.releaseLock();
+  }
+}
 function boundedInteger(value: unknown, name: string, fallback: number, minimum: number, maximum: number): number {
   if (value === undefined) return fallback;
   if (typeof value !== "number" || !Number.isFinite(value) || !Number.isInteger(value)) throw new Error(JSON.stringify({code:"invalid_admin_history_parameter",message:name + " must be an integer"}));
@@ -377,6 +505,44 @@ function readImageForModel(rawPath: unknown): ImageForModel {
   };
 }
 
+/**
+ * Normalize an image the user attached in the composer (a data URL from FileReader).
+ * The bytes never came from a workspace path, so they are checked by magic bytes and
+ * size rather than path containment. Oversized dimensions are scaled by the same
+ * rule read_image uses; the renderer keeps the result in memory for the model turn.
+ */
+function normalizeImageDataUrl(raw: unknown): { ok: boolean; mime?: string; data?: string; bytes?: number; width?: number; height?: number; scaled?: boolean; original?: { width: number; height: number; bytes: number }; error?: string } {
+  if (typeof raw !== "string" || raw.length > 8_000_000) return { ok: false, error: "image_too_large" };
+  const match = /^data:(image\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/]+={0,2})$/i.exec(raw);
+  if (!match) return { ok: false, error: "not_an_image" };
+  if (match[2].length % 4 !== 0) return { ok: false, error: "not_an_image" };
+  const bytes = Buffer.from(match[2], "base64");
+  if (!bytes.length || bytes.length > 5_000_000) return { ok: false, error: "image_too_large" };
+  const kind = IMAGE_MIME.find((item) => item.magic.every((byte, index) => bytes[index] === byte)
+    && (!item.marker || item.marker.bytes.every((byte, index) => bytes[item.marker!.offset + index] === byte)));
+  if (!kind) return { ok: false, error: "not_an_image" };
+  const original = { mime: kind.mime, data: bytes.toString("base64"), bytes: bytes.length };
+  const MAX_OUTPUT = 4 * 1024 * 1024;
+  const source = nativeImage.createFromDataURL("data:" + kind.mime + ";base64," + original.data);
+  if (source.isEmpty()) {
+    if (bytes.length > MAX_OUTPUT) return { ok: false, error: "image_too_large" };
+    return { ok: true, mime: kind.mime, data: original.data, bytes: bytes.length, scaled: false };
+  }
+  const measured = source.getSize();
+  const fit = fitImageSize(measured);
+  if (!fit.scaled && bytes.length <= MAX_OUTPUT) {
+    return { ok: true, mime: kind.mime, data: original.data, bytes: bytes.length, width: measured.width, height: measured.height, scaled: false };
+  }
+  const shrunk = fit.scaled ? source.resize({ width: fit.width, height: fit.height, quality: "good" }) : source;
+  const width = fit.scaled ? fit.width : measured.width;
+  const height = fit.scaled ? fit.height : measured.height;
+  let mime = kind.mime === "image/jpeg" ? "image/jpeg" : "image/png";
+  let encoded = mime === "image/jpeg" ? shrunk.toJPEG(82) : shrunk.toPNG();
+  if (encoded.length > MAX_OUTPUT) { mime = "image/jpeg"; encoded = shrunk.toJPEG(82); }
+  if (!encoded.length || encoded.length > MAX_OUTPUT) return { ok: false, error: "image_too_large" };
+  return { ok: true, mime, data: encoded.toString("base64"), bytes: encoded.length, width, height, scaled: fit.scaled, ...(fit.scaled ? { original: { width: measured.width, height: measured.height, bytes: bytes.length } } : {}) };
+}
+
 /** Whether an absolute path is readable under the same rule fs.read follows. */
 function isReadableAbsolute(real: string): boolean {
   try {
@@ -426,6 +592,7 @@ function registerFilesIpc(): void {
   ipcMain.handle("files:search", (event, raw: unknown) => { assertSender(event); if(!raw||typeof raw!=="object")throw filesError("invalid_request","Search request must be an object"); const v=raw as Record<string,unknown>; if(typeof v.query!=="string"||!v.query)throw filesError("missing_required","query is required"); if(v.query.length>200)throw filesError("query_too_long","query exceeds 200 characters"); const limit=parseFileLimit(v.limit,50,fileLimits.searchLimit,"limit"); if(v.path!==undefined && (typeof v.path!=="string" || v.path!=="." && !v.path.trim())) throw filesError("invalid_path","Path must be relative"); const start=v.path===undefined||v.path==="."?filesRootOrThrow():validateFilePath(v.path); const include=typeof v.include==="string"?v.include:null; const results:{rel:string;line:number;text:string}[]=[]; const walk=(dir:string) => {if(results.length>=limit)return; let entries;try{entries=readdirSync(dir,{withFileTypes:true});}catch{return;}for(const e of entries){if(results.length>=limit)break;const full=join(dir,e.name);let real;try{real=realpathSync(full);}catch{continue;}const rootReal=filesRootOrThrow();const guard=relative(rootReal,real);if(guard.startsWith(".."+sep)||guard===".."||isAbsolute(guard))continue;const rel=guard.replaceAll(sep,"/");if(e.isDirectory())walk(real);else if((!include||rel.includes(include))){let text;try{text=readUtf8Bounded(real);}catch(error){if(error instanceof Error && error.message.includes("too_large")) continue; continue;}const index=text.indexOf(v.query as string); if(index>=0){const line=text.slice(0,index).split(/\r?\n/).length; results.push({rel,line,text:text.split(/\r?\n/)[line-1]??""});}}}};walk(start);return {ok:true,count:results.length,results}; });
   ipcMain.handle("files:read", (event, raw: unknown) => { assertSender(event); if(!raw||typeof raw!=="object")throw filesError("invalid_request","Read request must be an object"); const v=raw as Record<string,unknown>; const path=validateFilePath(v.path); const start=parseFileLimit(v.start,1,Number.MAX_SAFE_INTEGER,"start"); const lines=parseFileLimit(v.lines,100,fileLimits.readLines,"lines"); const text=readUtf8Bounded(path); const all=text.split(/\r?\n/); const end=Math.min(all.length,start+lines-1); return {ok:true,path:relative(filesRootOrThrow(),path).replaceAll(sep,"/"),start,end,total:all.length,text:all.slice(start-1,end).join("\n")}; });
   ipcMain.handle("files:image", (event, raw: unknown) => { assertSender(event); const v=raw&&typeof raw==="object"?raw as Record<string,unknown>:{}; return readImageForModel(v.path); });
+  ipcMain.handle("files:normalize-image", (event, raw: unknown) => { assertSender(event); const v=raw&&typeof raw==="object"?raw as Record<string,unknown>:{}; return normalizeImageDataUrl(v.dataUrl); });
   ipcMain.handle("files:stat", (event, raw: unknown) => { assertSender(event); const v=raw&&typeof raw==="object"?raw as Record<string,unknown>:{}; const {real,rel}=resolveStatPath(v.path); const info=statSync(real); return {ok:true,path:rel||real,absolute:real,isDir:info.isDirectory(),size:info.size,mtime:Math.round(info.mtimeMs)}; });
 }
 function registerGatewayIpc(): void {
@@ -433,11 +600,18 @@ function registerGatewayIpc(): void {
   // The gateway is an optional extra and never gates this call.
   ipcMain.handle(channels.health, async (event): Promise<GatewayHealth> => {
     assertSender(event);
+    const snapshot = gateway.snapshot();
+    // When our supervised gateway is ready, report what it actually serves:
+    // clients_online and tunnel are real values there, not placeholders.
+    if (snapshot.ready) {
+      const live = await healthFromOwnGateway(snapshot.base);
+      if (live) return { ...live, ...gatewayHealthFields() };
+    }
     try {
       const models = await ollamaModels();
-      return { ok: true, gateway: "direct", ollama: true, models: models.length, uptime_s: 0, clients_online: 0, tunnel: "" };
+      return { ok: true, gateway: "direct", ollama: true, models: models.length, uptime_s: 0, clients_online: 0, tunnel: "", ...gatewayHealthFields() };
     } catch {
-      return { ok: true, gateway: "direct", ollama: false, models: 0, uptime_s: 0, clients_online: 0, tunnel: "" };
+      return { ok: true, gateway: "direct", ollama: false, models: 0, uptime_s: 0, clients_online: 0, tunnel: "", ...gatewayHealthFields() };
     }
   });
   ipcMain.handle(channels.adminHistory, async (event, rawAdminKey: unknown, rawQuery: unknown): Promise<AdminHistoryResponse> => {
@@ -491,76 +665,40 @@ function registerGatewayIpc(): void {
   });
   ipcMain.on(channels.cancel, (event, requestId: unknown) => { assertSender(event); if (typeof requestId === "string") chatControllers.get(requestId)?.abort(); });
   ipcMain.handle(channels.stream, async (event, raw: unknown): Promise<void> => {
-    assertSender(event); if (!raw || typeof raw !== "object") throw new Error("Invalid chat request"); const value = raw as Record<string,unknown>; const requestId = required(value.requestId,"request id"); const requestedBase = required(value.baseUrl,"base URL"); const suppliedKey = typeof value.apiKey === "string" ? value.apiKey.trim() : ""; const model = required(value.model,"model"); const messages = value.messages; if (!Array.isArray(messages)) throw new Error("Invalid messages"); if (chatControllers.has(requestId)) throw new Error("Duplicate request id");
+    assertSender(event); if (!raw || typeof raw !== "object") throw new Error("Invalid chat request"); const value = raw as Record<string,unknown>; const requestId = required(value.requestId,"request id"); const model = required(value.model,"model"); const messages = value.messages; if (!Array.isArray(messages)) throw new Error("Invalid messages"); if (chatControllers.has(requestId)) throw new Error("Duplicate request id");
+    const target = turnTargetFor(value);
+    if (target.route !== "ollama" && !target.baseUrl) throw new Error("Invalid base URL");
     const controller = new AbortController(); chatControllers.set(requestId,controller);
-    let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
     let completed=false; let doneSeen=false;
     const sendComplete=(error?:GatewayError) => { if (completed || (!error && !doneSeen)) return; completed=true; event.sender.send(channels.complete,{requestId,error}); };
     try {
-      const kind = normalizeKind(value.kind);
-      // The bundled Python gateway only speaks Chat Completions against Ollama.
-      // Anthropic and OpenClaw requests, plus every keyed provider, go straight
-      // out through the adapter that understands their dialect.
-      const direct = kind !== "openai" || !!suppliedKey;
       // Tool definitions are forwarded, never interpreted here: the provider or
       // the local gateway decides what the model may call.
       const toolSpecs = Array.isArray(value.tools) ? value.tools : undefined;
-      if (direct) {
-        await streamProvider({
-          kind,
-          baseUrl: requestedBase,
-          apiKey: suppliedKey,
-          model,
-          agentId: typeof value.agentId === "string" ? value.agentId : "",
-          maxTokens: typeof value.maxTokens === "number" ? value.maxTokens : 0,
-          reasoningEffort: typeof value.reasoningEffort === "string" ? value.reasoningEffort : "",
-          tools: toolSpecs,
-        }, messages as GatewayMessage[], controller.signal, (delta) => {
-          if (!event.sender.isDestroyed()) event.sender.send(channels.delta,{requestId,delta});
-        });
-        doneSeen = true; sendComplete();
-        return;
-      }
-      // A local turn does not need the gateway: talk to Ollama's own
-      // OpenAI-compatible endpoint. A remote host still goes through its gateway
-      // because that is what the other machine exposes.
-      // Never call gatewayBase() here: it throws when the gateway is down, and a
-      // local chat turn must not depend on it. snapshot() always answers.
-      const base = requestedBase;
-      const apiKey = suppliedKey || localApiKey();
-      // Compare against the gateway base this app actually owns: a busy default
-      // port moves it, and the renderer sends whatever bootstrap reported.
-      const ownGateway = (() => {
-        try { return new URL(base).origin === new URL(gateway.snapshot().base).origin; } catch { return false; }
-      })();
-      // A local turn runs through the native Ollama adapter: structured tool
-      // calls arrive as tool_calls, not as text, and no reasoning_effort is sent
-      // (models without thinking support reject it). A remote host keeps talking
-      // to its own gateway.
-      if (ownGateway && !suppliedKey) {
+      const emit = (delta: ChatDelta) => { if (!event.sender.isDestroyed()) event.sender.send(channels.delta,{requestId,delta}); };
+      if (target.route === "gateway") {
+        await streamGatewayTarget(target, messages as GatewayMessage[], { tools: toolSpecs }, controller.signal, emit);
+      } else if (target.route === "ollama") {
         await streamProvider(
-          { kind: "ollama", baseUrl: ollamaBase().origin, model },
+          { kind: "ollama", baseUrl: target.baseUrl, model },
           messages as GatewayMessage[],
           controller.signal,
-          (delta) => { if (!event.sender.isDestroyed()) event.sender.send(channels.delta,{requestId,delta}); },
+          emit,
           toolSpecs,
         );
-        doneSeen = true; sendComplete();
-        return;
+      } else {
+        await streamProvider({
+          kind: target.kind,
+          baseUrl: target.baseUrl,
+          apiKey: target.apiKey,
+          model: target.model,
+          agentId: target.agentId,
+          maxTokens: target.maxTokens,
+          reasoningEffort: target.reasoningEffort,
+        }, messages as GatewayMessage[], controller.signal, emit, toolSpecs);
       }
-      const url = gatewayUrl(base,"v1/chat/completions");
-      const headers: Record<string,string> = {Accept:"text/event-stream","Content-Type":"application/json", Authorization:"Bearer " + apiKey};
-      // Only keyed (cloud) turns carry reasoning_effort.
-      const reasoning = suppliedKey && typeof value.reasoningEffort === "string" && value.reasoningEffort ? { reasoning_effort: value.reasoningEffort } : {};
-      const response = await fetch(url, {method:"POST",signal:controller.signal,headers,body:JSON.stringify({model,messages:messages as GatewayMessage[],stream:true,...reasoning,...(toolSpecs?{tools:toolSpecs}:{})})});
-      if (!response.ok) { const body=await response.json().catch(()=>null); throw new Error(JSON.stringify(errorPayload(response.status,body,"Gateway chat HTTP "+response.status))); }
-      if (!response.body) throw new Error(JSON.stringify({status:response.status,message:"Gateway chat response has no body"}));
-      reader=response.body.getReader();
-      const decoder=new TextDecoder(); let buffer="", dataLines:string[]=[];
-      const dispatch=() => { if (!dataLines.length) return; const payload=dataLines.join("\n"); dataLines=[]; if (payload.trim()==="[DONE]") { doneSeen=true; sendComplete(); return; } let parsed:unknown; try { parsed=JSON.parse(payload); } catch { throw new Error(JSON.stringify({status:response.status,code:"invalid_sse_json",message:"Gateway returned malformed SSE JSON"})); } const delta=parsed as ChatDelta; if (delta.error) throw new Error(JSON.stringify({status:response.status,code:delta.error.code||"gateway_error",message:delta.error.message||"Gateway stream error"})); event.sender.send(channels.delta,{requestId,delta}); };
-      const line=(value:string) => { if (value==="") { dispatch(); return; } if (value.startsWith(":")) return; const colon=value.indexOf(":"); const field=colon<0?value:value.slice(0,colon); let content=colon<0?"":value.slice(colon+1); if (content.startsWith(" ")) content=content.slice(1); if (field==="data") dataLines.push(content); };
-      while (!completed) { const part=await reader.read(); buffer+=decoder.decode(part.value||new Uint8Array(),{stream:!part.done}); const lines=buffer.split(/\r\n|\n|\r/); buffer=lines.pop()||""; for (const item of lines) line(item); if (part.done) { if (buffer) line(buffer); buffer=""; if (dataLines.length) dispatch(); if (!doneSeen) throw new Error(JSON.stringify({status:response.status,code:"incomplete_stream",message:"Gateway stream ended before [DONE]"})); break; } }
-    } catch (reason) { let error:GatewayError; if (controller.signal.aborted) error={code:"aborted",message:"Gateway stream aborted"}; else { const message=reason instanceof Error?reason.message:String(reason); try { error=JSON.parse(message) as GatewayError; } catch { error={message}; } } sendComplete(error); } finally { if (reader) { await reader.cancel().catch(() => undefined); reader.releaseLock(); reader=null; } chatControllers.delete(requestId); }
+      doneSeen = true; sendComplete();
+    } catch (reason) { let error:GatewayError; if (controller.signal.aborted) error={code:"aborted",message:"Gateway stream aborted"}; else { const message=reason instanceof Error?reason.message:String(reason); try { error=JSON.parse(message) as GatewayError; } catch { error={message}; } } sendComplete(error); } finally { chatControllers.delete(requestId); }
   });
 }
 registerFilesIpc();
@@ -820,7 +958,325 @@ async function forwardToolCall(value: Record<string, unknown>): Promise<unknown>
   return parseToolCallResponse(payload);
 }
 
+/** Native rewind: per-turn workspace snapshots and restore, internalized from dsh-rewind. */
+let rewindStore: RewindStore | null = null;
+function registerRewindIpc(): void {
+  rewindStore = new RewindStore({ root: join(app.getPath("userData"), "rewind-snapshots") });
+  setMutationObserver((tool, args) => rewindStore?.trackBeforeMutation(tool, args));
+  const readInput = (raw: unknown) => {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+    const row = raw as Record<string, unknown>;
+    const sessionId = typeof row.sessionId === "string" ? row.sessionId : "";
+    const messageId = typeof row.messageId === "string" ? row.messageId : "";
+    const workspace = typeof row.workspace === "string" ? row.workspace : "";
+    if (!sessionId || sessionId.length > 256 || !messageId || messageId.length > 256) return null;
+    return { sessionId, messageId, workspace };
+  };
+  const readSession = (raw: unknown) => {
+    if (typeof raw === "string") return raw;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return "";
+    const value = (raw as Record<string, unknown>).sessionId;
+    return typeof value === "string" ? value : "";
+  };
+  ipcMain.handle("rewind:begin-turn", (event, raw: unknown) => {
+    assertSender(event); const input = readInput(raw); if (!input) return { ok: false, error: "invalid_request" };
+    return rewindStore!.beginTurn(input.sessionId, input.messageId, input.workspace);
+  });
+  ipcMain.handle("rewind:end-turn", (event, raw: unknown) => {
+    assertSender(event); const sessionId = readSession(raw); if (!sessionId) return { ok: false };
+    rewindStore!.endTurn(sessionId); return { ok: true };
+  });
+  ipcMain.handle("rewind:preview", (event, raw: unknown) => {
+    assertSender(event); const input = readInput(raw); if (!input) return { ok: false, available: false, changes: [], error: "invalid_request" };
+    return rewindStore!.preview(input.sessionId, input.messageId, input.workspace);
+  });
+  ipcMain.handle("rewind:restore", (event, raw: unknown) => {
+    assertSender(event); const input = readInput(raw); if (!input) return { ok: false, error: "invalid_request" };
+    return rewindStore!.restore(input.sessionId, input.messageId, input.workspace);
+  });
+  ipcMain.handle("rewind:forget", (event, raw: unknown) => {
+    assertSender(event); const sessionId = readSession(raw); if (!sessionId) return { ok: false };
+    return rewindStore!.forget(sessionId);
+  });
+}
+
+// ---------- media generation IPC ----------
+type MediaGenerationSettings = { baseUrl: string; apiKey: string; model: string; protocol?: string };
+
+function readMediaGenerationSettings(kind: "image" | "video"): MediaGenerationSettings {
+  const settings = readSettings();
+  if (kind === "image") {
+    return { baseUrl: settings.imageGenBaseUrl || "", apiKey: settings.imageGenApiKey || "", model: settings.imageGenModel || "", protocol: settings.imageGenProtocol || "" };
+  }
+  return { baseUrl: settings.videoGenBaseUrl || "", apiKey: settings.videoGenApiKey || "", model: settings.videoGenModel || "", protocol: settings.videoGenProtocol || "" };
+}
+
+/** Save a data-URL image under the workspace generated folder so Settings results survive like tool results. */
+function saveGeneratedImageFile(image: GeneratedImage): string | undefined {
+  try {
+    const raw = typeof image.dataUrl === "string" ? image.dataUrl : "";
+    const match = /^data:image\/(png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=\s]+)$/i.exec(raw);
+    if (!match) return undefined;
+    const bytes = Buffer.from(match[2].replace(/\s+/g, ""), "base64");
+    if (!bytes.length || bytes.length > 32 * 1024 * 1024) return undefined;
+    const ext = match[1].toLowerCase() === "jpeg" ? "jpg" : match[1].toLowerCase();
+    const dir = join(workspaceCwd(undefined), ".orbit", "generated");
+    mkdirSync(dir, { recursive: true });
+    const target = join(dir, "image-" + Date.now() + "-" + randomBytes(4).toString("hex") + "-" + (image.index + 1) + "." + ext);
+    writeFileSync(target, bytes, { flag: "wx" });
+    return target;
+  } catch { return undefined; }
+}
+
+/** drop the duplicate base64 copy and keep only renderable/safe image fields */
+function safeGeneratedImageResult(result: ImageGenerationResult): ImageGenerationResult {
+  const images = result.images.map((image): GeneratedImage => {
+    const safe: GeneratedImage = { index: image.index, source: image.source, mimeType: image.mimeType };
+    if (image.dataUrl !== undefined) safe.dataUrl = image.dataUrl;
+    if (image.url !== undefined) safe.url = image.url;
+    if (image.revisedPrompt !== undefined) safe.revisedPrompt = image.revisedPrompt;
+    const saved = saveGeneratedImageFile(image);
+    if (saved) safe.path = saved;
+    return safe;
+  });
+  return result.ok ? { ...result, images } : { ...result, images };
+}
+
+function registerMediaGenIpc(): void {
+  ipcMain.handle("media-gen:image", async (event, raw: unknown) => {
+    assertSender(event);
+    const input = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
+    const request: ImageRequest = { prompt: typeof input.prompt === "string" ? input.prompt : "" };
+    if (typeof input.size === "string" && input.size.trim()) request.size = input.size.trim();
+    if (input.count !== undefined) request.count = typeof input.count === "number" ? input.count : Number(input.count);
+    if (typeof input.model === "string" && input.model.trim()) request.model = input.model.trim();
+    if (input.referenceImage !== undefined) {
+      const reference: Record<string, unknown> = input.referenceImage && typeof input.referenceImage === "object" && !Array.isArray(input.referenceImage) ? input.referenceImage as Record<string, unknown> : {};
+      const referenceImage: NonNullable<ImageRequest["referenceImage"]> = { dataUrl: typeof reference.dataUrl === "string" ? reference.dataUrl : "" };
+      if (typeof reference.name === "string" && reference.name.trim()) referenceImage.name = reference.name.trim();
+      request.referenceImage = referenceImage;
+    }
+    if (Array.isArray(input.referenceImages)) {
+      const references: NonNullable<ImageRequest["referenceImages"]> = [];
+      for (const item of input.referenceImages) {
+        if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+        const source = item as Record<string, unknown>;
+        if (typeof source.dataUrl !== "string" || !source.dataUrl) continue;
+        const reference: NonNullable<ImageRequest["referenceImages"]>[number] = { dataUrl: source.dataUrl };
+        if (typeof source.name === "string" && source.name.trim()) reference.name = source.name.trim();
+        references.push(reference);
+      }
+      if (references.length) request.referenceImages = references;
+    }
+    const provider = mediaGenerationProviderConfig("image", readMediaGenerationSettings("image"));
+    const result = await generateImage(request, {
+      provider,
+      timeoutMs: 180_000,
+      signal: AbortSignal.timeout(190_000),
+    });
+    return safeGeneratedImageResult(result);
+  });
+  ipcMain.handle("media-gen:video", async (event, raw: unknown) => {
+    assertSender(event);
+    const input = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
+    const request: VideoRequest = { prompt: typeof input.prompt === "string" ? input.prompt : "" };
+    if (typeof input.size === "string" && input.size.trim()) request.size = input.size.trim();
+    if (input.durationSeconds !== undefined) request.durationSeconds = typeof input.durationSeconds === "number" ? input.durationSeconds : Number(input.durationSeconds);
+    if (typeof input.aspectRatio === "string" && input.aspectRatio.trim()) request.aspectRatio = input.aspectRatio.trim();
+    if (typeof input.model === "string" && input.model.trim()) request.model = input.model.trim();
+    if (input.firstFrame !== undefined) {
+      const frame: Record<string, unknown> = input.firstFrame && typeof input.firstFrame === "object" && !Array.isArray(input.firstFrame) ? input.firstFrame as Record<string, unknown> : {};
+      const firstFrame: NonNullable<VideoRequest["firstFrame"]> = { dataUrl: typeof frame.dataUrl === "string" ? frame.dataUrl : "" };
+      if (typeof frame.name === "string" && frame.name.trim()) firstFrame.name = frame.name.trim();
+      request.firstFrame = firstFrame;
+    }
+    if (input.lastFrame !== undefined) {
+      const frame: Record<string, unknown> = input.lastFrame && typeof input.lastFrame === "object" && !Array.isArray(input.lastFrame) ? input.lastFrame as Record<string, unknown> : {};
+      const lastFrame: NonNullable<VideoRequest["lastFrame"]> = { dataUrl: typeof frame.dataUrl === "string" ? frame.dataUrl : "" };
+      if (typeof frame.name === "string" && frame.name.trim()) lastFrame.name = frame.name.trim();
+      request.lastFrame = lastFrame;
+    }
+    const provider = mediaGenerationProviderConfig("video", readMediaGenerationSettings("video"));
+    const result = await generateVideo(request, {
+      provider,
+      timeoutMs: 120_000,
+      signal: AbortSignal.timeout(360_000),
+      poll: { maxAttempts: 150, intervalMs: 2_000, maxTotalMs: 300_000 },
+    });
+    return result;
+  });
+}
+// ---------- end media generation IPC ----------
+
+// ---------- office preview IPC ----------
+function registerOfficePreviewIpc(): void {
+  ipcMain.handle("office:preview", async (event, raw: unknown) => {
+    assertSender(event);
+    const input = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : null;
+    if (!input) return { ok: false, kind: "error", code: "OFFICE_INVALID_ARGUMENT", error: "OFFICE_INVALID_ARGUMENT", message: "Office preview request must be an object with a path" };
+    return await previewOfficePath(input.path);
+  });
+}
+// ---------- end office preview IPC ----------
+
+// ---------- office write IPC ----------
+function officeWriteRequest(raw: unknown): Record<string, unknown> | null {
+  return raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : null;
+}
+
+function officeWriteFailure(code: OfficeWriteFailure["code"], message: string): OfficeWriteFailure {
+  return { ok: false, code, message: String(message).slice(0, 300) };
+}
+
+async function runOfficeWriteIpc<T>(work: () => Promise<T>): Promise<T | OfficeWriteFailure> {
+  try {
+    return await work();
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    return officeWriteFailure("OFFICE_INTERNAL", "Office write failed: " + detail.slice(0, 160));
+  }
+}
+
+function registerOfficeWriteIpc(): void {
+  ipcMain.handle("office:create-docx", async (event, raw: unknown) => {
+    assertSender(event);
+    const input = officeWriteRequest(raw);
+    if (!input) return officeWriteFailure("OFFICE_INVALID_ARGUMENT", "Office write request must be an object with a path");
+    const target = resolveOfficeWritePath(input.path);
+    if (!target.ok) return target;
+    return await runOfficeWriteIpc(() => createDocx(
+      { title: input.title as string | undefined, paragraphs: input.paragraphs as string[] },
+      target.path,
+      { allowedRoots: officeWriteAllowedRoots(), overwrite: input.overwrite as boolean | undefined },
+    ));
+  });
+  ipcMain.handle("office:create-pptx", async (event, raw: unknown) => {
+    assertSender(event);
+    const input = officeWriteRequest(raw);
+    if (!input) return officeWriteFailure("OFFICE_INVALID_ARGUMENT", "Office write request must be an object with a path");
+    const target = resolveOfficeWritePath(input.path);
+    if (!target.ok) return target;
+    return await runOfficeWriteIpc(() => createPptx(
+      { title: input.title as string | undefined, slides: input.slides as Array<{ title: string; bullets?: string[]; notes?: string[] }> },
+      target.path,
+      { allowedRoots: officeWriteAllowedRoots(), overwrite: input.overwrite as boolean | undefined },
+    ));
+  });
+  ipcMain.handle("office:create-xlsx", async (event, raw: unknown) => {
+    assertSender(event);
+    const input = officeWriteRequest(raw);
+    if (!input) return officeWriteFailure("OFFICE_INVALID_ARGUMENT", "Office write request must be an object with a path");
+    const target = resolveOfficeWritePath(input.path);
+    if (!target.ok) return target;
+    return await runOfficeWriteIpc(() => createXlsx(
+      { title: input.title as string | undefined, sheets: input.sheets as Array<{ name: string; rows: string[][] }> },
+      target.path,
+      { allowedRoots: officeWriteAllowedRoots(), overwrite: input.overwrite as boolean | undefined },
+    ));
+  });
+}
+// ---------- end office write IPC ----------
+
+// ---------- computer use IPC ----------
+function computerUseInput(raw: unknown): Record<string, unknown> {
+  return raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
+}
+
+function registerComputerUseIpc(): void {
+  ipcMain.handle("computer-use:list-windows", (event) => {
+    assertSender(event);
+    return listWindows({ runner: defaultPowerShellRunner });
+  });
+  ipcMain.handle("computer-use:ui-outline", (event, raw: unknown) => {
+    assertSender(event);
+    const input = computerUseInput(raw);
+    const options: Parameters<typeof getUiOutline>[0] = { runner: defaultPowerShellRunner };
+    if (input.windowTitle !== undefined) options.windowTitle = input.windowTitle as string;
+    if (input.windowHandle !== undefined) options.windowHandle = input.windowHandle as number;
+    if (input.maxNodes !== undefined) options.maxNodes = input.maxNodes as number;
+    return getUiOutline(options);
+  });
+  ipcMain.handle("computer-use:screenshot", (event, raw: unknown) => {
+    assertSender(event);
+    const input = computerUseInput(raw);
+    const options: Parameters<typeof screenshot>[0] = { runner: defaultPowerShellRunner };
+    if (input.path !== undefined) {
+      const checked = validateComputerUseScreenshotPath(input.path, [os.tmpdir(), join(app.getPath("userData"), "screenshots"), toolRoot()]);
+      if (!checked.ok) return checked;
+      options.path = checked.path;
+    }
+    if (input.display !== undefined) options.display = input.display as Parameters<typeof screenshot>[0]["display"];
+    if (input.windowHandle !== undefined) options.windowHandle = input.windowHandle as number;
+    return screenshot(options);
+  });
+  ipcMain.handle("computer-use:invoke-element", (event, raw: unknown) => {
+    assertSender(event);
+    const input = computerUseInput(raw);
+    const options: Parameters<typeof invokeElement>[0] = { runner: defaultPowerShellRunner, elementName: typeof input.elementName === "string" ? input.elementName : "" };
+    if (typeof input.automationId === "string") options.automationId = input.automationId;
+    if (typeof input.windowTitle === "string") options.windowTitle = input.windowTitle;
+    if (typeof input.windowHandle === "number") options.windowHandle = input.windowHandle;
+    if (typeof input.controlType === "string") options.controlType = input.controlType;
+    if (typeof input.value === "string") options.value = input.value;
+    if (typeof input.action === "string") options.action = input.action;
+    if (typeof input.index === "number") options.index = input.index;
+    return invokeElement(options);
+  });
+  ipcMain.handle("computer-use:get-element", (event, raw: unknown) => {
+    assertSender(event);
+    const input = computerUseInput(raw);
+    const options: Parameters<typeof getElement>[0] = { runner: defaultPowerShellRunner, elementName: typeof input.elementName === "string" ? input.elementName : "" };
+    if (typeof input.automationId === "string") options.automationId = input.automationId;
+    if (typeof input.windowTitle === "string") options.windowTitle = input.windowTitle;
+    if (typeof input.windowHandle === "number") options.windowHandle = input.windowHandle;
+    if (typeof input.controlType === "string") options.controlType = input.controlType;
+    if (typeof input.index === "number") options.index = input.index;
+    return getElement(options);
+  });
+  ipcMain.handle("computer-use:click", (event, raw: unknown) => {
+    assertSender(event);
+    const input = computerUseInput(raw);
+    const options: Parameters<typeof click>[0] = { runner: defaultPowerShellRunner, x: input.x as number, y: input.y as number };
+    if (input.button !== undefined) options.button = input.button as Parameters<typeof click>[0]["button"];
+    return click(options);
+  });
+  ipcMain.handle("computer-use:type-text", (event, raw: unknown) => {
+    assertSender(event);
+    const input = computerUseInput(raw);
+    const options: Parameters<typeof typeText>[0] = { runner: defaultPowerShellRunner, text: input.text as string };
+    return typeText(options);
+  });
+  ipcMain.handle("computer-use:keypress", (event, raw: unknown) => {
+    assertSender(event);
+    const input = computerUseInput(raw);
+    const options: Parameters<typeof keypress>[0] = { runner: defaultPowerShellRunner, keys: input.keys as string };
+    return keypress(options);
+  });
+}
+// ---------- end computer use IPC ----------
+
 function registerToolsIpc(): void {
+  // Desktop computer-use tools share the IPC runner and the same allowed screenshot folder.
+  configureComputerUseTools({ runner: defaultPowerShellRunner, screenshotDir: join(app.getPath("userData"), "screenshots") });
+  // Agent-side image/video generation reads the same AppSettings the settings
+  // page writes; no provider profile or gateway is needed for it.
+  configureMediaGenerationTools({ resolveConfig: (kind) => readMediaGenerationSettings(kind) });
+  // Media tools reuse the provider profiles configured in the gateway. Keys are
+  // fetched only inside the main process (reveal=1) and never reach the renderer.
+  configureMediaTools({
+    resolveProviders: async (_task, signal) => {
+      if (signal?.aborted) return [];
+      const init: RequestInit = signal ? { signal } : {};
+      const [cloud, providerPayload] = await Promise.all([
+        adminJson("admin/cloud?reveal=1", init).catch((error: unknown) => { if (signal?.aborted) throw error; return null; }),
+        adminJson("admin/providers?reveal=1", init).catch((error: unknown) => { if (signal?.aborted) throw error; return null; }),
+      ]);
+      const rows = providerPayload && typeof providerPayload === "object" && !Array.isArray(providerPayload)
+        ? (providerPayload as { providers?: unknown }).providers
+        : [];
+      return mediaProvidersFromGateway(cloud, rows);
+    },
+  });
   ipcMain.handle("tools:list", async (event) => {
     assertSender(event);
     // Local tools first: they answer with the gateway stopped, which is the normal case.
@@ -884,7 +1340,20 @@ function registerWebIpc(): void {
   ipcMain.handle("web:search", async (event, raw: unknown) => {
     assertSender(event);
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error(JSON.stringify({ code: "invalid_request", message: "Invalid search request" }));
-    return await searchWeb(raw as { query?: unknown; count?: unknown; provider?: unknown });
+    const settings = readSettings();
+    return await searchWeb(raw as { query?: unknown; count?: unknown; provider?: unknown }, { engines: settings.searchEngines, searxUrl: settings.searchSearxUrl, keys: settings.searchApiKeys });
+  });
+  ipcMain.handle("web:test", async (event, raw: unknown) => {
+    assertSender(event);
+    const input = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as { engines?: unknown; query?: unknown } : {};
+    const settings = readSettings();
+    return await testSearchEngines({ engines: input.engines, query: input.query, searxUrl: settings.searchSearxUrl }, undefined, { keys: settings.searchApiKeys });
+  });
+  ipcMain.handle("web:multi", async (event, raw: unknown) => {
+    assertSender(event);
+    const input = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as { query?: unknown; count?: unknown; provider?: unknown; engines?: unknown } : {};
+    const settings = readSettings();
+    return await searchWebMulti(input, { engines: settings.searchEngines, searxUrl: settings.searchSearxUrl, keys: settings.searchApiKeys, count: typeof input.count === "number" ? input.count : undefined });
   });
 }
 
@@ -1051,7 +1520,10 @@ async function ensureAgentBridge(): Promise<{ port: number; token: string }> {
     ollamaBase: () => String(ollamaBase()),
     cloudProviders: async () => {
       try {
-        const payload = await adminJson("admin/providers") as { providers?: Array<Record<string, unknown>> };
+        // The terminal agent runs on this machine and needs the real key to
+        // call the provider. Only this internal loopback call asks to reveal;
+        // the renderer's providers:list never carries reveal=1.
+        const payload = await adminJson("admin/providers?reveal=1") as { providers?: Array<Record<string, unknown>> };
         const rows = payload.providers || [];
         return rows.flatMap((row) => {
           const kind = String(row.kind || "openai") as "ollama" | "openai" | "anthropic" | "openclaw";
@@ -1079,6 +1551,16 @@ function registerSessionExportIpc(): void {
     assertSender(event);
     const v = raw && typeof raw === "object" ? raw as Record<string, unknown> : {};
     return writeSessionExport(join(app.getPath("userData"), "exports"), v.name, v.markdown);
+  });
+  ipcMain.handle("session:export-html", (event, raw: unknown) => {
+    assertSender(event);
+    const v = raw && typeof raw === "object" ? raw as Record<string, unknown> : {};
+    return writeSessionHtmlExport(join(app.getPath("userData"), "exports"), v.name, v.html);
+  });
+  ipcMain.handle("session:export-json", (event, raw: unknown) => {
+    assertSender(event);
+    const v = raw && typeof raw === "object" ? raw as Record<string, unknown> : {};
+    return writeSessionJsonExport(join(app.getPath("userData"), "exports"), v.name, v.json);
   });
 }
 
@@ -1228,28 +1710,40 @@ function registerCompleteIpc(): void {
     if (!prompt && !history.length) throw new Error(JSON.stringify({ code: "invalid_request", message: "prompt or messages are required" }));
     if (!history.length && !prompt) throw new Error(JSON.stringify({ code: "invalid_request", message: "prompt is required" }));
     const model = typeof value.model === "string" ? value.model : "";
-    const baseUrl = typeof value.baseUrl === "string" ? value.baseUrl : "";
-    if (!model || !baseUrl) throw new Error(JSON.stringify({ code: "invalid_request", message: "model and baseUrl are required" }));
+    // Same target resolver as gateway:stream: local runs direct Ollama, cloud
+    // uses the provider adapter, remote uses its gateway with the guest token.
+    const target = turnTargetFor({ ...value, model });
+    if (!target.model || (target.route !== "ollama" && !target.baseUrl)) throw new Error(JSON.stringify({ code: "invalid_request", message: "model and baseUrl are required" }));
     const controller = new AbortController();
     const completeId = typeof value.requestId === "string" ? value.requestId.slice(0, 64) : "";
     if (completeId) activeCompletes.set(completeId, controller);
     const timer = setTimeout(() => controller.abort(), 180_000);
     let text = "";
+    const turns = (history.length ? history : [
+      { role: "system", content: system || "You are a focused subagent. Complete only the task you are given, then reply with the result." },
+      { role: "user", content: prompt.slice(0, 8000) },
+    ]) as GatewayMessage[];
+    const collect = (delta: ChatDelta) => {
+      const choice = (delta as unknown as { choices?: Array<{ delta?: { content?: unknown }; message?: { content?: unknown } }> }).choices?.[0];
+      const content = choice?.delta?.content ?? choice?.message?.content;
+      if (typeof content === "string") text += content;
+    };
     try {
-      await streamProvider({
-        kind: (typeof value.kind === "string" ? value.kind : "openai") as ProviderKind,
-        baseUrl,
-        apiKey: typeof value.apiKey === "string" ? value.apiKey : "",
-        model,
-        agentId: typeof value.agentId === "string" ? value.agentId : "",
-        maxTokens: typeof value.maxTokens === "number" ? value.maxTokens : 0,
-      }, (history.length ? history : [
-        { role: "system", content: system || "You are a focused subagent. Complete only the task you are given, then reply with the result." },
-        { role: "user", content: prompt.slice(0, 8000) },
-      ]) as GatewayMessage[], controller.signal, (delta: ChatDelta) => {
-        const choice = (delta as unknown as { choices?: { delta?: { content?: string } }[] }).choices?.[0];
-        if (typeof choice?.delta?.content === "string") text += choice.delta.content;
-      });
+      if (target.route === "gateway") {
+        await streamGatewayTarget(target, turns, {}, controller.signal, collect);
+      } else if (target.route === "ollama") {
+        await streamProvider({ kind: "ollama", baseUrl: target.baseUrl, model: target.model }, turns, controller.signal, collect);
+      } else {
+        await streamProvider({
+          kind: target.kind,
+          baseUrl: target.baseUrl,
+          apiKey: target.apiKey,
+          model: target.model,
+          agentId: target.agentId,
+          maxTokens: target.maxTokens,
+          reasoningEffort: target.reasoningEffort,
+        }, turns, controller.signal, collect);
+      }
       return { ok: true, text: text.slice(0, 20_000) };
     } catch (error) {
       return { ok: false, error: (error instanceof Error ? error.message : String(error)).slice(0, 300) };
@@ -1454,13 +1948,13 @@ function registerNetworkIpc(): void {
     const base = typeof value.baseUrl === "string" && value.baseUrl.trim() ? value.baseUrl.trim().replace(/\/+$/, "") : "http://127.0.0.1:11435";
     let target: URL;
     try { target = new URL(base + "/connect"); } catch { throw new Error("Invalid server address"); }
-    if (target.protocol !== "http:" && target.protocol !== "https:") throw new Error("Server address must be http(s)");
-    // A token over cleartext to an arbitrary host is one typo away from leaking
-    // the key; loopback stays allowed because there is no network in between.
+    // Any secret (the password or a token) over plain http to a non-loopback
+    // host is rejected before fetch; the parsed URL decides what is loopback.
+    // (Refusing to send a token over plain http is the shared rule too.)
+    const password = typeof value.password === "string" ? value.password : "";
     const token = typeof value.token === "string" ? value.token.trim() : "";
-    const loopback = target.hostname === "127.0.0.1" || target.hostname === "localhost" || target.hostname === "::1";
-    if (token && target.protocol === "http:" && !loopback) throw new Error("Refusing to send a token over plain http to a remote host; use https.");
-    const response = await fetch(target, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: typeof value.name === "string" ? value.name : "", password: typeof value.password === "string" ? value.password : "" }), signal: AbortSignal.timeout(20000) });
+    assertSafeSecretUrl(target, [password, token]);
+    const response = await fetch(target, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: typeof value.name === "string" ? value.name : "", password }), signal: AbortSignal.timeout(20000) });
     const payload = await response.json().catch(() => null) as Record<string, unknown> | null;
     if (!response.ok || !payload || payload.ok !== true) { const error = errorPayload(response.status, payload, "Connection failed"); throw new Error(JSON.stringify(error)); }
     return payload;
@@ -1477,9 +1971,11 @@ function registerNetworkIpc(): void {
     if (!allowed.includes(path)) throw new Error("Path not allowed");
     let target: URL;
     try { target = new URL(base + path); } catch { throw new Error("Invalid server address"); }
-    if (target.protocol !== "http:" && target.protocol !== "https:") throw new Error("Server address must be http(s)");
+    const token = typeof value.token === "string" ? value.token.trim() : "";
+    assertSafeSecretUrl(target, [token]);
     const headers: Record<string, string> = { Accept: "application/json" };
-    if (typeof value.token === "string" && value.token.trim()) headers.Authorization = "Bearer " + value.token.trim();
+    // /health is a public liveness probe: never attach the guest token to it.
+    if (path !== "/health" && token) headers.Authorization = "Bearer " + token;
     const response = await fetch(target, { headers, signal: AbortSignal.timeout(15000) });
     const payload = await response.json().catch(() => null);
     if (!response.ok) throw new Error(JSON.stringify(errorPayload(response.status, payload, "Remote " + path + " HTTP " + response.status)));
@@ -1769,6 +2265,290 @@ ipcMain.handle("sessions:export-file", async (event, raw: unknown) => {
 registerSettingsIpc();
 registerSystemIpc();
 // ---------- cloud api settings ----------
+// ---------- sub2api IPC ----------
+// Sub2API is an account + API-key bridge. Passwords, access tokens and the raw
+// API key live only in this process, in memory. IPC answers expose the masked
+// key, account state and model metadata only.
+let sub2apiClient: Sub2apiClient | null = null;
+const SUB2API_SENSITIVE_KEY = /^(?:access[_-]?token|refresh[_-]?token|id[_-]?token|token|api[_-]?key|apikey|key|password|passwd|secret|authorization|cookie|set[_-]?cookie)$/i;
+
+function sub2apiClientInstance(): Sub2apiClient {
+  if (!sub2apiClient) {
+    const configured = normalizeBaseUrl(readSettings().sub2apiBaseUrl) || SUB2API_DEFAULT_BASE_URL;
+    sub2apiClient = createSub2apiClient({ baseUrl: configured });
+  }
+  return sub2apiClient;
+}
+
+function sub2apiPublicState(client: Sub2apiClient = sub2apiClientInstance()): Sub2apiClientState {
+  const state = client.getState();
+  return {
+    baseUrl: normalizeBaseUrl(state.baseUrl) || SUB2API_DEFAULT_BASE_URL,
+    loggedIn: state.loggedIn === true,
+    email: typeof state.email === "string" ? state.email : null,
+    hasApiKey: state.hasApiKey === true,
+    keyMasked: typeof state.keyMasked === "string" ? state.keyMasked : "",
+    keyId: typeof state.keyId === "number" ? state.keyId : null,
+    keyGroupId: typeof state.keyGroupId === "number" ? state.keyGroupId : null,
+    modelsCount: typeof state.modelsCount === "number" ? state.modelsCount : 0,
+  };
+}
+
+function sub2apiRedactText(text: string, extraSecrets: string[] = []): string {
+  let out = String(text ?? "");
+  const secrets = [sub2apiClient?.getApiKey() ?? "", ...extraSecrets];
+  for (const secret of secrets) {
+    if (typeof secret === "string" && secret.length >= 3) out = out.split(secret).join("***");
+  }
+  return out;
+}
+
+function sub2apiErrorInfo(error: Sub2apiErrorInfo | null | undefined, extraSecrets: string[] = []): Sub2apiErrorInfo | null {
+  if (!error) return null;
+  const info: Sub2apiErrorInfo = {
+    category: error.category,
+    code: String(error.code || "sub2api_error"),
+    message: sub2apiRedactText(String(error.message || "Sub2API 请求失败。"), extraSecrets).slice(0, 500),
+  };
+  if (typeof error.status === "number" && Number.isFinite(error.status)) info.status = error.status;
+  return info;
+}
+
+function sub2apiThrownError(caught: unknown, extraSecrets: string[] = []): Sub2apiErrorInfo {
+  let code = "gateway_error";
+  let rawMessage = "";
+  let status: number | undefined;
+  if (caught && typeof caught === "object") {
+    const candidate = caught as { message?: unknown; code?: unknown; status?: unknown };
+    if (typeof candidate.message === "string") rawMessage = candidate.message;
+    if (typeof candidate.code === "string" && candidate.code) code = candidate.code;
+    if (typeof candidate.status === "number" && Number.isFinite(candidate.status)) status = candidate.status;
+  } else if (typeof caught === "string") rawMessage = caught;
+  let message = rawMessage.trim();
+  if (message.startsWith("{")) {
+    try {
+      const parsed = JSON.parse(message) as Record<string, unknown>;
+      if (typeof parsed.code === "string" && parsed.code.trim()) code = parsed.code.trim();
+      if (typeof parsed.message === "string" && parsed.message.trim()) message = parsed.message.trim();
+      if (typeof parsed.status === "number" && Number.isFinite(parsed.status)) status = parsed.status;
+    } catch { /* plain error text */ }
+  }
+  if (code === "gateway_not_ready") message = "本地网关尚未就绪，请先在「网关」页启动它后再试。";
+  else if (code === "local_admin_key_missing") message = "本地网关还没有生成管理员密钥，请先启动一次网关后再试。";
+  else if (!message || code === "gateway_error") message = "本地网关暂时不可用，请确认网关已启动后再试。";
+  else message = "本地网关调用失败：" + message;
+  message = sub2apiRedactText(message, extraSecrets).slice(0, 500);
+  return { category: "upstream", code, message, ...(status !== undefined ? { status } : {}) };
+}
+
+function sub2apiPublicValue(value: unknown, depth = 0, seen = new WeakSet<object>()): unknown {
+  if (value === null || value === undefined) return value;
+  if (typeof value === "string") return sub2apiRedactText(value);
+  if (typeof value !== "object") return value;
+  if (depth > 8) return undefined;
+  const record = value as object;
+  if (seen.has(record)) return undefined;
+  seen.add(record);
+  if (Array.isArray(value)) return value.map((item) => sub2apiPublicValue(item, depth + 1, seen));
+  const out: Record<string, unknown> = {};
+  for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
+    if (SUB2API_SENSITIVE_KEY.test(key)) continue;
+    out[key] = sub2apiPublicValue(child, depth + 1, seen);
+  }
+  return out;
+}
+
+function sub2apiPublicResult<T>(result: Sub2apiClientResult<T>): Sub2apiClientResult<T> {
+  if (!result.ok) return { ok: false, data: null, error: sub2apiErrorInfo(result.error) ?? result.error, attempts: result.attempts };
+  return { ok: true, data: sub2apiPublicValue(result.data) as T, error: null, attempts: result.attempts };
+}
+
+function sub2apiPublicModels(rows: readonly ModelRecord[] | null | undefined): Sub2apiModel[] {
+  if (!Array.isArray(rows)) return [];
+  const out: Sub2apiModel[] = [];
+  for (const row of rows) {
+    if (!row || typeof row.id !== "string" || row.id.trim() === "") continue;
+    const model: Sub2apiModel = { id: row.id, name: typeof row.name === "string" && row.name ? row.name : row.id };
+    if (typeof row.ownedBy === "string") model.ownedBy = row.ownedBy;
+    if (typeof row.contextWindow === "number" && Number.isFinite(row.contextWindow)) model.contextWindow = row.contextWindow;
+    if (typeof row.maxTokens === "number" && Number.isFinite(row.maxTokens)) model.maxTokens = row.maxTokens;
+    if (typeof row.vision === "boolean") model.vision = row.vision;
+    if (typeof row.builtin === "boolean") model.builtin = row.builtin;
+    out.push(model);
+  }
+  return out;
+}
+
+function sub2apiSafeProviders(payload: unknown): Sub2apiSafeProvider[] {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return [];
+  const rows = (payload as { providers?: unknown }).providers;
+  if (!Array.isArray(rows)) return [];
+  const out: Sub2apiSafeProvider[] = [];
+  for (const raw of rows) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+    const row = raw as Record<string, unknown>;
+    const id = typeof row.id === "string" ? row.id : row.id === undefined || row.id === null ? "" : String(row.id);
+    if (!id) continue;
+    out.push({
+      id,
+      label: typeof row.label === "string" ? row.label : "",
+      kind: typeof row.kind === "string" ? row.kind : "",
+      base_url: typeof row.base_url === "string" ? row.base_url : "",
+      models: Array.isArray(row.models) ? row.models.filter((name): name is string => typeof name === "string") : [],
+      agent_id: typeof row.agent_id === "string" ? row.agent_id : "",
+      max_tokens: typeof row.max_tokens === "number" && Number.isFinite(row.max_tokens) ? row.max_tokens : 0,
+      max_effort: row.max_effort === true,
+      has_key: row.has_key === true,
+      api_key_masked: typeof row.api_key_masked === "string" ? row.api_key_masked : "",
+    });
+  }
+  return out;
+}
+
+function sub2apiFindProvider(providers: Sub2apiSafeProvider[], providerBase: string): Sub2apiSafeProvider | undefined {
+  const wanted = normalizeBaseUrl(providerBase);
+  const byBase = providers.find((provider) => normalizeBaseUrl(provider.base_url) === wanted);
+  if (byBase) return byBase;
+  return providers.find((provider) => provider.label.trim().toLowerCase() === "sub2api");
+}
+
+function registerSub2apiIpc(): void {
+  ipcMain.handle("sub2api:state", (event) => {
+    assertSender(event);
+    return sub2apiPublicState();
+  });
+
+  ipcMain.handle("sub2api:set-base-url", (event, raw: unknown) => {
+    assertSender(event);
+    const input = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
+    if (typeof input.url !== "string") throw new Error(JSON.stringify({ code: "invalid_request", message: "请输入有效的 Sub2API 站点地址。" }));
+    const client = sub2apiClientInstance();
+    client.setBaseUrl(input.url);
+    const state = sub2apiPublicState(client);
+    writeSettings({ sub2apiBaseUrl: state.baseUrl });
+    return state;
+  });
+
+  ipcMain.handle("sub2api:login", async (event, raw: unknown): Promise<Sub2apiLoginResult> => {
+    assertSender(event);
+    const client = sub2apiClientInstance();
+    const input = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
+    const email = typeof input.email === "string" ? input.email : "";
+    const password = typeof input.password === "string" ? input.password : "";
+    const failed = (error: Sub2apiErrorInfo, step: Sub2apiLoginStep, models: Sub2apiModel[] = []): Sub2apiLoginResult => ({
+      ok: false,
+      state: sub2apiPublicState(client),
+      models,
+      error: sub2apiErrorInfo(error, [password]) ?? error,
+      step,
+    });
+    const auth = await client.loginOrRegister(email, password);
+    if (!auth.ok) return failed(auth.error, "login");
+    const key = await client.ensureApiKey();
+    if (!key.ok) return failed(key.error, "key");
+    const models = await client.syncModels();
+    if (!models.ok) return failed(models.error, "models");
+    return { ok: true, state: sub2apiPublicState(client), models: sub2apiPublicModels(models.data.models), error: null, step: "done" };
+  });
+
+  ipcMain.handle("sub2api:key", async (event, raw: unknown): Promise<Sub2apiKeyResult> => {
+    assertSender(event);
+    const client = sub2apiClientInstance();
+    const input = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
+    const result = await client.ensureApiKey({ force: input.force === true });
+    return { ok: result.ok, state: sub2apiPublicState(client), error: result.ok ? null : sub2apiErrorInfo(result.error) };
+  });
+
+  ipcMain.handle("sub2api:models", async (event) => {
+    assertSender(event);
+    return sub2apiPublicResult(await sub2apiClientInstance().syncModels());
+  });
+
+  ipcMain.handle("sub2api:balance", async (event) => {
+    assertSender(event);
+    return sub2apiPublicResult(await sub2apiClientInstance().getBalance());
+  });
+
+  ipcMain.handle("sub2api:redeem", async (event, raw: unknown) => {
+    assertSender(event);
+    const input = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
+    const code = typeof input.code === "string" ? input.code : "";
+    return sub2apiPublicResult(await sub2apiClientInstance().redeemCode(code));
+  });
+
+  ipcMain.handle("sub2api:logout", (event) => {
+    assertSender(event);
+    const client = sub2apiClientInstance();
+    client.logout();
+    return sub2apiPublicState(client);
+  });
+
+  ipcMain.handle("sub2api:apply", async (event): Promise<Sub2apiApplyResult> => {
+    assertSender(event);
+    const client = sub2apiClientInstance();
+    let knownProviders: Sub2apiSafeProvider[] = [];
+    const failure = (error: Sub2apiErrorInfo, active = "", model = ""): Sub2apiApplyResult => ({
+      ok: false,
+      state: sub2apiPublicState(client),
+      providers: knownProviders,
+      active,
+      model,
+      error: sub2apiErrorInfo(error) ?? error,
+    });
+    const state = sub2apiPublicState(client);
+    if (!state.loggedIn) return failure({ category: "auth", code: "not_logged_in", message: "尚未登录，请先登录并获取 API Key。" });
+    if (!state.hasApiKey || !client.getApiKey()) return failure({ category: "auth", code: "no_api_key", message: "还没有可用的 API Key，请先登录并创建密钥。" });
+    if (state.modelsCount === 0) {
+      const synced = await client.syncModels();
+      if (!synced.ok) return failure(synced.error);
+    }
+    const apiKey = client.getApiKey();
+    if (!apiKey) return failure({ category: "auth", code: "no_api_key", message: "还没有可用的 API Key，请先登录并创建密钥。" });
+    const modelNames = Array.from(new Set((client.models ?? []).map((model) => typeof model.id === "string" ? model.id.trim() : "").filter((id) => id !== ""))).slice(0, 500);
+    if (modelNames.length === 0) return failure({ category: "upstream", code: "empty_catalog", message: "网关没有返回可用模型，暂时无法应用 Sub2API。" });
+    const clientBase = normalizeBaseUrl(state.baseUrl) || SUB2API_DEFAULT_BASE_URL;
+    const providerBase = clientBase.replace(/\/+$/, "") + "/v1";
+    try {
+      const current = await adminJson("admin/providers");
+      knownProviders = sub2apiSafeProviders(current);
+      const existing = sub2apiFindProvider(knownProviders, providerBase);
+      const saved = await adminJson("admin/providers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "save",
+          provider: {
+            id: existing?.id || "",
+            label: "Sub2API",
+            kind: "openai",
+            base_url: providerBase,
+            api_key: apiKey,
+            models: modelNames,
+          },
+        }),
+      });
+      const savedProviders = sub2apiSafeProviders(saved);
+      if (savedProviders.length > 0) knownProviders = savedProviders;
+      const savedProvider = sub2apiFindProvider(savedProviders, providerBase);
+      const selectedId = savedProvider?.id || existing?.id || "";
+      if (!selectedId) return failure({ category: "upstream", code: "provider_save_failed", message: "本地网关没有返回 Sub2API 供应商 ID，应用未完成。" });
+      const selected = await adminJson("admin/providers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "select", id: selectedId, model: modelNames[0] }),
+      });
+      const selectedProviders = sub2apiSafeProviders(selected);
+      if (selectedProviders.length > 0) knownProviders = selectedProviders;
+      const result = selected && typeof selected === "object" && !Array.isArray(selected) ? selected as Record<string, unknown> : {};
+      const active = typeof result.active === "string" && result.active ? result.active : selectedId;
+      const model = typeof result.current_model === "string" && result.current_model ? result.current_model : modelNames[0];
+      return { ok: true, state: sub2apiPublicState(client), providers: knownProviders, active, model, error: null };
+    } catch (caught) {
+      return failure(sub2apiThrownError(caught, [apiKey]));
+    }
+  });
+}
+// ---------- end sub2api IPC ----------
 function registerCloudIpc(): void {
   ipcMain.handle("ollama:control", async (event, action: unknown): Promise<OllamaControlResult> => {
     assertSender(event);
@@ -1883,8 +2663,8 @@ function showWindow(): void {
 function ensureTray(): void {
   if (tray) return;
   const icon = app.isPackaged
-    ? join(process.resourcesPath, "assets", "hymnix-red-white-star.png")
-    : join(productRoot, "desktop", "src", "renderer", "assets", "hymnix-red-white-star.png");
+    ? join(process.resourcesPath, "assets", "hymnix-future-orbit-window.png")
+    : join(productRoot, "assets", "brand", "hymnix-future-orbit-logo-white.png");
   if (!existsSync(icon)) return;
   try { tray = new Tray(icon); } catch { return; }
   tray.setToolTip("Hymnix Orbit");
@@ -1933,11 +2713,17 @@ ipcMain.handle("window:appearance", (event, raw: unknown) => {
 });
 ipcMain.handle("shell:open", async (event, raw: unknown) => { assertSender(event); const url = typeof raw === "string" ? raw.trim() : ""; if (!/^https?:\/\//i.test(url)) throw new Error("Only http(s) links are allowed"); await shell.openExternal(url); return { ok: true }; });
 registerCloudIpc();
+registerSub2apiIpc();
 registerNetworkIpc();
 registerCredentialsIpc();
 registerTerminalIpc();
 registerModelIpc();
 registerToolsIpc();
+registerMediaGenIpc();
+registerOfficePreviewIpc();
+registerOfficeWriteIpc();
+registerComputerUseIpc();
+registerRewindIpc();
 registerJobsIpc();
 registerAutomationIpc();
 registerSkillsIpc();
@@ -1958,13 +2744,16 @@ registerPluginsIpc();
 registerGatewayIpc();
 function createWindow(){
   const icon = app.isPackaged
-    ? join(process.resourcesPath, "assets", "hymnix-red-white-star.png")
-    : join(productRoot, "desktop", "src", "renderer", "assets", "hymnix-red-white-star.png");
+    ? join(process.resourcesPath, "assets", "hymnix-future-orbit-window.png")
+    : join(productRoot, "assets", "brand", "hymnix-future-orbit-logo-white.png");
   const bootAppearance = readSettings();
   const storedBackground = /^#[\da-f]{6}$/i.test(bootAppearance.windowBackground) ? bootAppearance.windowBackground : "";
+  // Probe runs pass a throwaway --user-data-dir. Keep those windows completely off the
+  // user's current desktop: hidden, out of the taskbar and never stealing foreground.
+  const probeBackground = process.env.HYMNIX_PROBE_BACKGROUND === "1" || process.argv.some((arg) => arg.startsWith("--user-data-dir="));
   const win=new BrowserWindow({width: Math.min(1294, Math.round(screen.getPrimaryDisplay().workAreaSize.width * 0.94)),
     height: Math.min(830, Math.round(screen.getPrimaryDisplay().workAreaSize.height * 0.92)),
-    minWidth: 800, minHeight: 560,frame:false,titleBarStyle:"hidden",fullscreen:bootAppearance.startFullscreen,backgroundColor:storedBackground || (nativeTheme.shouldUseDarkColors?"#151c27":"#fdf7f7"),...(existsSync(icon)?{icon}:{}),webPreferences:{preload:join(__dirname,"../preload/preload.js"),contextIsolation:true,sandbox:true,nodeIntegration:false,webSecurity:true}});win.webContents.setWindowOpenHandler(()=>({action:"deny"}));win.webContents.on("will-navigate",(event,url)=>{if(!isAllowedRendererUrl(url))event.preventDefault()});void win.loadURL(rendererUrl);mainWindow=win;
+    minWidth: 800, minHeight: 560,frame:false,titleBarStyle:"hidden",fullscreen:bootAppearance.startFullscreen,backgroundColor:storedBackground || (nativeTheme.shouldUseDarkColors?"#151c27":"#fdf7f7"),...(probeBackground ? {show:false,skipTaskbar:true,focusable:false,paintWhenInitiallyHidden:true} : {}),...(existsSync(icon)?{icon}:{}),webPreferences:{preload:join(__dirname,"../preload/preload.js"),contextIsolation:true,sandbox:true,nodeIntegration:false,webSecurity:true,...(probeBackground ? {backgroundThrottling:false} : {})}});win.webContents.setWindowOpenHandler(()=>({action:"deny"}));win.webContents.on("will-navigate",(event,url)=>{if(!isAllowedRendererUrl(url))event.preventDefault()});void win.loadURL(rendererUrl);mainWindow=win;
   win.webContents.on("did-start-loading", () => terminalBridge.stop());
   win.webContents.on("did-fail-load", (_event, code, description, url, isMainFrame) => { if (isMainFrame) bootLog(`renderer load failed code=${code} description=${description} url=${url}`); });
   win.webContents.on("did-finish-load", () => bootLog("renderer finished loading"));

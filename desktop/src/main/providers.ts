@@ -78,6 +78,48 @@ export const PROVIDER_DEFAULTS: Record<ProviderKind, { label: string; baseUrl: s
   },
 };
 
+/** True for a host that only reaches this machine (used to allow plain http). */
+export function isLoopbackHostname(hostname: string): boolean {
+  let host = String(hostname ?? "").trim().toLowerCase();
+  if (host.startsWith("[") && host.endsWith("]")) host = host.slice(1, -1);
+  if (host.endsWith(".")) host = host.slice(0, -1);
+  if (host === "localhost" || host === "::1") return true;
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(host);
+  const ipv4 = mapped ? mapped[1] : host;
+  const octets = /^127\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(ipv4);
+  if (!octets) return false;
+  return octets.slice(1).every((part) => Number(part) <= 255);
+}
+
+export function isLoopbackUrl(value: string | URL): boolean {
+  try {
+    const url = value instanceof URL ? value : new URL(String(value));
+    return isLoopbackHostname(url.hostname);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Reject a non-loopback plain-http destination whenever a secret (a password,
+ * a token, an API key, or URL userinfo) is about to travel there. Every
+ * outbound call carrying credentials goes through this one rule.
+ */
+export function assertSafeSecretUrl(value: string | URL, secrets: ReadonlyArray<string | null | undefined> = []): URL {
+  let url: URL;
+  try {
+    url = value instanceof URL ? new URL(value.href) : new URL(String(value));
+  } catch {
+    throw new Error("Invalid server address");
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error("Server address must be http(s)");
+  const hasSecret = secrets.some((secret) => typeof secret === "string" && secret.trim().length > 0) || Boolean(url.username) || Boolean(url.password);
+  if (hasSecret && url.protocol === "http:" && !isLoopbackUrl(url)) {
+    throw new Error("Refusing to send credentials over plain http to a remote host; use https.");
+  }
+  return url;
+}
+
 export function normalizeKind(value: unknown): ProviderKind {
   const text = String(value ?? "").trim().toLowerCase().replace(/[\s_]+/g, "-");
   if (text === "anthropic" || text === "claude" || text === "claude-code" || text === "claudeai") return "anthropic";
@@ -93,7 +135,7 @@ export function normalizeKind(value: unknown): ProviderKind {
 export function detectKind(baseUrl: string, fallback: ProviderKind = "openai"): ProviderKind {
   const value = String(baseUrl ?? "").toLowerCase();
   if (/:11434\b/.test(value) || /\/api\/(chat|tags|generate|ps)\b/.test(value)) return "ollama";
-  if (/anthropic\.com|claude/.test(value)) return "anthropic";
+  if (/anthropic\.com|claude|\/anthropic\/v\d+/.test(value)) return "anthropic";
   if (/openclaw|:18789\b/.test(value)) return "openclaw";
   return fallback;
 }
@@ -175,7 +217,8 @@ async function readFailure(response: Response, fallback: string): Promise<Error>
     }
   }
   const root = payload && typeof payload === "object" ? (payload as Record<string, unknown>) : {};
-  const nested = root.error && typeof root.error === "object" ? (root.error as Record<string, unknown>) : root;
+  // Ollama and some OpenAI-compatible gateways use {"error":"text"} instead of a nested object.
+  const nested = root.error && typeof root.error === "object" ? (root.error as Record<string, unknown>) : typeof root.error === "string" ? { message: root.error } : root;
   const message = typeof nested.message === "string" && nested.message ? nested.message : fallback;
   const code = typeof nested.code === "string" ? nested.code : typeof nested.type === "string" ? nested.type : undefined;
   // A 429 usually says how long to wait; the retry policy should honour it instead
@@ -186,18 +229,28 @@ async function readFailure(response: Response, fallback: string): Promise<Error>
   return new Error(JSON.stringify({ status: response.status, code, message, ...(retryAfter !== undefined ? { retryAfter } : {}) }));
 }
 
+/** OpenCode Go requires a stable session id on every request for routing and prompt cache reuse. */
+const OPENCODE_SESSION_ID = "hymnix-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
+
+function isOpenCodeInference(baseUrl: string): boolean {
+  return /^https:\/\/opencode\.ai\/inference\//i.test(String(baseUrl || "").trim());
+}
+
 function authHeaders(config: ProviderConfig, mode: "bearer" | "anthropic"): Record<string, string> {
   const headers: Record<string, string> = {
     Accept: "text/event-stream",
     "Content-Type": "application/json",
   };
+  if (isOpenCodeInference(config.baseUrl)) headers["x-opencode-session"] = OPENCODE_SESSION_ID;
+  // Anthropic's version header is required even when the endpoint is keyless
+  // (for example a local claude-code-router), so it cannot sit behind the key check.
+  if (mode === "anthropic") headers["anthropic-version"] = "2023-06-01";
   if (!config.apiKey) return headers;
   if (mode === "anthropic") {
     // Anthropic accepts either header; gateways that only understand one of them
     // still get a usable request. The SDK sends both when both are configured.
     headers["x-api-key"] = config.apiKey;
     headers.Authorization = "Bearer " + config.apiKey;
-    headers["anthropic-version"] = "2023-06-01";
   } else {
     headers.Authorization = "Bearer " + config.apiKey;
   }
@@ -223,22 +276,32 @@ function parseEventJson(text: string): Record<string, unknown> | null {
  * Read an SSE body (or a plain JSON body when the provider ignored `stream`).
  * Every `data:` payload is handed over parsed, so callers only deal with objects.
  */
-export async function consumeStream(response: Response, sink: JsonSink): Promise<void> {
+export type StreamConsumption = { sse: boolean; sawDone: boolean };
+
+function incompleteStreamError(): Error {
+  return new Error(JSON.stringify({ code: "incomplete_stream", message: "The provider stream ended before it completed" }));
+}
+
+export async function consumeStream(response: Response, sink: JsonSink): Promise<StreamConsumption> {
   const type = (response.headers.get("content-type") || "").toLowerCase();
   if (!type.includes("text/event-stream")) {
     const payload = await response.json().catch(() => null);
     if (payload && typeof payload === "object") sink(payload as Record<string, unknown>);
-    return;
+    return { sse: false, sawDone: true };
   }
-  if (!response.body) return;
+  if (!response.body) return { sse: true, sawDone: false };
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
   let dataLines: string[] = [];
+  let sawDone = false;
   const dispatch = () => {
     if (!dataLines.length) return;
-    const payload = parseEventJson(dataLines.join("\n"));
+    const raw = dataLines.join("\n").trim();
     dataLines = [];
+    if (!raw) return;
+    if (raw === "[DONE]") { sawDone = true; return; }
+    const payload = parseEventJson(raw);
     if (payload) sink(payload);
   };
   const feed = (line: string) => {
@@ -275,16 +338,27 @@ export async function consumeStream(response: Response, sink: JsonSink): Promise
       /* already released */
     }
   }
+  return { sse: true, sawDone };
+}
+
+function assertHeadersSecretSafe(url: string, headers: Record<string, string>): void {
+  const secrets = Object.entries(headers)
+    .filter(([name]) => /^(authorization|x-api-key|x-admin-key)$/i.test(name))
+    .map(([, value]) => value);
+  assertSafeSecretUrl(url, secrets);
 }
 
 async function postJson(url: string, headers: Record<string, string>, body: unknown, signal: AbortSignal): Promise<Response> {
+  assertHeadersSecretSafe(url, headers);
   const response = await fetch(url, { method: "POST", headers, body: JSON.stringify(body), signal });
   if (!response.ok) throw await readFailure(response, "Provider returned HTTP " + response.status);
   return response;
 }
 
 async function getJson(url: string, headers: Record<string, string>, signal: AbortSignal): Promise<Record<string, unknown>> {
-  const response = await fetch(url, { method: "GET", headers: { Accept: "application/json", ...headers }, signal });
+  const merged = { Accept: "application/json", ...headers };
+  assertHeadersSecretSafe(url, merged);
+  const response = await fetch(url, { method: "GET", headers: merged, signal });
   if (!response.ok) throw await readFailure(response, "Provider returned HTTP " + response.status);
   const payload = await response.json().catch(() => null);
   return payload && typeof payload === "object" ? (payload as Record<string, unknown>) : {};
@@ -402,6 +476,7 @@ async function streamOllama(config: ProviderConfig, messages: GatewayMessage[], 
   // model can spend half a minute before the first token, and buffering the whole
   // reply made the app look frozen.
   let sawCall = false;
+  let doneSeen = false;
   const handle = (line: string): void => {
     const trimmed = line.trim();
     if (!trimmed) return;
@@ -428,6 +503,7 @@ async function streamOllama(config: ProviderConfig, messages: GatewayMessage[], 
       })) } }] });
     }
     if (frame.done === true) {
+      doneSeen = true;
       emit({ choices: [{ finish_reason: sawCall ? "tool_calls" : "stop", delta: {} }] });
     }
   };
@@ -449,6 +525,7 @@ async function streamOllama(config: ProviderConfig, messages: GatewayMessage[], 
     try { await reader.cancel(); } catch { /* already released */ }
     reader.releaseLock();
   }
+  if (!doneSeen) throw incompleteStreamError();
 }
 
 /**
@@ -484,7 +561,7 @@ async function streamOpenai(config: ProviderConfig, messages: GatewayMessage[], 
   const specs = toOpenAiTools(tools);
   if (specs) body.tools = specs;
   const response = await postJson(chatEndpoint(config.baseUrl), authHeaders(config, "bearer"), body, signal);
-  await consumeStream(response, (payload) => {
+  const outcome = await consumeStream(response, (payload) => {
     const choices = Array.isArray(payload.choices) ? (payload.choices as Array<Record<string, unknown>>) : [];
     const first = choices[0] ?? {};
     const rawDelta = (first.delta ?? first.message ?? {}) as Record<string, unknown>;
@@ -504,6 +581,7 @@ async function streamOpenai(config: ProviderConfig, messages: GatewayMessage[], 
       },
     }] });
   });
+  if (outcome.sse && !outcome.sawDone) throw incompleteStreamError();
 }
 
 // --------------------------------------------------------------- Anthropic
@@ -570,8 +648,10 @@ async function streamAnthropic(config: ProviderConfig, messages: GatewayMessage[
   const specs = toAnthropicTools(tools);
   if (specs) body.tools = specs;
   const response = await postJson(messagesEndpoint(config.baseUrl), authHeaders(config, "anthropic"), body, signal);
-  await consumeStream(response, (payload) => {
+  let sawMessageStop = false;
+  const outcome = await consumeStream(response, (payload) => {
     const type = typeof payload.type === "string" ? payload.type : "";
+    if (type === "message_stop") { sawMessageStop = true; return; }
     if (type === "error") {
       const detail = (payload.error ?? {}) as Record<string, unknown>;
       throw new Error(JSON.stringify({
@@ -611,13 +691,33 @@ async function streamAnthropic(config: ProviderConfig, messages: GatewayMessage[
     }
     // A provider that ignored `stream: true` answers with a whole message object.
     if ((type === "message" || !type) && Array.isArray(payload.content)) {
-      const text = (payload.content as unknown[])
-        .map((block) => (block && typeof block === "object" ? flattenContent([block]) : ""))
-        .filter(Boolean)
-        .join("");
+      let text = "";
+      (payload.content as unknown[]).forEach((rawBlock, index) => {
+        if (!rawBlock || typeof rawBlock !== "object") return;
+        const block = rawBlock as Record<string, unknown>;
+        if (block.type === "tool_use") {
+          emit({ choices: [{ delta: { tool_calls: [{
+            index,
+            id: typeof block.id === "string" && block.id ? block.id : "tool_" + Math.random().toString(36).slice(2, 8),
+            type: "function",
+            function: {
+              name: typeof block.name === "string" ? block.name : "",
+              arguments: JSON.stringify(block.input && typeof block.input === "object" ? block.input : {}),
+            },
+          }] } }] });
+          return;
+        }
+        if (typeof block.text === "string") text += block.text;
+      });
       if (text) emit({ choices: [{ delta: { content: text } }] });
+      if (typeof payload.stop_reason === "string" && payload.stop_reason) {
+        emit({ choices: [{ finish_reason: payload.stop_reason === "tool_use" ? "tool_calls" : payload.stop_reason, delta: {} }] });
+      }
     }
   });
+  // Anthropic ends with message_stop; tolerate a proxy that translates the
+  // OpenAI [DONE] sentinel instead, but reject a stream that carries neither.
+  if (outcome.sse && !sawMessageStop && !outcome.sawDone) throw incompleteStreamError();
 }
 
 // ---------------------------------------------------------------- OpenClaw
@@ -640,11 +740,11 @@ function openClawHeaders(config: ProviderConfig): Record<string, string> {
 }
 
 async function streamOpenClaw(config: ProviderConfig, messages: GatewayMessage[], tools: unknown, signal: AbortSignal, emit: (delta: ChatDelta) => void): Promise<void> {
-  const body: Record<string, unknown> = { model: openClawModel(config), messages, stream: true };
+  const body: Record<string, unknown> = { model: openClawModel(config), messages: toOpenAiMessages(messages), stream: true };
   const specs = toOpenAiTools(tools);
   if (specs) body.tools = specs;
   const response = await postJson(chatEndpoint(config.baseUrl), openClawHeaders(config), body, signal);
-  await consumeStream(response, (payload) => {
+  const outcome = await consumeStream(response, (payload) => {
     const choices = Array.isArray(payload.choices) ? (payload.choices as Array<Record<string, unknown>>) : [];
     const first = choices[0] ?? {};
     const rawDelta = (first.delta ?? first.message ?? {}) as Record<string, unknown>;
@@ -662,6 +762,7 @@ async function streamOpenClaw(config: ProviderConfig, messages: GatewayMessage[]
       },
     }] });
   });
+  if (outcome.sse && !outcome.sawDone) throw incompleteStreamError();
 }
 
 // -------------------------------------------------------------- entry points
@@ -688,7 +789,12 @@ export async function listProviderModels(input: Partial<ProviderConfig>, signal:
     const rows = Array.isArray(payload.models) ? (payload.models as Array<Record<string, unknown>>) : [];
     return rows.map((row) => (typeof row.name === "string" ? row.name : typeof row.model === "string" ? row.model : "")).filter(Boolean);
   }
-  const url = config.kind === "anthropic" ? modelsEndpoint(config.baseUrl) + "?limit=100" : modelsEndpoint(config.baseUrl);
+  // OpenCode Go exposes its canonical model catalog once at /go/v1/models,
+  // while chat traffic uses the protocol-specific /openai/v1 or /anthropic/v1 root.
+  const openCodeCatalog = /^https:\/\/opencode\.ai\/inference\/go\/(?:openai|anthropic)\/v1\/?$/i.test(stripBase(config.baseUrl))
+    ? "https://opencode.ai/inference/go/v1/models"
+    : modelsEndpoint(config.baseUrl);
+  const url = config.kind === "anthropic" && !/^https:\/\/opencode\.ai\/inference\//i.test(config.baseUrl) ? openCodeCatalog + "?limit=100" : openCodeCatalog;
   const payload = await getJson(url, authHeaders(config, config.kind === "anthropic" ? "anthropic" : "bearer"), signal);
   const rows = Array.isArray(payload.data) ? (payload.data as Array<Record<string, unknown>>) : [];
   const ids = rows.map((row) => (typeof row.id === "string" ? row.id : typeof row.name === "string" ? row.name : "")).filter(Boolean);
@@ -745,8 +851,8 @@ export async function probeProvider(input: Partial<ProviderConfig>, signal: Abor
         signal.removeEventListener("abort", relay);
       }
       return { ok: true, kind: config.kind, latencyMs: elapsed(), models: [config.model], message: "" };
-    } catch {
-      return { ok: false, kind: config.kind, latencyMs: elapsed(), models: [], message: readableError(first) };
+    } catch (fallback) {
+      return { ok: false, kind: config.kind, latencyMs: elapsed(), models: [], message: readableError(fallback) };
     }
   }
 }
@@ -769,4 +875,93 @@ export function readableError(reason: unknown): string {
   if (/abort/i.test(raw)) return "请求超时或被取消。";
   if (/fetch failed|ENOTFOUND|ECONNREFUSED/i.test(raw)) return "连不上这个地址：确认服务已启动、端口正确，且没有被防火墙拦截。";
   return raw.slice(0, 300);
+}
+
+// ------------------------------------------------------------ turn routing
+
+export type TurnTargetIdentity = "local" | "cloud" | "remote" | "gateway";
+
+export type TurnTargetContext = {
+  /** The local gateway base this app owns (even when it is not running). */
+  ownGatewayBase: string;
+  /** The native Ollama address used for local turns. */
+  ollamaBaseUrl: string;
+  /** Read lazily: a key must only be required when a local gateway turn truly needs it. */
+  getLocalApiKey: () => string;
+};
+
+export type ResolvedTurnTarget = {
+  /** Which transport runs this turn. */
+  route: "ollama" | "provider" | "gateway";
+  /** The explicit (or inferred) identity the caller meant. */
+  target: TurnTargetIdentity;
+  kind: ProviderKind;
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  agentId: string;
+  maxTokens: number;
+  reasoningEffort: string;
+  /** True only when the target is this app's own local gateway. */
+  ownGateway: boolean;
+};
+
+function parseTurnTarget(raw: unknown): TurnTargetIdentity | undefined {
+  if (raw === undefined || raw === null || raw === "") return undefined;
+  const value = String(raw).trim().toLowerCase();
+  if (value === "local" || value === "cloud" || value === "remote" || value === "gateway") return value;
+  throw new Error(JSON.stringify({ code: "invalid_turn_target", message: "target must be local, cloud or remote" }));
+}
+
+/**
+ * One resolver shared by gateway:stream and gateway:complete.
+ *
+ * Routing is decided by explicit identity, never by "does apiKey look empty".
+ *   local  -> native Ollama POST /api/chat (works with the gateway stopped)
+ *   cloud  -> the provider adapter with exactly the supplied key (may be empty)
+ *   remote -> the remote gateway's /v1/chat/completions with the guest token
+ *   gateway-> this app's own local gateway, the only place localApiKey() is used
+ */
+export function resolveTurnTarget(raw: Record<string, unknown>, context: TurnTargetContext): ResolvedTurnTarget {
+  const explicit = parseTurnTarget(raw.target) ?? parseTurnTarget(raw.source);
+  const baseUrl = typeof raw.baseUrl === "string" ? raw.baseUrl.trim() : "";
+  const suppliedKey = typeof raw.apiKey === "string" ? raw.apiKey.trim() : "";
+  const kind = normalizeKind(raw.kind);
+  const model = typeof raw.model === "string" ? raw.model.trim() : "";
+  const agentId = typeof raw.agentId === "string" ? raw.agentId.trim() : "";
+  const maxTokens = typeof raw.maxTokens === "number" && Number.isFinite(raw.maxTokens) ? raw.maxTokens : 0;
+  const reasoningEffort = typeof raw.reasoningEffort === "string" ? raw.reasoningEffort.trim() : "";
+  let ownOrigin = "";
+  try { ownOrigin = new URL(context.ownGatewayBase).origin; } catch { ownOrigin = ""; }
+  let baseOrigin = "";
+  try { baseOrigin = baseUrl ? new URL(baseUrl).origin : ""; } catch { baseOrigin = ""; }
+  const ownGateway = Boolean(ownOrigin && baseOrigin === ownOrigin);
+  const common = { kind, model, agentId, maxTokens, reasoningEffort, ownGateway };
+
+  if (explicit === "local") {
+    return { ...common, route: "ollama", target: "local", kind: "ollama", baseUrl: context.ollamaBaseUrl, apiKey: "" };
+  }
+  if (explicit === "cloud") {
+    return { ...common, route: "provider", target: "cloud", baseUrl, apiKey: suppliedKey };
+  }
+  if (explicit === "remote") {
+    return { ...common, route: "gateway", target: "remote", baseUrl, apiKey: suppliedKey, ownGateway: false };
+  }
+  if (explicit === "gateway") {
+    if (!ownGateway) {
+      throw new Error(JSON.stringify({ code: "gateway_target_not_own", message: "The gateway target must be this app's local gateway" }));
+    }
+    return { ...common, route: "gateway", target: "gateway", baseUrl: context.ownGatewayBase, apiKey: suppliedKey || context.getLocalApiKey() };
+  }
+
+  // Backwards compatibility for callers that do not send target yet. Only the
+  // actual gateway origin may pick the local Ollama route; an empty key on any
+  // other address means a keyless provider, not our gateway.
+  if (ownGateway) {
+    if (kind === "openai" && !suppliedKey) {
+      return { ...common, route: "ollama", target: "local", kind: "ollama", baseUrl: context.ollamaBaseUrl, apiKey: "" };
+    }
+    return { ...common, route: "provider", target: "cloud", baseUrl, apiKey: suppliedKey };
+  }
+  return { ...common, route: "provider", target: "cloud", baseUrl, apiKey: suppliedKey };
 }

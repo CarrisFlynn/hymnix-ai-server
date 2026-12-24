@@ -1,6 +1,8 @@
-import { test } from "node:test";
+import { beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { dedupe, isRelevant, parseBaidu, parseBingRss, queryTokens, searchWeb, textOf } from "../src/main/web-search.ts";
+import { dedupe, isRelevant, normalizeSearchEngines, normalizeSearxUrl, parseBaidu, parseBingRss, parseDuckDuckGo, parseSearxng, parseSo360, queryTokens, resetSearchCooldowns, searchWeb, testSearchEngines, textOf } from "../src/main/web-search.ts";
+
+beforeEach(() => resetSearchCooldowns());
 
 /** Markup copied from the shapes the live endpoints actually serve. */
 const BING_RSS = [
@@ -102,4 +104,101 @@ test("searchWeb refuses an empty query, clamps the count, honours a provider", a
   assert.equal(forced.provider, "baidu");
   assert.equal(seen.length, 1);
   assert.ok(seen[0].includes("baidu.com"));
+});
+
+const DDG_HTML = [
+  '<div class="result results_links results_links_deep web-result">',
+  '<a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fasyncio&amp;rut=abc">asyncio guide</a>',
+  '<a class="result__snippet" href="#">Python asyncio tutorial</a>',
+  '</div>',
+].join("");
+const DDG_LITE = [
+  "<a rel='nofollow' href='//duckduckgo.com/l/?uddg=https%3A%2F%2Fdocs.python.org%2F3%2Flibrary%2Fasyncio.html' class='result-link'>asyncio docs</a>",
+  "<td class='result-snippet'>Asynchronous I/O</td>",
+].join("");
+const SO360 = [
+  '<li class="res-list"><h3 class="res-title"><a href="https://www.so.com/link?m=abc" data-mdurl="https://example.com/asyncio-360">asyncio 360 guide</a></h3>',
+  '<p class="res-desc">Python asyncio on 360</p></li>',
+].join("");
+
+test("DuckDuckGo HTML and Lite results decode the real target URL", () => {
+  const html = parseDuckDuckGo(DDG_HTML);
+  assert.equal(html.length, 1);
+  assert.equal(html[0].url, "https://example.com/asyncio");
+  assert.equal(html[0].title, "asyncio guide");
+  assert.ok(html[0].snippet.includes("Python asyncio"));
+  const lite = parseDuckDuckGo(DDG_LITE);
+  assert.equal(lite.length, 1);
+  assert.equal(lite[0].url, "https://docs.python.org/3/library/asyncio.html");
+  assert.equal(lite[0].title, "asyncio docs");
+});
+
+test("360 and SearXNG parsers keep only real result rows", () => {
+  const so = parseSo360(SO360);
+  assert.equal(so.length, 1);
+  assert.equal(so[0].url, "https://example.com/asyncio-360");
+  assert.equal(so[0].title, "asyncio 360 guide");
+  const sx = parseSearxng(JSON.stringify({ results: [
+    { title: "asyncio docs", url: "https://example.com/sx", content: "Python asyncio" },
+    { title: "no url", url: "", content: "skip" },
+  ] }));
+  assert.deepEqual(sx.map((hit) => hit.url), ["https://example.com/sx"]);
+  assert.deepEqual(parseSearxng("<html>not json</html>"), []);
+});
+
+test("engine order falls back with note, retries 5xx once, and bypasses retries for explicit engines", async () => {
+  const calls = [];
+  const result = await searchWeb({ query: "asyncio" }, { engines: ["bing", "baidu", "searxng"], searxUrl: "https://searx.test/" }, async (url) => {
+    calls.push(url);
+    if (url.includes("bing.com")) return "<rss><channel></channel></rss>";
+    if (url.includes("baidu.com")) throw new Error("search_http_500");
+    return JSON.stringify({ results: [{ title: "asyncio guide", url: "https://example.com/asyncio", content: "Python asyncio" }] });
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.provider, "searxng");
+  assert.ok(result.note.includes("using searxng"));
+  assert.equal(calls.filter((url) => url.includes("baidu.com")).length, 2, "5xx retries once");
+  assert.equal(calls.filter((url) => url.includes("searx.test")).length, 1);
+  assert.equal(result.attempts.filter((row) => row.engine === "bing").length, 1);
+  const forcedSeen = [];
+  const forced = await searchWeb({ query: "asyncio", provider: "ddg" }, { engines: ["bing"] }, async (url) => { forcedSeen.push(url); return DDG_HTML; });
+  assert.equal(forced.provider, "ddg");
+  assert.equal(forcedSeen.length, 1);
+  assert.ok(forcedSeen[0].includes("html.duckduckgo.com"));
+});
+
+test("auth failures cool an engine down for later searches", async () => {
+  let bingCalls = 0;
+  const opts = { engines: ["bing", "searxng"], searxUrl: "https://searx.test" };
+  const fetchImpl = async (url) => {
+    if (url.includes("bing.com")) { bingCalls += 1; throw new Error("search_http_401"); }
+    return JSON.stringify({ results: [{ title: "asyncio docs", url: "https://example.com/asyncio", content: "asyncio" }] });
+  };
+  const first = await searchWeb({ query: "asyncio" }, opts, fetchImpl);
+  assert.equal(first.provider, "searxng");
+  assert.equal(bingCalls, 1);
+  const second = await searchWeb({ query: "asyncio" }, opts, fetchImpl);
+  assert.equal(second.ok, true);
+  assert.equal(bingCalls, 1, "cooled engine is skipped");
+  assert.ok(second.attempts.some((row) => row.engine === "bing" && row.error === "cooldown"));
+});
+
+test("engine settings normalize, reject empty lists, and test engines directly", async () => {
+  assert.deepEqual(normalizeSearchEngines(undefined), ["bing", "baidu", "ddg", "so360"]);
+  assert.deepEqual(normalizeSearchEngines(["ddg", "nope", "ddg"]), ["ddg"]);
+  assert.deepEqual(normalizeSearchEngines([]), []);
+  assert.equal(normalizeSearxUrl(" https://searx.example/ "), "https://searx.example");
+  assert.equal(normalizeSearxUrl("file:///tmp/searx"), "");
+  const empty = await searchWeb({ query: "asyncio" }, { engines: [] }, async () => BING_RSS);
+  assert.equal(empty.error, "no_search_engine_enabled");
+  const tested = await testSearchEngines({ engines: ["bing", "searxng"], query: "asyncio", searxUrl: "https://searx.test" }, async (url) => {
+    if (url.includes("bing.com")) throw new Error("search_http_401");
+    return JSON.stringify({ results: [{ title: "asyncio docs", url: "https://example.com/asyncio", content: "asyncio" }] });
+  });
+  assert.equal(tested.ok, true);
+  assert.equal(tested.results.length, 2);
+  assert.equal(tested.results[0].ok, false);
+  assert.equal(tested.results[0].error, "search_http_401");
+  assert.equal(tested.results[1].ok, true);
+  assert.equal(tested.results[1].hits, 1);
 });

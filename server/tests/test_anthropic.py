@@ -33,15 +33,45 @@ class RequestTranslation(unittest.TestCase):
         }, "m")
         call = body["messages"][0]["tool_calls"][0]
         self.assertEqual(call["function"]["name"], "fs.read")
-        self.assertEqual(json.loads(call["function"]["arguments"]), {"path": "a"})
+        # Ollama /api/chat takes tool arguments as an object, not OpenAI's JSON string.
+        self.assertEqual(call["function"]["arguments"], {"path": "a"})
         self.assertEqual(body["messages"][1]["role"], "tool")
         self.assertEqual(body["messages"][1]["content"], "data")
+        self.assertEqual(body["messages"][1]["tool_name"], "fs.read")
+        self.assertNotIn("tool_call_id", body["messages"][1])
         self.assertEqual(body["tools"][0]["function"]["name"], "fs.read")
 
     def test_max_tokens_becomes_num_predict(self):
         body = anthropic.anthropic_to_upstream({"max_tokens": 128, "temperature": 0.3}, "m")
         self.assertEqual(body["options"]["num_predict"], 128)
         self.assertEqual(body["options"]["temperature"], 0.3)
+
+    def test_image_blocks_become_ollama_images(self):
+        body = anthropic.anthropic_to_upstream({
+            "messages": [{"role": "user", "content": [
+                {"type": "text", "text": "what is this"},
+                {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "AAAA"}},
+            ]}],
+        }, "m")
+        row = body["messages"][0]
+        self.assertEqual(row["content"], "what is this")
+        self.assertEqual(row["images"], ["AAAA"])
+
+    def test_second_tool_round_takes_tool_name_from_the_call(self):
+        body = anthropic.anthropic_to_upstream({
+            "messages": [
+                {"role": "user", "content": "weather?"},
+                {"role": "assistant", "content": [
+                    {"type": "tool_use", "id": "t1", "name": "get_weather", "input": {"city": "Paris"}}]},
+                {"role": "user", "content": [
+                    {"type": "tool_result", "tool_use_id": "t1", "content": "sunny"}]},
+                {"role": "assistant", "content": [{"type": "text", "text": "It is sunny."}]},
+            ],
+        }, "m")
+        call = body["messages"][1]["tool_calls"][0]
+        self.assertEqual(call, {"function": {"name": "get_weather", "arguments": {"city": "Paris"}}})
+        tool_row = body["messages"][2]
+        self.assertEqual(tool_row, {"role": "tool", "tool_name": "get_weather", "content": "sunny"})
 
 
 class StreamTranslation(unittest.TestCase):

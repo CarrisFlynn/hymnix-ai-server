@@ -405,7 +405,7 @@ kbd { padding: 2px 5px; border: 1px solid var(--border); border-radius: 4px; bac
 .shortcut-list > div { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--border); font-size: calc(12px * var(--text-scale, 1)); }
 .shortcut-list > div:last-child { border: 0; }
 .about-brand { display: flex; align-items: center; gap: 10px; padding: 10px 0; }
-.about-brand img { width: 32px; height: 32px; }
+.about-brand img { width: 46px; height: 46px; object-fit: contain; filter: drop-shadow(0 4px 10px color-mix(in srgb, var(--accent) 16%, transparent)); }
 .about-brand span { display: flex; flex-direction: column; }
 .about-brand small { color: var(--muted); }
 .tab-strip { display: flex; gap: 4px; margin: 8px 0 14px; border-bottom: 1px solid var(--border); }
@@ -1381,20 +1381,10 @@ kbd { padding: 2px 5px; border: 1px solid var(--border); border-radius: 4px; bac
   .sb-hardware { display: none; }
 }
 @media (max-width: 1024px) {
-  /* The shell lays the sidebar out from --sidebar-width; the legacy --side-width
-     hid the labels without narrowing the column, which left a 268px rail of icons. */
-  .app { --side-width: 56px; }
-  .shell { --sidebar-width: 56px; }
-  /* A rail is 56px wide: anything wider than that belongs hidden, not scrolled. */
-  .app .side { padding: 6px; overflow-x: hidden; }
-  .app .side-nav, .app .side-foot { min-width: 0; }
-  .app .side-new-label, .app .side-new kbd, .app .side-row-label,
-  .app .ws-btn, .app .ws-icon, .app .side-sessions, .app .side-group-label,
-  .app .side-usage, .app .side-all { display: none; }
-  .app .side-new, .app .side-row, .app .side-account { justify-content: center; padding: 0; }
-  .app .side-account .account-dot { display: none; }
-  .app .side-workspace { justify-content: center; }
-  .sb-source { display: none; }
+  /* Never fold or hide navigation at narrower window sizes: shrink the column slightly
+     and keep all ten destinations, labels and sessions visible without overlaying main. */
+  .app { --side-width: 248px; }
+  .shell { --sidebar-width: 248px; }
 }
 @media (max-width: 900px) {
   .composer { width: calc(100% - 24px); margin-bottom: 10px; }
@@ -1625,7 +1615,7 @@ kbd { padding: 2px 5px; border: 1px solid var(--border); border-radius: 4px; bac
 .side-brand-wrap { position: relative; margin: 2px 3px 8px; }
 .side-brand { display: flex; width: 100%; height: 40px; align-items: center; gap: 9px; padding: 0 8px; border: 1px solid transparent; border-radius: 10px; background: transparent; color: var(--text); }
 .side-brand:hover { background: var(--highlight); }
-.side-brand img { width: 22px; height: 22px; flex: 0 0 22px; border-radius: 6px; }
+.side-brand img { width: 28px; height: 28px; flex: 0 0 28px; border-radius: 0; object-fit: contain; }
 .side-brand-name { flex: 1 1 auto; overflow: hidden; color: var(--text); font-size: calc(19px * var(--text-scale, 1)); font-weight: 600; letter-spacing: -.02em; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
 .side-brand svg { width: 14px; height: 14px; flex: 0 0 14px; color: var(--faint); fill: none; stroke: currentColor; stroke-width: 1.8; }
 .side-brand-wrap .product-menu { top: 44px; right: 0; left: 0; width: auto; }
@@ -1831,8 +1821,9 @@ kbd { padding: 2px 5px; border: 1px solid var(--border); border-radius: 4px; bac
   position: absolute !important;
   top: auto !important;
   bottom: calc(100% + 8px) !important;
-  left: 0 !important;
+  left: auto !important;
   right: 0 !important;
+  width: min(400px, calc(100vw - 48px)) !important;
   max-height: min(58vh, 440px) !important;
   overflow-y: auto !important;
   z-index: 60;
@@ -2378,19 +2369,9 @@ kbd { padding: 2px 5px; border: 1px solid var(--border); border-radius: 4px; bac
 .empty-orbit:has(svg) { width: 64px; height: 64px; }
 .empty-orbit svg { width: 64px; height: 64px; }
 
-/* Narrow windows get an icon rail. This has to sit after the later .app layers that
-   set --side-width for wide screens, otherwise the labels disappear but the column
-   stays 280px wide — a rail of icons floating in empty space. */
+/* Narrow windows keep the whole sidebar visible: shrink the column slightly instead of hiding entries. */
 @media (max-width: 1024px) {
-  .app { --side-width: 56px; }
-  /* The rail's own padding and the 40px controls have to fit inside 56px, and any
-     child that still asks for more is clipped rather than turned into a scrollbar. */
-  .app .side { padding: 8px 8px; overflow-x: clip; align-items: center; }
-  .app .side-new, .app .side-row, .app .side-account, .app .side-session { width: 40px; margin-inline: auto; }
-  /* The brand line and the workspace list are wider than the rail; they were left
-     visible and laid out at negative x, which is what produced the overflow. */
-  .app .side-brand-name, .app .ws-head, .app .ws-item, .app .side-workspace { display: none; }
-  .app .side-brand-wrap { width: 40px; justify-content: center; }
+  .app { --side-width: 248px; }
 }
 
 /* Dropping a file anywhere in the window shows one clear target, not a hover state on
@@ -2416,3 +2397,10 @@ button svg, .chip svg, .status-pill svg, .head-badge svg, .cb-chip svg, .icon-ac
   align-self: center;
 }
 .head-badge span, .cb-chip span, .status-pill span { line-height: 1; }
+
+/* Quick switcher: matching conversations sit above the fixed palette commands.
+   Reuses the palette's own rows and tokens; only the label and two-line row are new. */
+.palette-hit-heading { padding: 8px 10px 4px; color: var(--faint); font-size: calc(11px * var(--text-scale, 1)); }
+.palette-item.palette-hit { flex-direction: column; align-items: flex-start; gap: 3px; }
+.palette-hit > span, .palette-hit > small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.palette-item.selected { background: var(--highlight); }

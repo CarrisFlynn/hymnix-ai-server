@@ -84,3 +84,17 @@ desktop/lsp-server/
 
 # probe fixtures created by scripts (never part of the app)
 .hx-*
+
+# local IDE metadata
+.idea/
+# generated media and probe artifacts
+desktop/.orbit/
+
+# locally installed third-party skills are not redistributed in the public repo
+desktop/skills/
+
+docs/AUTONOMOUS-DSH.md
+
+docs/AUTONOMOUS-NIGHT.md
+
+docs/dsh-skill-plugin-inventory-2026-12-21.md

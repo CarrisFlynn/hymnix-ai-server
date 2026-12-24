@@ -1,9 +1,38 @@
 import { contextBridge, ipcRenderer } from "electron";
+import type { MediaGenImageInput, MediaGenImageResult, MediaGenVideoInput, MediaGenVideoResult, OfficePreviewResult, OfficeCreateDocxInput, OfficeDocxWriteResult, OfficeCreatePptxInput, OfficePptxWriteResult, OfficeCreateXlsxInput, OfficeXlsxWriteResult } from "../shared/protocol";
+import type { ComputerUseClickInput, ComputerUseGetElementInput, ComputerUseGetElementResult, ComputerUseInvokeElementInput, ComputerUseInvokeElementResult, ComputerUseKeypressInput, ComputerUseListWindowsResult, ComputerUseResult, ComputerUseScreenshotInput, ComputerUseScreenshotResult, ComputerUseTypeTextInput, ComputerUseUiOutlineInput, ComputerUseUiOutlineResult } from "../shared/protocol";
 import type { AutomationTask, NetworkApi, AdminClientsResponse, AdminErrorRecord, AdminHistoryQuery, AdminHistoryResponse, AdminStatus, ChatDelta, DesktopApi, FileReadRequest, FileReadResponse, FileSearchRequest, FileStatResponse, FileSearchResponse, FileTreeRequest, FileTreeResponse, JobView, LocalModel, ProvidersResponse, StreamChatInput, TerminalCommandRequest, TerminalCommandResult, TerminalCompletion, TerminalOutputEvent, ToolCallRequest, ToolCallResponse, ToolsResponse, ApprovalListResponse, ApprovalDecisionResponse, WorkspaceRoot } from "../shared/protocol";
 
 // Main owns AbortController, api/tags, v1/chat/completions, and Authorization handling; preload only forwards typed IPC events.
 const channels = { toolsList: "tools:list", toolsCall: "tools:call", toolsPending: "tools:pending", toolsApprove: "tools:approve", toolsDeny: "tools:deny", health: "gateway:health", models: "gateway:models", stream: "gateway:stream", cancel: "gateway:cancel", delta: "gateway:delta", complete: "gateway:complete", adminHistory: "gateway:admin-history", adminStatus: "gateway:admin-status", adminErrors: "gateway:admin-errors", adminClients: "gateway:admin-clients" } as const;
 const api: DesktopApi & { adminHistory: (adminKey: string, query?: AdminHistoryQuery) => Promise<AdminHistoryResponse>; gateway: DesktopApi["gateway"] & { adminErrors: (adminKey: string, limit?: number) => Promise<AdminErrorRecord[]>; adminClients: (adminKey: string) => Promise<AdminClientsResponse> } } = {
+  mediaGen: {
+    image: (input: MediaGenImageInput): Promise<MediaGenImageResult> => ipcRenderer.invoke("media-gen:image", input),
+    video: (input: MediaGenVideoInput): Promise<MediaGenVideoResult> => ipcRenderer.invoke("media-gen:video", input),
+  },
+  office: {
+    preview: (path: string): Promise<OfficePreviewResult> => ipcRenderer.invoke("office:preview", { path }),
+    createDocx: (input: OfficeCreateDocxInput): Promise<OfficeDocxWriteResult> => ipcRenderer.invoke("office:create-docx", input),
+    createPptx: (input: OfficeCreatePptxInput): Promise<OfficePptxWriteResult> => ipcRenderer.invoke("office:create-pptx", input),
+    createXlsx: (input: OfficeCreateXlsxInput): Promise<OfficeXlsxWriteResult> => ipcRenderer.invoke("office:create-xlsx", input),
+  },
+  computerUse: {
+    listWindows: (): Promise<ComputerUseListWindowsResult> => ipcRenderer.invoke("computer-use:list-windows", {}),
+    uiOutline: (input: ComputerUseUiOutlineInput = {}): Promise<ComputerUseUiOutlineResult> => ipcRenderer.invoke("computer-use:ui-outline", input),
+    invokeElement: (input: ComputerUseInvokeElementInput): Promise<ComputerUseInvokeElementResult> => ipcRenderer.invoke("computer-use:invoke-element", input),
+    getElement: (input: ComputerUseGetElementInput): Promise<ComputerUseGetElementResult> => ipcRenderer.invoke("computer-use:get-element", input),
+    screenshot: (input: ComputerUseScreenshotInput = {}): Promise<ComputerUseScreenshotResult> => ipcRenderer.invoke("computer-use:screenshot", input),
+    click: (input: ComputerUseClickInput): Promise<ComputerUseResult> => ipcRenderer.invoke("computer-use:click", input),
+    typeText: (input: ComputerUseTypeTextInput): Promise<ComputerUseResult> => ipcRenderer.invoke("computer-use:type-text", input),
+    keypress: (input: ComputerUseKeypressInput): Promise<ComputerUseResult> => ipcRenderer.invoke("computer-use:keypress", input),
+  },
+  rewind: {
+    beginTurn: (input) => ipcRenderer.invoke("rewind:begin-turn", input),
+    endTurn: (sessionId) => ipcRenderer.invoke("rewind:end-turn", sessionId),
+    preview: (input) => ipcRenderer.invoke("rewind:preview", input),
+    restore: (input) => ipcRenderer.invoke("rewind:restore", input),
+    forget: (sessionId) => ipcRenderer.invoke("rewind:forget", sessionId),
+  },
   adminHistory: (adminKey, query) => ipcRenderer.invoke(channels.adminHistory, adminKey, query),
   workspace: {
     choose: (): Promise<WorkspaceRoot | null> => ipcRenderer.invoke("files:choose-root"),
@@ -59,6 +88,17 @@ const api: DesktopApi & { adminHistory: (adminKey: string, query?: AdminHistoryQ
     get: () => ipcRenderer.invoke("cloud:get"),
     save: (payload: Record<string, unknown>) => ipcRenderer.invoke("cloud:save", payload),
     test: () => ipcRenderer.invoke("cloud:test"),
+  },
+  sub2api: {
+    state: () => ipcRenderer.invoke("sub2api:state"),
+    setBaseUrl: (url: string) => ipcRenderer.invoke("sub2api:set-base-url", { url }),
+    login: (email: string, password: string) => ipcRenderer.invoke("sub2api:login", { email, password }),
+    ensureKey: (force?: boolean) => ipcRenderer.invoke("sub2api:key", { force: force === true }),
+    syncModels: () => ipcRenderer.invoke("sub2api:models"),
+    balance: () => ipcRenderer.invoke("sub2api:balance"),
+    redeem: (code: string) => ipcRenderer.invoke("sub2api:redeem", { code }),
+    logout: () => ipcRenderer.invoke("sub2api:logout"),
+    apply: () => ipcRenderer.invoke("sub2api:apply"),
   },
   provider: {
     probe: (config) => ipcRenderer.invoke("provider:probe", config),
@@ -138,6 +178,7 @@ const api: DesktopApi & { adminHistory: (adminKey: string, query?: AdminHistoryQ
   },
   files: {
     image: (path: string): Promise<{ ok: boolean; mime?: string; data?: string; bytes?: number; path?: string; size?: { width: number; height: number }; original?: { width: number; height: number; bytes: number }; resized?: { width: number; height: number }; error?: string }> => ipcRenderer.invoke("files:image", { path }),
+    normalizeImage: (dataUrl: string): Promise<{ ok: boolean; mime?: string; data?: string; bytes?: number; width?: number; height?: number; scaled?: boolean; original?: { width: number; height: number; bytes: number }; error?: string }> => ipcRenderer.invoke("files:normalize-image", { dataUrl }),
     stat: (path: string): Promise<FileStatResponse> => ipcRenderer.invoke("files:stat", { path }),
     tree: (request: FileTreeRequest): Promise<FileTreeResponse> => ipcRenderer.invoke("files:tree", request),
     search: (request: FileSearchRequest): Promise<FileSearchResponse> => ipcRenderer.invoke("files:search", request),
@@ -173,6 +214,8 @@ const api: DesktopApi & { adminHistory: (adminKey: string, query?: AdminHistoryQ
   },
   sessionExport: {
     write: (input: { name?: string; markdown: string }) => ipcRenderer.invoke("session:export", input),
+    writeHtml: (input: { name?: string; html: string }) => ipcRenderer.invoke("session:export-html", input),
+    writeJson: (input: { name?: string; json: string }) => ipcRenderer.invoke("session:export-json", input),
   },
   testPlan: (input: { path?: string; command?: string; changed?: string[] }) => ipcRenderer.invoke("test:plan", input),
   lsp: {    query: (input: { operation: "definition" | "references" | "symbols" | "rename"; file: string; line?: number; character?: number; newName?: string }) => ipcRenderer.invoke("lsp:query", input),
@@ -211,6 +254,8 @@ const api: DesktopApi & { adminHistory: (adminKey: string, query?: AdminHistoryQ
   },
   web: {
     search: (input) => ipcRenderer.invoke("web:search", input),
+    test: (input) => ipcRenderer.invoke("web:test", input),
+    multiSearch: (input) => ipcRenderer.invoke("web:multi", input),
   },
   jobs: {
     list: (): Promise<{ ok: boolean; jobs: JobView[] }> => ipcRenderer.invoke("jobs:list"),
@@ -243,7 +288,7 @@ const api: DesktopApi & { adminHistory: (adminKey: string, query?: AdminHistoryQ
       const onDelta = (_event: Electron.IpcRendererEvent, message: { requestId: string; delta: ChatDelta }) => { if (message.requestId === input.requestId) input.onDelta(message.delta); };
       const onComplete = (_event: Electron.IpcRendererEvent, message: { requestId: string; error?: {status?: number; code?: string; message: string} }) => { if (message.requestId === input.requestId) { if (message.error) { const error = new Error(message.error.message) as Error & {status?: number; code?: string}; error.status = message.error.status; error.code = message.error.code; finish(error); } else finish(); } };
       ipcRenderer.on(channels.delta, onDelta); ipcRenderer.on(channels.complete, onComplete);
-      ipcRenderer.invoke(channels.stream, { requestId: input.requestId, baseUrl: input.baseUrl, apiKey: input.apiKey, model: input.model, messages: input.messages, kind: input.kind, agentId: input.agentId, maxTokens: input.maxTokens, reasoningEffort: input.reasoningEffort, tools: input.tools }).catch((reason: unknown) => finish(reason instanceof Error ? reason : new Error(String(reason))));
+      ipcRenderer.invoke(channels.stream, { requestId: input.requestId, target: input.target, baseUrl: input.baseUrl, apiKey: input.apiKey, model: input.model, messages: input.messages, kind: input.kind, agentId: input.agentId, maxTokens: input.maxTokens, reasoningEffort: input.reasoningEffort, tools: input.tools }).catch((reason: unknown) => finish(reason instanceof Error ? reason : new Error(String(reason))));
     });
   },
   complete: (input: unknown): Promise<{ ok: boolean; text?: string; error?: string }> => ipcRenderer.invoke("gateway:complete", input),

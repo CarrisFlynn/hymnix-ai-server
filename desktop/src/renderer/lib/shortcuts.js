@@ -173,6 +173,7 @@ export const DEFAULT_SHORTCUTS = [
   { id: "chat.copy", label: "Copy last reply", group: "Conversation", binding: { code: "KeyC", modifiers: ["ctrl", "shift"] } },
   { id: "chat.export", label: "Export chat", group: "Conversation", binding: { code: "KeyE", modifiers: ["ctrl", "shift"] } },
   { id: "composer.focus", label: "Focus the message box", group: "Conversation", binding: { code: "KeyL", modifiers: ["ctrl"] } },
+  { id: "sidechat.open", label: "New side chat", group: "Conversation", binding: { code: "KeyS", modifiers: ["ctrl", "alt"] } },
   { id: "terminal.search", label: "Search terminal output", group: "Conversation", binding: { code: "KeyF", modifiers: ["ctrl"] }, scope: "Terminal" },
   { id: "chat.stop", label: "Close a layer or stop the reply", group: "Fixed", binding: { code: "Escape", modifiers: [] }, fixed: true },
   { id: "chat.send", label: "Send the message", group: "Fixed", binding: { code: "Enter", modifiers: [] }, fixed: true },

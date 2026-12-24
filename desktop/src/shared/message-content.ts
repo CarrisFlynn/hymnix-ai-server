@@ -62,3 +62,45 @@ export function buildMessageContent(prompt: string, attachments: PartAttachment[
   }
   return { content: parts, images: images.length, skipped };
 }
+
+/** One image in the shape the gateway and every provider adapter already accept. */
+export type GatewayImage = { mime: string; data: string; name?: string };
+/** Normalized attachments are at most about 1.15 MP; allow room for PNG screenshots. */
+export const MAX_GATEWAY_IMAGE_BYTES = 4 * 1024 * 1024;
+
+/**
+ * Build one user turn for the gateway wire. The gateway adapters own the dialect
+ * (OpenAI content parts, Anthropic image blocks, Ollama images); this function only
+ * decides which attachments really are images and what text accompanies them.
+ * Unlike the older instruction-layer builder above, the size check uses the decoded
+ * payload rather than the original file size, because a large photo can be normalized
+ * before it reaches the wire.
+ */
+export function buildGatewayTurn(prompt: string, attachments: PartAttachment[], acceptsImages: boolean): { content: string; images: GatewayImage[]; skipped: string[] } {
+  const images: GatewayImage[] = [];
+  const skipped: string[] = [];
+  const blocks: string[] = [];
+  let usableImages = 0;
+  for (const item of attachments) {
+    if (item.kind !== "image") { blocks.push(textBlock(item)); continue; }
+    const match = typeof item.dataUrl === "string" ? DATA_URL.exec(item.dataUrl) : null;
+    let usable = false;
+    if (match) {
+      const base64 = match[2];
+      const padding = base64.endsWith("==") ? 2 : base64.endsWith("=") ? 1 : 0;
+      const bytes = base64.length / 4 * 3 - padding;
+      if (bytes > 0 && bytes <= MAX_GATEWAY_IMAGE_BYTES) {
+        usable = true;
+        usableImages += 1;
+        if (acceptsImages) {
+          images.push({ mime: match[1].toLowerCase(), data: base64, name: item.name });
+          blocks.push("[Image: " + item.name + "]");
+        } else blocks.push(textBlock(item));
+      }
+    }
+    if (!usable) { skipped.push(item.name); blocks.push(textBlock(item)); }
+  }
+  const lines = [prompt.trim(), ...blocks].filter(Boolean);
+  if (!acceptsImages && usableImages) lines.push("[" + usableImages + " image(s) attached, but the current model cannot see images]");
+  return { content: lines.join("\n\n"), images, skipped };
+}

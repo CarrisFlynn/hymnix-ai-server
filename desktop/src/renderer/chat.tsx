@@ -1,8 +1,11 @@
 import { useState, type ReactElement } from "react";
 import { t, tf } from "./i18n";
-import brandIcon from "./assets/hymnix-red-white-star.png";
+import { copyText } from "./lib/clipboard.js";
+import brandIcon from "./assets/hymnix-future-orbit.png";
 
 export type ChatMessage = {
+  /** Stable id for the user turn; ties a message to its rewind checkpoint. */
+  id?: string;
   role: "user" | "assistant";
   content: string;
   at?: string;
@@ -18,6 +21,8 @@ export type ChatMessage = {
   /** How many turns the summary stands in for. */
   foldedCount?: number;
   tokensPerSecond?: number;
+  /** Pictures sent with this user turn. Kept in memory for follow-ups; storage drops the pixels. */
+  images?: Array<{ mime: string; data: string; name?: string }>;
 };
 
 export function formatMessageTime(value?: string): string {
@@ -75,7 +80,7 @@ export function CodeBlock({ lang, code }: { lang: string; code: string }) {
     <div className="code-head">
       <span>{language}</span>
       <span className="code-actions">
-        <button className="code-copy" onClick={() => { void navigator.clipboard?.writeText(code); setCopied(true); window.setTimeout(() => setCopied(false), 1200); }} aria-live="polite">{copied ? t("Copied") : t("Copy")}</button>
+        <button className="code-copy" onClick={() => { void copyText(code).then((ok) => { if (!ok) return; setCopied(true); window.setTimeout(() => setCopied(false), 1200); }); }} aria-live="polite">{copied ? t("Copied") : t("Copy")}</button>
         <button className="code-copy" aria-pressed={wrap} onClick={() => setWrap((value) => !value)}>{wrap ? t("No wrap") : t("Wrap")}</button>
         <button className="code-copy" onClick={save}>{t("Save as file")}</button>
       </span>
@@ -109,10 +114,10 @@ export function Markdown({ text }: { text: string }) {
   return <>{blocks}</>;
 }
 
-export function Bubble({ message, turnIndex, messageIndex, busy = false, generating = false, onEdit, onRegenerate, onDelete, onBranch, onRetry }: {
+export function Bubble({ message, turnIndex, messageIndex, busy = false, generating = false, onEdit, onRegenerate, onDelete, onBranch, onRewind, onRetry }: {
   message: ChatMessage; turnIndex?: number; messageIndex: number; busy?: boolean; generating?: boolean;
   onEdit?: (index: number) => void; onRegenerate?: (index: number) => void; onDelete?: (index: number) => void;
-  onBranch?: (index: number) => void; onRetry?: (index: number) => void;
+  onBranch?: (index: number) => void; onRewind?: (index: number) => void; onRetry?: (index: number) => void;
 }) {
   // Hooks first, unconditionally: this component renders a folded card or a reply
   // depending on the message, and an early return before useState made the hook
@@ -131,8 +136,9 @@ export function Bubble({ message, turnIndex, messageIndex, busy = false, generat
   }
   const user = message.role === "user";
   async function copyMessage() {
-    try { await navigator.clipboard?.writeText(message.content); setCopied(true); window.setTimeout(() => setCopied(false), 1200); }
-    catch { /* clipboard may be unavailable in the current window context */ }
+    if (!(await copyText(message.content))) return;
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 1200);
   }
   const thinkingSeconds = message.reasoningMs ? Math.max(1, Math.round(message.reasoningMs / 1000)) : null;
   return <article className={(user ? "bubble user" : "bubble assistant") + (generating ? " generating" : "")} data-chat-turn={turnIndex}>
@@ -151,10 +157,11 @@ export function Bubble({ message, turnIndex, messageIndex, busy = false, generat
       {message.error && <div className="bubble-error" role="alert">
         <span><strong>{t("Connection lost")}</strong>{message.error}</span>
         {onRetry && <button type="button" className="btn" onClick={() => onRetry(messageIndex)}>{t("Retry")}</button>}
-        <button type="button" className="panel-link" onClick={() => void navigator.clipboard?.writeText(message.error || "")}>{t("Copy details")}</button>
+        <button type="button" className="panel-link" onClick={() => { void copyText(message.error || ""); }}>{t("Copy details")}</button>
       </div>}
       {(message.content || message.error) && <div className="bubble-actions" aria-label={t("Message actions")}>
         {user && onEdit && <button type="button" data-tip={t("Edit prompt")} aria-label={t("Edit prompt")} onClick={() => onEdit(messageIndex)}>✎</button>}
+{user && onRewind && <button type="button" data-tip={t("Rewind to before this message")} aria-label={t("Rewind to before this message")} disabled={busy} onClick={() => onRewind(messageIndex)}>↶</button>}
         <button type="button" data-tip={t(copied ? "Copied" : "Copy")} aria-label={t(copied ? "Copied" : "Copy message")} onClick={() => void copyMessage()}>{copied ? "✓" : "▢"}</button>
         {!user && onRegenerate && <button type="button" data-tip={t("Regenerate")} aria-label={t("Regenerate response")} disabled={busy} onClick={() => onRegenerate(messageIndex)}>↻</button>}
         {!user && onBranch && <button type="button" data-tip={t("Branch from here")} aria-label={t("Branch from here")} disabled={busy} onClick={() => onBranch(messageIndex)}>⑂</button>}

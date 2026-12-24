@@ -8,7 +8,21 @@ export type GatewayHealth = {
   models?: number;
   uptime_s?: number;
   clients_online?: number;
+  /** Shared-gateway backend: local Ollama or the host-selected cloud provider. */
+  backend?: "local" | "cloud";
+  ready?: boolean;
+  cloud?: { active?: boolean; configured?: boolean; kind?: string; model?: string; provider_id?: string; models?: number };
+  /** Local gateway supervisor details, filled by the desktop gateway:health IPC. */
+  gateway_base?: string;
+  gateway_state?: GatewayLifecycleState;
+  gateway_error?: string;
+  gateway_last_error?: string;
+  gateway_external?: boolean;
+  gateway_ready?: boolean;
 };
+
+/** Explicit routing identity for a chat turn; never inferred from an empty key. */
+export type TurnTargetKind = "local" | "cloud" | "remote";
 
 export type GatewayModel = {
   name?: string;
@@ -248,6 +262,8 @@ export type ProviderApi = {
 export type StreamChatInput = {
   reasoningEffort?: string;
   requestId: string;
+  /** local -> direct Ollama; cloud -> provider adapter; remote -> remote gateway. */
+  target?: TurnTargetKind;
   baseUrl: string;
   apiKey: string;
   model: string;
@@ -276,7 +292,7 @@ export type GatewayApi = {
   models: (apiKey: string) => Promise<GatewayModelsResponse>;
   streamChat: (input: StreamChatInput) => Promise<void>;
   /** One non-streaming completion, used by delegated subagents. */
-  complete: (input: { requestId?: string; baseUrl: string; apiKey?: string; model: string; kind?: string; agentId?: string; maxTokens?: number; system?: string; prompt?: string; messages?: { role: string; content: string }[] }) => Promise<{ ok: boolean; text?: string; error?: string }>;
+  complete: (input: { requestId?: string; target?: TurnTargetKind; baseUrl: string; apiKey?: string; model: string; kind?: string; agentId?: string; maxTokens?: number; system?: string; prompt?: string; messages?: { role: string; content: string }[] }) => Promise<{ ok: boolean; text?: string; error?: string }>;
   /** Stop one delegated completion by the requestId it was started with. */
   completeCancel: (requestId: string) => void;
   cancelChat: (requestId: string) => void;
@@ -373,6 +389,8 @@ export type FileStatResponse = { ok: boolean; path: string; absolute: string; is
 
 export type FilesApi = {
   image: (path: string) => Promise<{ ok: boolean; mime?: string; data?: string; bytes?: number; path?: string; size?: { width: number; height: number }; original?: { width: number; height: number; bytes: number }; resized?: { width: number; height: number }; error?: string }>;
+  /** Decode, check by magic bytes and fit an attached image data URL before the model sees it. */
+  normalizeImage: (dataUrl: string) => Promise<{ ok: boolean; mime?: string; data?: string; bytes?: number; width?: number; height?: number; scaled?: boolean; original?: { width: number; height: number; bytes: number }; error?: string }>;
   stat: (path: string) => Promise<FileStatResponse>;
   tree: (request: FileTreeRequest) => Promise<FileTreeResponse>;
   search: (request: FileSearchRequest) => Promise<FileSearchResponse>;
@@ -528,6 +546,10 @@ export type ModelsApi = {
 export type SessionExportApi = {
   /** Write one conversation as Markdown; the main process owns the file system. */
   write: (input: { name?: string; markdown: string }) => Promise<{ ok: boolean; path?: string; error?: string }>;
+  /** Write one conversation as a self-contained HTML page. */
+  writeHtml: (input: { name?: string; html: string }) => Promise<{ ok: boolean; path?: string; error?: string }>;
+  /** Write one conversation as a versioned JSON document. */
+  writeJson: (input: { name?: string; json: string }) => Promise<{ ok: boolean; path?: string; error?: string }>;
 };
 
 export type SystemStats = { gpu: number | null; vramUsed: number | null; vramTotal: number | null; ramUsed: number; ramTotal: number; ai: number | null };
@@ -547,15 +569,75 @@ export type AppSettings = {
   previewMode: "inapp" | "browser";
   appearanceMode: "light" | "dark" | "auto";
   windowBackground: string;
+  /** Optional Sub2API gateway address; empty/absent means https://sub.svpai.net. */
+  sub2apiBaseUrl?: string;
+  imageGenBaseUrl: string; imageGenApiKey: string; imageGenModel: string;
+  videoGenBaseUrl: string; videoGenApiKey: string; videoGenModel: string;
 };
 
 export type GatewayLifecycleState = "idle" | "starting" | "ready" | "failed" | "stopping" | "stopped";
-export type AppBootstrap = { base: string; port: number; external: boolean; error?: string; ready: boolean; state: GatewayLifecycleState };
+export type AppBootstrap = { base: string; port: number; external: boolean; error?: string; lastError?: string; ready: boolean; state: GatewayLifecycleState };
 export type GatewayRestartResult = AppBootstrap & { ok: boolean };
 
 export type SettingsApi = {
   get: () => Promise<AppSettings>;
   set: (patch: Partial<AppSettings>) => Promise<AppSettings>;
+};
+
+export type Sub2apiErrorCategory = "config" | "auth" | "network" | "upstream" | "http" | "protocol";
+/** Safe error shape: client errors are already redacted of tokens/keys. */
+export type Sub2apiErrorInfo = { category: Sub2apiErrorCategory; code: string; message: string; status?: number };
+export type Sub2apiModel = { id: string; name: string; ownedBy?: string; contextWindow?: number; maxTokens?: number; vision?: boolean; builtin?: boolean };
+export type Sub2apiResult<T> =
+  | { ok: true; data: T; error: null; attempts: number }
+  | { ok: false; data: null; error: Sub2apiErrorInfo; attempts: number };
+export type Sub2apiClientState = {
+  baseUrl: string;
+  loggedIn: boolean;
+  email: string | null;
+  hasApiKey: boolean;
+  keyMasked: string;
+  keyId: number | null;
+  keyGroupId: number | null;
+  modelsCount: number;
+};
+export type Sub2apiModelsData = {
+  models: Sub2apiModel[];
+  count: number;
+  builtinFallback: boolean;
+  needsRecharge: boolean;
+  cached: boolean;
+  upstreamError: { code: string; status: number; message: string } | null;
+};
+export type Sub2apiBalanceData = { balance: number; currency: "CNY"; email: string | null };
+export type Sub2apiRedeemData = { redeemed: boolean; result: unknown; balance: number | null; profile: Record<string, unknown> | null };
+/** Gateway provider row returned by apply; the raw API key is deliberately absent. */
+export type Sub2apiSafeProvider = {
+  id: string;
+  label: string;
+  kind: string;
+  base_url: string;
+  models: string[];
+  agent_id: string;
+  max_tokens: number;
+  max_effort: boolean;
+  has_key: boolean;
+  api_key_masked: string;
+};
+export type Sub2apiLoginStep = "login" | "key" | "models" | "done";
+export type Sub2apiLoginResult = { ok: boolean; state: Sub2apiClientState; models: Sub2apiModel[]; error: Sub2apiErrorInfo | null; step: Sub2apiLoginStep };
+export type Sub2apiKeyResult = { ok: boolean; state: Sub2apiClientState; error: Sub2apiErrorInfo | null };
+export type Sub2apiApplyResult = { ok: boolean; state: Sub2apiClientState; providers: Sub2apiSafeProvider[]; active: string; model: string; error: Sub2apiErrorInfo | null };
+export type Sub2apiApi = {
+  state: () => Promise<Sub2apiClientState>;
+  setBaseUrl: (url: string) => Promise<Sub2apiClientState>;
+  login: (email: string, password: string) => Promise<Sub2apiLoginResult>;
+  ensureKey: (force?: boolean) => Promise<Sub2apiKeyResult>;
+  syncModels: () => Promise<Sub2apiResult<Sub2apiModelsData>>;
+  balance: () => Promise<Sub2apiResult<Sub2apiBalanceData>>;
+  redeem: (code: string) => Promise<Sub2apiResult<Sub2apiRedeemData>>;
+  logout: () => Promise<Sub2apiClientState>;
+  apply: () => Promise<Sub2apiApplyResult>;
 };
 
 export type PreviewApi = {
@@ -774,8 +856,15 @@ export type CodeNavApi = {
 /** One organic search result. */
 export type WebSearchHit = { title: string; url: string; snippet: string };
 
+export type WebSearchEngine = "auto" | "bing" | "baidu" | "ddg" | "so360" | "searxng" | "exa" | "tavily" | "firecrawl" | "parallel";
+export type WebSearchAttempt = { engine: string; ok?: boolean; ms: number; error?: string; hits?: number; kind?: string };
+export type WebSearchMultiHit = WebSearchHit & { engines: string[] };
+export type WebSearchMultiEngineResult = { engine: string; ok: boolean; ms: number; hits: number; error?: string; attempts?: WebSearchAttempt[] };
+export type WebSearchMultiResult = { ok: boolean; query?: string; engines?: string[]; hits: WebSearchMultiHit[]; results: WebSearchMultiEngineResult[]; attempts?: WebSearchAttempt[]; error?: string; note?: string };
 export type WebSearchApi = {
-  search: (input: { query: string; count?: number; provider?: "auto" | "bing" | "baidu" }) => Promise<{ ok: boolean; provider?: string; query?: string; hits?: WebSearchHit[]; error?: string }>;
+  search: (input: { query: string; count?: number; provider?: WebSearchEngine }) => Promise<{ ok: boolean; provider?: string; query?: string; hits?: WebSearchHit[]; error?: string; note?: string; attempts?: WebSearchAttempt[] }>;
+  test: (input?: { engines?: string[]; query?: string }) => Promise<{ ok: boolean; results?: Array<{ engine: string; ok: boolean; ms: number; hits: number; error?: string }>; error?: string }>;
+  multiSearch: (input: { query: string; count?: number; provider?: WebSearchEngine; engines?: string[] }) => Promise<WebSearchMultiResult>;
 };
 
 export type WorktreeRow = { path: string; branch: string; head: string; bare: boolean; current: boolean };
@@ -800,7 +889,101 @@ export type PtyApi = {
   onData: (listener: (event: { id: string; data: string }) => void) => () => void;
   onExit: (listener: (event: { id: string; exitCode: number }) => void) => () => void;
 };
+export type RewindFileChange = { path: string; change: "modified" | "created" | "deleted"; will: "restore" | "delete" };
+export type RewindPreview = { ok: boolean; available: boolean; changes: RewindFileChange[]; error?: string };
+export type RewindRestore = { ok: boolean; restored?: string[]; deleted?: string[]; skipped?: Array<{ path: string; reason: string }>; error?: string; code?: string };
+export type RewindApi = {
+  beginTurn(input: { sessionId: string; messageId: string; workspace: string }): Promise<{ ok: boolean; available?: boolean; error?: string }>;
+  endTurn(sessionId: string): Promise<{ ok: boolean }>;
+  preview(input: { sessionId: string; messageId: string; workspace: string }): Promise<RewindPreview>;
+  restore(input: { sessionId: string; messageId: string; workspace: string }): Promise<RewindRestore>;
+  forget(sessionId: string): Promise<{ ok: boolean }>;
+};
+export type MediaGenReferenceImage = { name?: string; dataUrl: string };
+export type MediaGenImageInput = { prompt: string; size?: string; count?: number; model?: string; referenceImage?: MediaGenReferenceImage; referenceImages?: MediaGenReferenceImage[] };
+export type MediaGenVideoInput = { prompt: string; durationSeconds?: number; size?: string; aspectRatio?: string; model?: string; firstFrame?: MediaGenReferenceImage; lastFrame?: MediaGenReferenceImage };
+/** Safe renderable image shape: no base64 b64_json duplicate and no provider credentials. */
+export type MediaGenImage = { index: number; source: "b64_json" | "url"; mimeType: string; dataUrl?: string; url?: string; path?: string; revisedPrompt?: string };
+export type MediaGenAttempt = { phase: "image" | "submit" | "poll"; attempt: number; method: "GET" | "POST"; url: string; outcome: "success" | "pending" | "failure"; status?: number; category?: string; message?: string; jobStatus?: "queued" | "processing" | "succeeded" | "failed" | "unknown"; durationMs: number };
+export type MediaGenAttemptError = { phase: "image" | "submit" | "poll"; attempt: number; category: string; message: string; status?: number; code?: string };
+export type MediaGenErrorInfo = { category: string; message: string; status?: number; code?: string };
+export type MediaGenImageResult =
+  | { ok: true; kind: "image"; providerId: string; model: string; images: MediaGenImage[]; attempts: MediaGenAttempt[]; errors: MediaGenAttemptError[] }
+  | { ok: false; kind: "image"; providerId: string; model: string | null; images: MediaGenImage[]; attempts: MediaGenAttempt[]; errors: MediaGenAttemptError[]; error: MediaGenErrorInfo };
+export type MediaGenVideoResult =
+  | { ok: true; kind: "video"; providerId: string; model: string; jobId: string; status: "succeeded"; videoUrl: string; polls: number; attempts: MediaGenAttempt[]; errors: MediaGenAttemptError[] }
+  | { ok: false; kind: "video"; providerId: string; model: string | null; jobId?: string; status?: "queued" | "processing" | "succeeded" | "failed" | "unknown"; polls: number; attempts: MediaGenAttempt[]; errors: MediaGenAttemptError[]; error: MediaGenErrorInfo };
+export type MediaGenApi = {
+  image(input: MediaGenImageInput): Promise<MediaGenImageResult>;
+  video(input: MediaGenVideoInput): Promise<MediaGenVideoResult>;
+};
+/** Stable failure codes returned by the read-only Office preview core. */
+export type OfficePreviewErrorCode =
+  | "OFFICE_INVALID_ARGUMENT" | "OFFICE_UNSUPPORTED_EXTENSION" | "OFFICE_UNSUPPORTED_KIND" | "OFFICE_KIND_MISMATCH"
+  | "OFFICE_NOT_FOUND" | "OFFICE_NOT_A_FILE" | "OFFICE_OUTSIDE_ROOT" | "OFFICE_SYMLINK_ESCAPE"
+  | "OFFICE_TOO_LARGE" | "OFFICE_READ_FAILED" | "OFFICE_INVALID_ZIP" | "OFFICE_CORRUPT_ZIP"
+  | "OFFICE_UNSUPPORTED_ZIP" | "OFFICE_ZIP_LIMIT" | "OFFICE_PATH_TRAVERSAL" | "OFFICE_MISSING_PART" | "OFFICE_INTERNAL";
+export type OfficeDocxPreview = { ok: true; kind: "docx"; paragraphs: string[]; truncated: boolean; text: string };
+export type OfficePptxSlide = { index: number; texts: string[] };
+export type OfficePptxPreview = { ok: true; kind: "pptx"; slides: OfficePptxSlide[]; truncated: boolean; text: string };
+export type OfficeXlsxSheet = { name: string; rows: string[][]; truncated: boolean };
+export type OfficeXlsxPreview = { ok: true; kind: "xlsx"; sheets: OfficeXlsxSheet[]; truncated: boolean; text: string };
+export type OfficePreviewFailure = { ok: false; kind: "error"; code: OfficePreviewErrorCode; error: OfficePreviewErrorCode; message: string };
+/** Mirrors the result union from desktop/src/main/office-preview.ts. */
+export type OfficePreviewResult = OfficeDocxPreview | OfficePptxPreview | OfficeXlsxPreview | OfficePreviewFailure;
+/** Stable failure codes returned by the Office creation core. */
+export type OfficeWriteErrorCode =
+  | "OFFICE_INVALID_ARGUMENT" | "OFFICE_UNSUPPORTED_EXTENSION" | "OFFICE_OUTSIDE_ROOT" | "OFFICE_SYMLINK_ESCAPE"
+  | "OFFICE_UNSAFE_TARGET" | "OFFICE_PARENT_NOT_FOUND" | "OFFICE_ALREADY_EXISTS" | "OFFICE_LIMIT_EXCEEDED"
+  | "OFFICE_WRITE_FAILED" | "OFFICE_INTERNAL";
+export type OfficeWriteFailure = { ok: false; code: OfficeWriteErrorCode; message: string };
+export type OfficeCreateDocxInput = { path: string; title?: string; paragraphs: string[]; overwrite?: boolean };
+export type OfficeCreatePptxSlide = { title: string; bullets?: string[]; notes?: string[] };
+export type OfficeCreatePptxInput = { path: string; title?: string; slides: OfficeCreatePptxSlide[]; overwrite?: boolean };
+export type OfficeCreateXlsxSheet = { name: string; rows: string[][] };
+export type OfficeCreateXlsxInput = { path: string; title?: string; sheets: OfficeCreateXlsxSheet[]; overwrite?: boolean };
+export type OfficeDocxWriteResult = { ok: true; path: string; bytes: number; paragraphs: number } | OfficeWriteFailure;
+export type OfficePptxWriteResult = { ok: true; path: string; bytes: number; slides: number } | OfficeWriteFailure;
+export type OfficeXlsxWriteResult = { ok: true; path: string; bytes: number; sheets: number } | OfficeWriteFailure;
+export type OfficeApi = {
+  preview(path: string): Promise<OfficePreviewResult>;
+  createDocx(input: OfficeCreateDocxInput): Promise<OfficeDocxWriteResult>;
+  createPptx(input: OfficeCreatePptxInput): Promise<OfficePptxWriteResult>;
+  createXlsx(input: OfficeCreateXlsxInput): Promise<OfficeXlsxWriteResult>;
+};
+/** Mirrors the result shapes from desktop/src/main/computer-use-win.ts. */
+export type ComputerUseError = { code: string; message: string };
+export type ComputerUseResult<T extends object = {}> = ({ ok: true } & T) | { ok: false; error: ComputerUseError };
+export type ComputerUseWindowInfo = { title: string; processName: string; pid: number; x: number; y: number; width: number; height: number; minimized?: boolean };
+export type ComputerUseBounds = { x: number; y: number; width: number; height: number };
+export type ComputerUseUiNode = { name: string; controlType: string; automationId: string; bounds: ComputerUseBounds; isEnabled: boolean; isOffscreen: boolean; depth?: number };
+export type ComputerUseListWindowsResult = ComputerUseResult<{ windows: ComputerUseWindowInfo[] }>;
+export type ComputerUseUiOutlineResult = ComputerUseResult<{ windowTitle: string; nodes: ComputerUseUiNode[]; text: string }>;
+export type ComputerUseInvokeElementResult = ComputerUseResult<{ windowTitle: string; elementName: string; controlType: string; action: string }>;
+export type ComputerUseInvokeElementInput = { windowTitle?: string; windowHandle?: number; elementName?: string; automationId?: string; controlType?: string; value?: string; action?: string; index?: number };
+export type ComputerUseGetElementInput = { windowTitle?: string; windowHandle?: number; elementName?: string; automationId?: string; controlType?: string; index?: number };
+export type ComputerUseGetElementResult = ComputerUseResult<{ windowTitle: string; elementName: string; controlType: string; automationId: string; value?: string; isPassword: boolean; isEnabled: boolean; isOffscreen: boolean; bounds: ComputerUseBounds }>;
+export type ComputerUseScreenshotResult = ComputerUseResult<{ path: string; width: number; height: number }>;
+export type ComputerUseUiOutlineInput = { windowTitle?: string; windowHandle?: number; maxNodes?: number };
+export type ComputerUseScreenshotInput = { path?: string; display?: number | "primary"; windowHandle?: number };
+export type ComputerUseClickInput = { x: number; y: number; button?: "left" | "right" | "middle" };
+export type ComputerUseTypeTextInput = { text: string };
+export type ComputerUseKeypressInput = { keys: string };
+export type ComputerUseApi = {
+  listWindows(): Promise<ComputerUseListWindowsResult>;
+  uiOutline(input?: ComputerUseUiOutlineInput): Promise<ComputerUseUiOutlineResult>;
+  invokeElement(input: ComputerUseInvokeElementInput): Promise<ComputerUseInvokeElementResult>;
+  getElement(input: ComputerUseGetElementInput): Promise<ComputerUseGetElementResult>;
+  screenshot(input?: ComputerUseScreenshotInput): Promise<ComputerUseScreenshotResult>;
+  click(input: ComputerUseClickInput): Promise<ComputerUseResult>;
+  typeText(input: ComputerUseTypeTextInput): Promise<ComputerUseResult>;
+  keypress(input: ComputerUseKeypressInput): Promise<ComputerUseResult>;
+};
 export type DesktopApi = {
+  mediaGen: MediaGenApi;
+  office: OfficeApi;
+  computerUse: ComputerUseApi;
+  rewind: RewindApi;
   run: {
     program: (input: { code: string; timeoutMs?: number }) => Promise<{ ok: boolean; value?: unknown; logs?: string[]; calls?: string[]; error?: string; durationMs?: number }>;
     onCall: (listener: (call: { id: number; name: string; args: unknown }) => void) => () => void;
@@ -835,6 +1018,7 @@ export type DesktopApi = {
     install: () => Promise<unknown>;
     onState: (listener: (state: unknown) => void) => () => void; check: () => Promise<{ ok: boolean; current?: string; version?: string; url?: string; newer?: boolean; error?: string }> };
   cloud: CloudApi;
+  sub2api: Sub2apiApi;
   providers: ProvidersApi;
   provider: ProviderApi;
   config: ConfigApi;

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildMessageContent, MAX_IMAGE_BYTES } from "../src/shared/message-content.ts";
+import { buildGatewayTurn, buildMessageContent, MAX_IMAGE_BYTES, MAX_GATEWAY_IMAGE_BYTES } from "../src/shared/message-content.ts";
 
 /**
  * Attachments used to reach the model as a filename and a size, so an image was never
@@ -69,4 +69,50 @@ test("prompt plus file text keeps both", () => {
   const built = buildMessageContent("Summarise", [textFile], "anthropic");
   assert.ok(String(built.content).includes("Summarise"));
   assert.ok(String(built.content).includes("# note"));
+});
+
+
+test("gateway turn carries real pixels plus the prompt and file text", () => {
+  const built = buildGatewayTurn("What is wrong in this screenshot?", [image, textFile], true);
+  assert.equal(built.images.length, 1);
+  assert.deepEqual({ ...built.images[0], name: undefined }, { mime: "image/png", data: "iVBORw0KGgo=", name: undefined });
+  assert.ok(built.content.includes("What is wrong in this screenshot?"));
+  assert.ok(built.content.includes("[Image: shot.png]"));
+  assert.ok(built.content.includes("# note"));
+  assert.deepEqual(built.skipped, []);
+});
+
+test("a text-only model receives no image payload and is told it cannot see", () => {
+  const built = buildGatewayTurn("look", [image, textFile], false);
+  assert.deepEqual(built.images, []);
+  assert.ok(built.content.includes("[Attached: shot.png"));
+  assert.ok(built.content.includes("[1 image(s) attached, but the current model cannot see images]"));
+  assert.ok(built.content.includes("# note"));
+});
+
+test("a normalized large photo stays eligible even when the original file was over the old cap", () => {
+  const bytes = Math.ceil(((MAX_IMAGE_BYTES + 1) * 4) / 3 / 4) * 4;
+  const dataUrl = "data:image/jpeg;base64," + "A".repeat(Math.ceil(bytes / 4) * 4);
+  const normalized = { name: "photo.jpg", size: 9_000_000, kind: "image", dataUrl };
+  const built = buildGatewayTurn("describe", [normalized], true);
+  assert.equal(built.images.length, 1);
+  assert.equal(built.images[0].mime, "image/jpeg");
+  assert.ok(built.images[0].data.length > MAX_IMAGE_BYTES);
+  assert.ok(built.images[0].data.length <= Math.ceil(MAX_GATEWAY_IMAGE_BYTES / 3) * 4 + 4);
+});
+
+test("malformed or oversized normalized payloads are skipped, while good ones still travel", () => {
+  const bad = { name: "bad.webp", size: 10, kind: "image", dataUrl: "data:image/webp;base64,@@@" };
+  const huge = { name: "huge.png", size: 10, kind: "image", dataUrl: "data:image/png;base64," + "A".repeat(Math.ceil((MAX_GATEWAY_IMAGE_BYTES + 3) / 3) * 4) };
+  const built = buildGatewayTurn("look", [image, bad, huge], true);
+  assert.equal(built.images.length, 1);
+  assert.deepEqual(built.skipped, ["bad.webp", "huge.png"]);
+  assert.ok(built.content.includes("bad.webp"));
+  assert.ok(built.content.includes("huge.png"));
+});
+
+test("gateway turn with no prompt and one picture still has a name marker", () => {
+  const built = buildGatewayTurn("", [image], true);
+  assert.equal(built.images.length, 1);
+  assert.equal(built.content, "[Image: shot.png]");
 });

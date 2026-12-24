@@ -11,6 +11,7 @@ Pure functions only, so the translation is testable without a server.
 from __future__ import annotations
 
 import json
+import re
 
 
 def _text_of(content) -> str:
@@ -54,6 +55,7 @@ def anthropic_to_upstream(payload: dict, real_model: str) -> dict:
         # and raise a TypeError, which came back as a 500 instead of a 400.
         raise BadRequest("messages must be a list")
 
+    tool_names: dict[str, str] = {}
     for turn in turns:
         if not isinstance(turn, dict):
             continue
@@ -67,34 +69,48 @@ def anthropic_to_upstream(payload: dict, real_model: str) -> dict:
         texts: list[str] = []
         tool_calls: list[dict] = []
         tool_results: list[dict] = []
+        images: list[str] = []
         for block in content or []:
             if not isinstance(block, dict):
                 continue
             kind = str(block.get("type") or "")
             if kind == "text":
                 texts.append(str(block.get("text") or ""))
+            elif kind == "image":
+                source = block.get("source")
+                if isinstance(source, dict):
+                    if source.get("type") == "base64" and isinstance(source.get("data"), str):
+                        images.append(source["data"])
+                    elif isinstance(source.get("url"), str):
+                        images.append(source["url"])
             elif kind == "tool_use" and role == "assistant":
-                tool_calls.append({
-                    "id": str(block.get("id") or ""),
-                    "type": "function",
-                    "function": {
-                        "name": str(block.get("name") or ""),
-                        "arguments": json.dumps(block.get("input") or {}, ensure_ascii=False),
-                    },
-                })
+                name = str(block.get("name") or "")
+                call_id = str(block.get("id") or "")
+                if call_id and name:
+                    tool_names[call_id] = name
+                raw_input = block.get("input")
+                arguments = raw_input if isinstance(raw_input, dict) else {}
+                # Ollama takes tool-call arguments as an object (providers.ts toOllamaMessages).
+                tool_calls.append({"function": {"name": name, "arguments": arguments}})
             elif kind == "tool_result":
-                tool_results.append({
-                    "role": "tool",
-                    "tool_call_id": str(block.get("tool_use_id") or ""),
-                    "content": _text_of(block.get("content")),
-                })
+                tool_id = str(block.get("tool_use_id") or "")
+                result_row: dict = {"role": "tool", "content": _text_of(block.get("content"))}
+                tool_name = tool_names.get(tool_id)
+                if tool_name:
+                    result_row["tool_name"] = tool_name
+                tool_results.append(result_row)
         merged = "\n".join(t for t in texts if t)
         if tool_results:
             messages.extend(tool_results)
-            if merged:
-                messages.append({"role": "user", "content": merged})
+            if merged or images:
+                row = {"role": "user", "content": merged}
+                if images:
+                    row["images"] = images
+                messages.append(row)
             continue
         row: dict = {"role": role, "content": merged}
+        if images:
+            row["images"] = images
         if tool_calls:
             row["tool_calls"] = tool_calls
             if not merged:
@@ -133,6 +149,296 @@ def anthropic_to_upstream(payload: dict, real_model: str) -> dict:
         options["temperature"] = float(payload["temperature"])
     if options:
         body["options"] = options
+    return body
+
+
+def _openai_content_parts(content):
+    """OpenAI message content -> (plain text, Anthropic image blocks)."""
+    if content is None:
+        return "", []
+    if isinstance(content, str):
+        return content, []
+    if not isinstance(content, list):
+        return str(content), []
+    texts = []
+    images = []
+    for part in content:
+        if isinstance(part, str):
+            texts.append(part)
+            continue
+        if not isinstance(part, dict):
+            continue
+        ptype = str(part.get("type") or "")
+        if ptype in ("text", "input_text", "output_text") or isinstance(part.get("text"), str):
+            if isinstance(part.get("text"), str):
+                texts.append(part["text"])
+        if ptype in ("image_url", "input_image", "image"):
+            image_field = part.get("image_url")
+            url = None
+            if isinstance(image_field, dict):
+                url = image_field.get("url")
+            elif isinstance(image_field, str):
+                url = image_field
+            elif isinstance(part.get("url"), str):
+                url = part.get("url")
+            if isinstance(url, str) and url:
+                match = re.match(r"^data:([^;,]+)?(?:;base64)?,(.*)$", url, re.S | re.I)
+                if url.lower().startswith("data:") and match:
+                    images.append({"type": "image", "source": {
+                        "type": "base64",
+                        "media_type": match.group(1) or "image/png",
+                        "data": match.group(2),
+                    }})
+                else:
+                    images.append({"type": "image", "source": {"type": "url", "url": url}})
+    return "\n".join(t for t in texts if t), images
+
+
+def openai_to_anthropic(payload: dict, real_model: str, max_tokens: int = 0) -> dict:
+    """OpenAI Chat Completions body -> Anthropic Messages body (cloud cloud path)."""
+    if not isinstance(payload, dict):
+        raise BadRequest("body must be an object")
+    messages_in = payload.get("messages")
+    if messages_in is None:
+        messages_in = []
+    if not isinstance(messages_in, list):
+        raise BadRequest("messages must be a list")
+    system_parts: list[str] = []
+    turns: list[dict] = []
+
+    def push(role: str, blocks):
+        if isinstance(blocks, str):
+            if not blocks:
+                return
+        elif not blocks:
+            return
+        if turns and turns[-1]["role"] == role:
+            last = turns[-1]["content"]
+            if isinstance(last, str) and isinstance(blocks, str):
+                turns[-1]["content"] = last + "\n\n" + blocks
+            else:
+                if isinstance(last, str):
+                    last = [{"type": "text", "text": last}]
+                extra = [{"type": "text", "text": blocks}] if isinstance(blocks, str) else blocks
+                turns[-1]["content"] = last + extra
+            return
+        if isinstance(blocks, str):
+            turns.append({"role": role, "content": blocks})
+        else:
+            turns.append({"role": role, "content": list(blocks)})
+
+    counter = 0
+    for message in messages_in:
+        if not isinstance(message, dict):
+            continue
+        role = str(message.get("role") or "user")
+        text, images = _openai_content_parts(message.get("content"))
+        if role in ("system", "developer"):
+            if text:
+                system_parts.append(text)
+            continue
+        if role == "tool":
+            tool_result = {"type": "tool_result",
+                           "tool_use_id": str(message.get("tool_call_id") or ""),
+                           "content": text}
+            push("user", [tool_result])
+            continue
+        if role == "assistant":
+            blocks = []
+            if text:
+                blocks.append({"type": "text", "text": text})
+            for call in message.get("tool_calls") or []:
+                if not isinstance(call, dict):
+                    continue
+                fn = call.get("function") if isinstance(call.get("function"), dict) else {}
+                name = str(fn.get("name") or "")
+                call_id = str(call.get("id") or "") or ("call_%d" % counter)
+                counter += 1
+                raw_args = fn.get("arguments")
+                if isinstance(raw_args, str):
+                    try:
+                        parsed = json.loads(raw_args) if raw_args.strip() else {}
+                    except Exception:
+                        parsed = {}
+                elif isinstance(raw_args, dict):
+                    parsed = raw_args
+                else:
+                    parsed = {}
+                blocks.append({"type": "tool_use", "id": call_id, "name": name,
+                               "input": parsed if isinstance(parsed, dict) else {}})
+            if blocks:
+                push("assistant", blocks)
+            continue
+        blocks = []
+        if text:
+            blocks.append({"type": "text", "text": text})
+        blocks.extend(images)
+        if blocks:
+            push("user", blocks)
+    if not turns:
+        turns.append({"role": "user", "content": "(continue)"})
+    if turns[0]["role"] == "assistant":
+        turns.insert(0, {"role": "user", "content": "(continue)"})
+    body: dict = {"model": real_model, "messages": turns, "stream": True}
+    system_text = "\n\n".join(p for p in system_parts if p)
+    if system_text:
+        body["system"] = system_text
+    limit = int(max_tokens or 0)
+    if limit <= 0 and isinstance(payload.get("max_tokens"), int) and payload.get("max_tokens") > 0:
+        limit = payload["max_tokens"]
+    body["max_tokens"] = limit if limit > 0 else 8192
+    for key in ("temperature", "top_p"):
+        if isinstance(payload.get(key), (int, float)):
+            body[key] = payload[key]
+    stop = payload.get("stop")
+    if isinstance(stop, str) and stop:
+        body["stop_sequences"] = [stop]
+    elif isinstance(stop, list) and stop:
+        body["stop_sequences"] = [str(x) for x in stop if str(x)]
+    tools = payload.get("tools")
+    if isinstance(tools, list) and tools:
+        converted = []
+        for tool in tools:
+            if not isinstance(tool, dict):
+                continue
+            fn = tool.get("function") if isinstance(tool.get("function"), dict) else tool
+            name = str(fn.get("name") or "").strip()
+            if not name:
+                continue
+            schema = fn.get("parameters")
+            converted.append({"name": name, "description": str(fn.get("description") or ""),
+                              "input_schema": schema if isinstance(schema, dict) else {"type": "object", "properties": {}}})
+        if converted:
+            body["tools"] = converted
+    choice = payload.get("tool_choice")
+    if isinstance(choice, str) and choice in ("auto", "required", "none"):
+        mapping = {"auto": {"type": "auto"}, "required": {"type": "any"}, "none": {"type": "auto"}}
+        body["tool_choice"] = mapping[choice]
+    elif isinstance(choice, dict):
+        fn = choice.get("function") if isinstance(choice.get("function"), dict) else {}
+        if choice.get("type") == "function" and fn.get("name"):
+            body["tool_choice"] = {"type": "tool", "name": str(fn["name"])}
+    return body
+
+
+def anthropic_to_openai(payload: dict, real_model: str, max_tokens: int = 0) -> dict:
+    """Anthropic Messages body -> OpenAI Chat Completions body (cloud path)."""
+    if not isinstance(payload, dict):
+        raise BadRequest("body must be an object")
+    turns = payload.get("messages")
+    if turns is None:
+        turns = []
+    if not isinstance(turns, list):
+        raise BadRequest("messages must be a list")
+    messages: list[dict] = []
+    system = payload.get("system")
+    if system is not None and not isinstance(system, (str, list)):
+        raise BadRequest("system must be a string or a list of blocks")
+    system_text = _text_of(system).strip()
+    if system_text:
+        messages.append({"role": "system", "content": system_text})
+    for turn in turns:
+        if not isinstance(turn, dict):
+            continue
+        role = str(turn.get("role") or "user")
+        content = turn.get("content")
+        if isinstance(content, str):
+            messages.append({"role": role if role in ("user", "assistant", "system") else "user", "content": content})
+            continue
+        if not isinstance(content, list):
+            continue
+        texts: list[str] = []
+        tool_calls: list[dict] = []
+        tool_results: list[dict] = []
+        images: list[dict] = []
+        for block in content:
+            if not isinstance(block, dict):
+                continue
+            kind = str(block.get("type") or "")
+            if kind == "text":
+                texts.append(str(block.get("text") or ""))
+            elif kind == "tool_use":
+                name = str(block.get("name") or "")
+                call_id = str(block.get("id") or "") or ("call_%d" % len(tool_calls))
+                raw_input = block.get("input")
+                arguments = json.dumps(raw_input if isinstance(raw_input, dict) else {}, ensure_ascii=False)
+                tool_calls.append({"id": call_id, "type": "function",
+                                   "function": {"name": name, "arguments": arguments}})
+            elif kind == "tool_result":
+                result_content = block.get("content")
+                if isinstance(result_content, list):
+                    result_text = _text_of(result_content)
+                elif isinstance(result_content, str):
+                    result_text = result_content
+                else:
+                    result_text = "" if result_content is None else str(result_content)
+                tool_results.append({"role": "tool",
+                                     "tool_call_id": str(block.get("tool_use_id") or ""),
+                                     "content": result_text})
+            elif kind == "image":
+                source = block.get("source")
+                if isinstance(source, dict):
+                    if source.get("type") == "base64" and isinstance(source.get("data"), str):
+                        images.append({"type": "image_url", "image_url": {"url": "data:%s;base64,%s" % (
+                            source.get("media_type") or "image/png", source["data"])}})
+                    elif isinstance(source.get("url"), str):
+                        images.append({"type": "image_url", "image_url": {"url": source["url"]}})
+        merged = "\n".join(t for t in texts if t)
+        if tool_results:
+            messages.extend(tool_results)
+            if merged or images:
+                if images:
+                    parts = ([{"type": "text", "text": merged}] if merged else []) + images
+                    messages.append({"role": "user", "content": parts})
+                else:
+                    messages.append({"role": "user", "content": merged})
+            continue
+        if tool_calls:
+            messages.append({"role": "assistant", "content": merged if merged else "", "tool_calls": tool_calls})
+            continue
+        if images:
+            parts = ([{"type": "text", "text": merged}] if merged else []) + images
+            messages.append({"role": role if role in ("user", "assistant") else "user", "content": parts})
+        elif merged or role == "assistant":
+            messages.append({"role": role if role in ("user", "assistant", "system") else "user", "content": merged})
+    body: dict = {"model": real_model, "messages": messages, "stream": True}
+    limit = int(max_tokens or 0)
+    if limit <= 0 and isinstance(payload.get("max_tokens"), int) and payload.get("max_tokens") > 0:
+        limit = payload["max_tokens"]
+    if limit > 0:
+        body["max_tokens"] = limit
+    for key in ("temperature", "top_p"):
+        if isinstance(payload.get(key), (int, float)):
+            body[key] = payload[key]
+    stops = payload.get("stop_sequences")
+    if isinstance(stops, list) and stops:
+        body["stop"] = stops
+    tools = payload.get("tools")
+    if isinstance(tools, list) and tools:
+        converted = []
+        for tool in tools:
+            if not isinstance(tool, dict):
+                continue
+            name = str(tool.get("name") or "").strip()
+            if not name:
+                continue
+            schema = tool.get("input_schema")
+            converted.append({"type": "function", "function": {
+                "name": name,
+                "description": str(tool.get("description") or ""),
+                "parameters": schema if isinstance(schema, dict) else {"type": "object", "properties": {}},
+            }})
+        if converted:
+            body["tools"] = converted
+    choice = payload.get("tool_choice")
+    if isinstance(choice, dict):
+        ctype = choice.get("type")
+        if ctype == "auto":
+            body["tool_choice"] = "auto"
+        elif ctype == "any":
+            body["tool_choice"] = "required"
+        elif ctype == "tool" and choice.get("name"):
+            body["tool_choice"] = {"type": "function", "function": {"name": str(choice["name"])}}
     return body
 
 

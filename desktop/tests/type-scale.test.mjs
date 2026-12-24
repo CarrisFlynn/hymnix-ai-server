@@ -7,10 +7,10 @@ import { clampFontSize, FONT_SIZE_RANGES } from "../src/shared/type-scale.ts";
  * edit by hand, so the boundary is the product: 99px of conversation text or "11px"
  * as a string must never reach the document.
  */
-test("ranges are the ones DSH uses", () => {
+test("unified Orbit type-size defaults", () => {
   assert.deepEqual(FONT_SIZE_RANGES.content, { min: 10, max: 22, fallback: 14 });
-  assert.deepEqual(FONT_SIZE_RANGES.code, { min: 10, max: 16, fallback: 11 });
-  assert.deepEqual(FONT_SIZE_RANGES.terminal, { min: 10, max: 20, fallback: 13 });
+  assert.deepEqual(FONT_SIZE_RANGES.code, { min: 10, max: 16, fallback: 12 });
+  assert.deepEqual(FONT_SIZE_RANGES.terminal, { min: 10, max: 20, fallback: 14 });
 });
 
 test("values clamp to the role range", () => {
@@ -23,8 +23,8 @@ test("values clamp to the role range", () => {
 test("junk falls back to the default", () => {
   assert.equal(clampFontSize("content", undefined), 14);
   assert.equal(clampFontSize("content", "abc"), 14);
-  assert.equal(clampFontSize("code", null), 11);
-  assert.equal(clampFontSize("terminal", NaN), 13);
+  assert.equal(clampFontSize("code", null), 12);
+  assert.equal(clampFontSize("terminal", NaN), 14);
 });
 
 test("fractions round to whole pixels", () => {

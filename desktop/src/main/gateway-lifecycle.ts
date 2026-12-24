@@ -15,7 +15,7 @@ const messageOf = (error: unknown) => error instanceof Error ? error.message : S
  * every 1.4.0 build reject its own backend ("Invalid headless gateway record")
  * and left the whole app without models, chat or approval state.
  */
-const SUPPORTED_GATEWAY_MINORS = new Set(["1.3", "1.4", "1.5"]);
+const SUPPORTED_GATEWAY_MINORS = new Set(["1.3", "1.4", "1.5", "1.7"]);
 export function compatibleVersion(value: unknown): boolean {
   if (typeof value !== "string") return false;
   const match = /^(\d+\.\d+)(?:\.|$)/.exec(value.trim());
@@ -27,6 +27,8 @@ type ManagedGateway = {
   child: ChildProcess;
   exited: Promise<void>;
   failure?: string;
+  /** Set when this supervisor (not a crash) asked the child to stop. */
+  stopping?: boolean;
 };
 
 type GatewayOptions = {
@@ -38,6 +40,16 @@ type GatewayOptions = {
   defaultPort?: number;
   startupTimeoutMs?: number;
   shutdownTimeoutMs?: number;
+  /** How often an adopted external gateway is checked before falling back to owned. */
+  externalHealthIntervalMs?: number;
+  /** First delay before respawning an owned gateway after an unexpected exit. */
+  recoveryBaseDelayMs?: number;
+  /** Upper bound for the exponential respawn delay. */
+  recoveryMaxDelayMs?: number;
+  /** Consecutive automatic respawns allowed before the supervisor gives up. */
+  recoveryMaxAttempts?: number;
+  /** How long an owned gateway must stay ready before the respawn budget resets. */
+  recoveryStableMs?: number;
   env?: NodeJS.ProcessEnv;
 };
 
@@ -69,10 +81,15 @@ export class GatewayLifecycle {
   private port: number;
   private external = false;
   private error = "";
+  private lastError = "";
   private owned: ManagedGateway | undefined;
   private operation: Promise<GatewayRestartResult> | undefined;
   private readonly shutdown = new AbortController();
   private shutdownOperation: Promise<void> | undefined;
+  private recoveryTimer: NodeJS.Timeout | undefined;
+  private externalTimer: NodeJS.Timeout | undefined;
+  private stableTimer: NodeJS.Timeout | undefined;
+  private recoveryAttempts = 0;
 
   private readonly options: GatewayOptions;
 
@@ -83,7 +100,7 @@ export class GatewayLifecycle {
 
   snapshot(): AppBootstrap {
     return {base: baseForPort(this.port), port: this.port, external: this.external, ready: this.state === "ready",
-      state: this.state, error: this.error || (this.state === "ready" ? "" : "gateway not ready")};
+      state: this.state, error: this.error || (this.state === "ready" ? "" : "gateway not ready"), lastError: this.lastError};
   }
 
   async bootstrap(): Promise<AppBootstrap> {
@@ -104,6 +121,9 @@ export class GatewayLifecycle {
   stop(): Promise<void> {
     if (!this.shutdownOperation) {
       this.state = "stopping";
+      this.clearRecovery();
+      this.clearStableTimer();
+      this.stopExternalMonitor();
       this.shutdown.abort();
       this.shutdownOperation = this.finishStop();
     }
@@ -124,17 +144,102 @@ export class GatewayLifecycle {
     return {...snapshot, ok: snapshot.ready};
   }
 
-  private run(restart: boolean): Promise<GatewayRestartResult> {
+  private run(restart: boolean, manual = true, probeOverride?: boolean): Promise<GatewayRestartResult> {
     if (this.shutdown.signal.aborted) return Promise.resolve(this.result());
+    if (manual) {
+      this.clearRecovery();
+      this.recoveryAttempts = 0;
+    }
     if (this.operation) return this.operation;
-    const probe = !this.owned && (!restart || this.external || this.state === "idle");
+    const probe = probeOverride ?? (!this.owned && (!restart || this.external || this.state === "idle"));
     const operation = this.launch(probe);
     this.operation = operation;
     void operation.then(() => { if (this.operation === operation) this.operation = undefined; });
     return operation;
   }
 
+  private clearRecovery(): void {
+    if (this.recoveryTimer) {
+      clearTimeout(this.recoveryTimer);
+      this.recoveryTimer = undefined;
+    }
+  }
+
+  private clearStableTimer(): void {
+    if (this.stableTimer) {
+      clearTimeout(this.stableTimer);
+      this.stableTimer = undefined;
+    }
+  }
+
+  private stopExternalMonitor(): void {
+    if (this.externalTimer) {
+      clearInterval(this.externalTimer);
+      this.externalTimer = undefined;
+    }
+  }
+
+  private scheduleRecovery(reason: string): void {
+    if (this.shutdown.signal.aborted || this.state === "stopped" || this.state === "stopping") return;
+    if (this.recoveryTimer) return;
+    const maxAttempts = Math.max(0, this.options.recoveryMaxAttempts ?? 6);
+    if (this.recoveryAttempts >= maxAttempts) {
+      this.state = "failed";
+      this.lastError = reason;
+      this.error = "Gateway restart limit reached after " + maxAttempts + " attempts: " + reason;
+      this.options.log(this.error);
+      return;
+    }
+    const base = Math.max(1, this.options.recoveryBaseDelayMs ?? 1000);
+    const cap = Math.max(base, this.options.recoveryMaxDelayMs ?? 30000);
+    const delayMs = Math.min(cap, base * Math.pow(2, this.recoveryAttempts));
+    this.recoveryAttempts += 1;
+    this.state = "failed";
+    this.error = reason;
+    this.lastError = reason;
+    this.options.log("gateway restart #" + this.recoveryAttempts + " in " + delayMs + "ms: " + reason);
+    this.recoveryTimer = setTimeout(() => {
+      this.recoveryTimer = undefined;
+      if (this.shutdown.signal.aborted) return;
+      // An owned gateway respawns as owned; do not silently adopt something else.
+      void this.run(false, false, false);
+    }, delayMs);
+    if (typeof this.recoveryTimer.unref === "function") this.recoveryTimer.unref();
+  }
+
+  private startStableTimer(): void {
+    this.clearStableTimer();
+    if (this.external) return;
+    const stableMs = Math.max(10, this.options.recoveryStableMs ?? 30000);
+    this.stableTimer = setTimeout(() => {
+      this.stableTimer = undefined;
+      if (this.state === "ready" && !this.external && this.owned) this.recoveryAttempts = 0;
+    }, stableMs);
+    if (typeof this.stableTimer.unref === "function") this.stableTimer.unref();
+  }
+
+  private startExternalMonitor(): void {
+    this.stopExternalMonitor();
+    if (!this.external) return;
+    const intervalMs = Math.max(10, this.options.externalHealthIntervalMs ?? 5000);
+    this.externalTimer = setInterval(() => { void this.checkExternal(); }, intervalMs);
+    if (typeof this.externalTimer.unref === "function") this.externalTimer.unref();
+  }
+
+  private async checkExternal(): Promise<void> {
+    if (this.shutdown.signal.aborted || this.state !== "ready" || !this.external || this.operation) return;
+    const alive = await probeExternal(baseForPort(this.port), this.shutdown.signal);
+    if (alive || this.shutdown.signal.aborted || this.state !== "ready" || !this.external) return;
+    this.stopExternalMonitor();
+    this.options.log("external gateway health check failed; falling back to owned gateway");
+    this.external = false;
+    // Skip the external probe: the fallback must launch our own child.
+    this.run(false, false, false);
+  }
+
   private async launch(probe: boolean): Promise<GatewayRestartResult> {
+    this.clearStableTimer();
+    this.stopExternalMonitor();
     this.state = "starting";
     this.error = "";
     this.external = false;
@@ -155,14 +260,22 @@ export class GatewayLifecycle {
         if (this.owned?.failure) throw new Error(this.owned.failure);
       }
       this.state = "ready";
+      this.error = "";
+      this.startStableTimer();
+      if (this.external) this.startExternalMonitor();
       this.options.log("gateway ready port=" + this.port + " external=" + this.external);
     } catch (error) {
       if (!signal.aborted) {
         this.state = "failed";
         this.error = messageOf(error);
+        this.lastError = this.error;
         this.options.log("gateway failed: " + this.error);
+        const hadLiveChild = !!this.owned && !this.owned.stopping;
+        try { await this.stopOwned(); } catch (stopError) { this.options.log(messageOf(stopError)); }
+        if (hadLiveChild && !signal.aborted) this.scheduleRecovery(this.error);
+      } else {
+        try { await this.stopOwned(); } catch (stopError) { this.options.log(messageOf(stopError)); }
       }
-      try { await this.stopOwned(); } catch (stopError) { this.options.log(messageOf(stopError)); }
     }
     return this.result();
   }
@@ -186,10 +299,14 @@ export class GatewayLifecycle {
     const closed = (reason: string) => {
       managed.failure = reason;
       resolveExit();
+      if (managed.stopping) return;
       if (this.owned === managed && this.state === "ready") {
         this.state = "failed";
         this.error = reason;
+        this.lastError = reason;
         this.options.log(reason);
+        this.clearStableTimer();
+        this.scheduleRecovery(reason);
       }
     };
     child.once("error", (error) => {
@@ -219,6 +336,7 @@ export class GatewayLifecycle {
   private async stopOwned(): Promise<void> {
     const managed = this.owned;
     if (!managed) return;
+    managed.stopping = true;
     const waitForExit = async (timeout: number) => {
       const timer = new AbortController();
       try {

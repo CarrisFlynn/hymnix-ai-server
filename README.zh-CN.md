@@ -2,7 +2,7 @@
 
 **面向 Windows 的本地优先 AI 工作台。** 模型可以跑在自己的机器上、直接连云端 API，也可以用朋友共享给你的算力——配上真终端、真工具，以及**留在文件所在那台机器上**的审批。
 
-[![Release](https://img.shields.io/badge/release-1.5.1-blueviolet)](https://github.com/CarrisFlynn/hymnix-ai-server/releases)
+[![Release](https://img.shields.io/badge/release-1.7.0-blueviolet)](https://github.com/CarrisFlynn/hymnix-ai-server/releases)
 [![License](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-lightgrey)](#环境要求)
 
@@ -42,7 +42,7 @@
 
 ### 安装
 
-到 [Releases](https://github.com/CarrisFlynn/hymnix-ai-server/releases) 下载 `Hymnix-Orbit-1.5.0-Setup.exe`，或用免安装的 Portable 版。Node 已随包内置，终端里的自带 agent 开箱即用。
+到 [Releases](https://github.com/CarrisFlynn/hymnix-ai-server/releases) 下载 `Hymnix-Orbit-1.7.0-Setup.exe`，或用免安装的 Portable 版。Node 已随包内置，终端里的自带 agent 开箱即用。
 
 ### 准备模型
 

@@ -38,22 +38,28 @@ export async function fetchContextLength(baseUrl: string | URL, model: string, o
   if (!name) return { ok: false, error: "model_required" };
   const doFetch = options.fetchImpl || fetch;
   const timeoutMs = Math.max(500, Number(options.timeoutMs) || 5000);
-  try {
-    const response = await doFetch(new URL("/api/show", baseUrl).toString(), {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify({ model: name }),
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-    if (!response.ok) return { ok: false, error: "ollama_http_" + response.status, message: "Ollama returned HTTP " + response.status };
-    const body: unknown = await response.json().catch(() => null);
-    const contextLength = readContextLength(body);
-    if (!contextLength) return { ok: false, error: "context_unknown", message: "This model does not report a context length." };
-    return { ok: true, model: name, contextLength };
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
-    return { ok: false, error: "context_unavailable", message: detail.slice(0, 200) };
+  let lastDetail = "";
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const response = await doFetch(new URL("/api/show", baseUrl).toString(), {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ model: name }),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (!response.ok) return { ok: false, error: "ollama_http_" + response.status, message: "Ollama returned HTTP " + response.status };
+      const body: unknown = await response.json().catch(() => null);
+      const contextLength = readContextLength(body);
+      if (!contextLength) return { ok: false, error: "context_unknown", message: "This model does not report a context length." };
+      return { ok: true, model: name, contextLength };
+    } catch (error) {
+      lastDetail = error instanceof Error ? error.message : String(error);
+      const transient = attempt === 0 && !/abort|timeout/i.test(lastDetail);
+      if (transient) { await new Promise((resolve) => setTimeout(resolve, 50)); continue; }
+      break;
+    }
   }
+  return { ok: false, error: "context_unavailable", message: lastDetail.slice(0, 200) };
 }
 
 /** One answer per model is enough: a window does not change while the app runs. */

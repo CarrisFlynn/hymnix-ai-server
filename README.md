@@ -2,7 +2,7 @@
 
 **A local-first AI workbench for Windows.** Run models on your own machine, point at a cloud API when you want one, or let a friend lend you theirs — with a real terminal, real tools, and approvals that stay on the machine the work happens on.
 
-[![Release](https://img.shields.io/badge/release-1.5.1-blueviolet)](https://github.com/CarrisFlynn/hymnix-ai-server/releases)
+[![Release](https://img.shields.io/badge/release-1.7.0-blueviolet)](https://github.com/CarrisFlynn/hymnix-ai-server/releases)
 [![License](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-lightgrey)](#requirements)
 [![Python](https://img.shields.io/badge/python-3.11%2B-3776AB)](server/)
@@ -43,7 +43,7 @@ Under both, one rule: **the model can live anywhere, but work happens where the 
 
 ### Install
 
-Download `Hymnix-Orbit-1.5.0-Setup.exe` from [Releases](https://github.com/CarrisFlynn/hymnix-ai-server/releases), or use the portable build — no install. Node is bundled, so the built-in terminal agent works out of the box.
+Download `Hymnix-Orbit-1.7.0-Setup.exe` from [Releases](https://github.com/CarrisFlynn/hymnix-ai-server/releases), or use the portable build — no install. Node is bundled, so the built-in terminal agent works out of the box.
 
 ### Run a model
 

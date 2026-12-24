@@ -34,7 +34,7 @@
 
 - "Save as session file" writes one `.hymnix.json`; "Import session" opens it on another machine as a new conversation.
 - The file is checked: a foreign file, a newer version or an empty conversation is refused with a reason.
-- History search ranks results: every word must appear, a title match comes first, and each row shows the sentence it matched. Chinese matches per character.
+- History search ranks results: every word must appear, a title match comes first, and each row shows the sentence it matched. Chinese matches per character. Ctrl+K in the command palette searches saved conversations the same way and opens the one you choose. Arrow keys move the highlight, Enter opens the highlighted result or action, and the fixed actions filter by what you type too.
 
 ### Reading a page
 
@@ -44,7 +44,7 @@
 ### Fixed
 
 - The connection test for a cloud provider can no longer be pointed at a local or private address, and says whether the address is private or simply unresolvable.
-- An attached image is labelled as a file name the model cannot see, instead of implying it was read.
+- Attached pictures now really reach vision-capable models: each image is checked by its bytes and fitted to the same limits as `read_image`; a known text-only local model gets the filename notice, and a provider that refuses pictures falls back to filenames with a clear message.
 - A file dropped anywhere on the window attaches; a drop that misses the composer no longer risks the app opening the file.
 - Settings stays usable on a narrow window: the section menu wraps, and the language switch keeps its own width.
 - Below 1024px the sidebar is a 56px icon rail instead of a 280px column of icons.

@@ -526,7 +526,7 @@ select.btn { padding-right: var(--s2); max-width: 260px; }
   background: var(--surface); box-shadow: 0 24px 60px rgba(43,16,23,.28);
 }
 .welcome-brand { display: flex; align-items: center; gap: 10px; margin-bottom: var(--s4); }
-.welcome-brand img { width: 34px; height: 34px; border-radius: 8px; }
+.welcome-brand img { width: 42px; height: 42px; object-fit: contain; border-radius: 0; }
 .welcome-brand strong { display: block; font-size: calc(15px * var(--text-scale, 1)); font-weight: 650; }
 .welcome-brand small { color: var(--muted); font-size: calc(11px * var(--text-scale, 1)); }
 .welcome-card h2 { margin: 0 0 var(--s2); font-size: calc(22px * var(--text-scale, 1)); font-weight: 650; }

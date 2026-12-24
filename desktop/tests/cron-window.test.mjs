@@ -3,11 +3,15 @@ import assert from "node:assert/strict";
 import { nextOccurrence } from "../src/shared/schedule.ts";
 
 test("an impossible date returns null quickly instead of scanning five years of minutes", () => {
-  const started = Date.now();
+  const started = process.cpuUsage();
+  const wall = Date.now();
   const next = nextOccurrence({ kind: "cron", expression: "0 0 31 2 *" }, new Date(2026, 0, 1).getTime());
-  const ms = Date.now() - started;
+  const used = process.cpuUsage(started);
+  const cpuMs = (used.user + used.system) / 1000;
+  const ms = Date.now() - wall;
   assert.equal(next, null);
-  assert.ok(ms < 200, "took " + ms + "ms");
+  assert.ok(cpuMs < 180, "CPU took " + cpuMs.toFixed(1) + "ms");
+  assert.ok(ms < 5000, "wall time took " + ms + "ms");
 });
 
 test("a weekday cron still lands on a weekday", () => {

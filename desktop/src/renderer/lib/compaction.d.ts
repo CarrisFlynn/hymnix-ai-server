@@ -1,12 +1,62 @@
 /** Type declarations for compaction.js. Keep in sync with the exports. */
-export type CompactMessage = { role: "user" | "assistant"; content: string; at?: string; folded?: boolean; foldedCount?: number; [key: string]: unknown };
-export type CompactInfo = { requests: string[]; assistants: number; keptRecent: number; previous: string; heading: string; requestsLabel: string; dropped: string };
-export type CompactOptions = { keepRecent?: number; budget?: number; now?: number; heading?: string; requestsLabel?: string; dropped?: string; format?: (info: CompactInfo) => string };
+export type CompactActivity = { title?: string; detail?: string; kind?: string; status?: string; name?: string; tool?: string; arguments?: unknown; [key: string]: unknown };
+export type CompactEvidence = { title: string; detail: string; status?: string };
+export type CompactMessage = {
+  role: "user" | "assistant";
+  content: string;
+  at?: string;
+  folded?: boolean;
+  foldedCount?: number;
+  foldedUsage?: { prompts: number; replies: number };
+  foldedConclusions?: string[];
+  foldedEvidence?: CompactEvidence[];
+  evidence?: CompactActivity[] | CompactActivity;
+  activity?: CompactActivity[] | CompactActivity;
+  activities?: CompactActivity[] | CompactActivity;
+  toolActivity?: CompactActivity[] | CompactActivity;
+  toolEvidence?: CompactActivity[] | CompactActivity;
+  tool_activity?: CompactActivity[] | CompactActivity;
+  tool_evidence?: CompactActivity[] | CompactActivity;
+  toolCalls?: CompactActivity[];
+  tool_calls?: CompactActivity[];
+  [key: string]: unknown;
+};
+export type CompactInfo = {
+  requests: string[];
+  assistants: number;
+  keptRecent: number;
+  previous: string;
+  heading: string;
+  requestsLabel: string;
+  conclusions: string[];
+  conclusionCount: number;
+  conclusionsLabel: string;
+  evidence: CompactEvidence[];
+  evidenceCount: number;
+  evidenceLabel: string;
+  dropped: string;
+};
+export type CompactOptions = {
+  keepRecent?: number;
+  budget?: number;
+  now?: number;
+  heading?: string;
+  requestsLabel?: string;
+  conclusionsLabel?: string;
+  evidenceLabel?: string;
+  dropped?: string;
+  evidence?: readonly CompactActivity[];
+  activity?: readonly CompactActivity[];
+  activities?: readonly CompactActivity[];
+  toolActivity?: readonly CompactActivity[];
+  toolEvidence?: readonly CompactActivity[];
+  format?: (info: CompactInfo) => string;
+};
 
 export declare const CONTEXT_BUDGET_TOKENS: number;
 export declare const CONTEXT_KEEP_RECENT: number;
 export declare function conversationTokens(messages: readonly unknown[] | null | undefined): number;
 export declare function shouldCompact(messages: readonly unknown[] | null | undefined, options?: { keepRecent?: number; budget?: number }): boolean;
-export declare function buildWire(messages: readonly unknown[] | null | undefined, systemPrompt?: string): Array<{ role: "system" | "user" | "assistant"; content: string }>;
+export declare function buildWire(messages: readonly unknown[] | null | undefined, systemPrompt?: string): Array<{ role: "system" | "user" | "assistant"; content: string; images?: Array<{ mime: string; data: string; name?: string }> }>;
 export declare function forceCompact(messages: readonly CompactMessage[] | null | undefined, options?: CompactOptions): { messages: CompactMessage[]; folded: number; tokensBefore: number; tokensAfter: number };
 export declare function compactConversation(messages: readonly CompactMessage[] | null | undefined, options?: CompactOptions): { messages: CompactMessage[]; folded: number; tokensBefore: number; tokensAfter: number };
