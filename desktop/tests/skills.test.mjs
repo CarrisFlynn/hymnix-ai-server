@@ -33,12 +33,7 @@ test("an empty or missing directory is not an error", () => {
   assert.deepEqual(scanSkills(["/definitely/not/here"]), []);
 });
 
-test("the built-in skill bundle carries the full DSH skill library", () => {
+test("third-party skill packs are not bundled in the public app", () => {
   const builtin = scanSkills([join(process.cwd(), "skills")]);
-  assert.ok(builtin.length >= 142, "expected at least 142 built-in skills, got " + builtin.length);
-  const ids = new Set(builtin.map((entry) => entry.id));
-  for (const id of ["claude-api", "superpowers-systematic-debugging", "workflow-ship-change", "docx", "pdf", "mcp-builder"]) assert.ok(ids.has(id), "missing bundled skill " + id);
-  const loaded = readSkill([join(process.cwd(), "skills")], "claude-api");
-  assert.equal(loaded.ok, true);
-  assert.ok((loaded.content || "").length > 200);
+  assert.equal(builtin.length, 0, "expected no bundled third-party skills, got " + builtin.length);
 });
